@@ -36,6 +36,15 @@ structure Plan where
   tasks : List Task := []
   deriving Repr, DecidableEq, Inhabited
 
+/-- Task `t` as the hub log plans it (`Kernel.Plan`), read from the tasks
+package: its name, components and brief from its header, and the goal of
+its roadmap phase. -/
+def Plan.task? (p : Plan) (t : TaskName) : Option Kernel.Plan :=
+  (p.tasks.find? (·.header.name == t)).map fun task =>
+    let h := task.header
+    { name := h.name, components := h.components, brief := h.brief,
+      goal := ((p.roadmap.phases.find? (·.id == h.phase)).bind (·.goal)).getD "" }
+
 /-- The oracles for elaborating a tree's packages and exporting them, with
 their stated assumptions. `Staged.elaborate` reads them: a failure is a
 `Staged.Malformed`, whose cost (`Staged.Rejection.cost`) is `ownership` for

@@ -146,51 +146,69 @@ structure Recognized where
   work : NewWork
   transition : Transition
 
+/-- The push the hub log reads: the sender's role, the commit, the
+transition (spec §9). -/
+def Recognized.push (r : Recognized) : HubLog.Push :=
+  ⟨r.work.sender.role, r.work.tip.id, r.transition⟩
+
 /-- A commit message's first line (spec §5 "Marker commits"). -/
 def subject (c : Spec.Commit) : String := (c.message.splitOn "\n").headD ""
 /-- The word before the first `:` of the subject (spec §5 "Marker
 commits"). -/
 def marker (c : Spec.Commit) : String := ((subject c).splitOn ":").headD ""
-/-- The subject after `<marker>:`: a contest names its test there (spec
-§18). -/
+/-- The subject after `<marker>:`: a marker's text, and the test a contest
+names (spec §18). -/
 def afterMarker (c : Spec.Commit) : String :=
   (":".intercalate ((subject c).splitOn ":").tail).trimAscii.toString
+/-- The message after the subject and its blank line: a contest's why, and
+the checks a recommendation drops, one per line. -/
+def body (c : Spec.Commit) : String :=
+  match c.message.splitOn "\n" with
+  | _ :: "" :: rest => "\n".intercalate rest
+  | _ => ""
 
 /-- Stage 3. Input: the `NewWork`. Output: the transition it makes. Reads: the
 sender's role, the subject's marker, the changed files and the parents.
 Replaces spec §5 "Marker commits", the commit column of spec §9, and the
 player's `is_trim` (spec §6.5: a planner commit that leaves `tasks/` alone is
-a trim). -/
+a trim). A marker's text is its subject after the marker; a planner commit
+on a task's files whose marker is `continue` declares the task again. -/
 def recognize (w : NewWork) : Except Unrecognized Recognized :=
   (Recognized.mk w) <$> transition
 where
   /-- The transition alone (spec §9). -/
   transition : Except Unrecognized Transition :=
-    let s := subject w.tip
+    let s := afterMarker w.tip
     let touches (p : Spec.Path → Bool) := w.changed.any p
     if w.changed.isEmpty then
       match w.sender.role, marker w.tip with
       | .worker, "block" => .ok (.block s)
-      | .worker, "contest" => .ok (.contest (afterMarker w.tip) s)
+      | .worker, "contest" => .ok (.contest s (body w.tip))
       | .foreman, "unsure" => .ok (.unsure s)
-      | .planner, "accept" => .ok (.accept w.hubTip)
+      | .foreman, "recommend" =>
+        .ok (.recommend (((body w.tip).splitOn "\n").filter (!·.isEmpty)))
+      | .planner, "ask" => .ok (.ask s)
+      | .planner, "abandon" => .ok (.abandon s)
+      | .planner, "accept" => .ok .accept
       | .planner, "retire" => .ok (.drop s)
       | .architect, "decline" => .ok (.decline s)
-      | _, _ => .error (.marker s)
+      | _, _ => .error (.marker (subject w.tip))
     else
       match w.sender.role with
-      | .worker => .ok (.submit w.tip.id)
-      | .architect => .ok (.propose w.tip.id)
+      | .worker => .ok .submit
+      | .architect => .ok .propose
       | .foreman =>
-        if touches (· matches .prompt _) then .ok (.post w.tip.id)
-        else if touches (· matches .review _ _) then .ok (.sendBack w.tip.id)
-        else if touches (· matches .taskFile _ ("contests" :: _)) then .ok (.reply w.tip.id)
+        if touches (· matches .prompt _) then .ok .post
+        else if touches (· matches .review _ _) then .ok .sendBack
+        else if touches (· matches .taskFile _ ("contests" :: _)) then .ok .reply
         else .error (.files w.changed)
       | .planner =>
-        if w.tip.parents.length == 2 then .ok (.resolve w.tip.id)
+        if w.tip.parents.length == 2 then .ok .resolve
         else match w.changed.filterMap (·.task?) with
-          | t :: _ => .ok (.plan { name := t })
-          | [] => .ok (.trim w.tip.id)
+          | t :: _ =>
+            if marker w.tip == "continue" then .ok (.continue { name := t })
+            else .ok (.plan { name := t })
+          | [] => .ok .trim
 
 -- ===========================================================================
 -- 4. admit: the phase takes this transition from this role
@@ -217,11 +235,11 @@ def Admitted.transition (a : Admitted) : Transition := a.recognized.transition
 them. -/
 def phaseTakes : HubLog.Phase → Transition → Bool
   | .toPlan, .ask _ | .toPlan, .plan _ | .toPlan, .abandon _ => true
-  | .designing _, .propose _ | .designing _, .decline _ => true
+  | .designing _, .propose | .designing _, .decline _ => true
   | .posting .., .unsure _ => true
-  | .serving _, .submit _ | .serving _, .contest .. | .serving _, .block _ => true
-  | .asking _ (.review ..), .sendBack _ | .asking _ (.review ..), .recommend _ => true
-  | .asking _ (.contest ..), .reply _ | .asking .., .unsure _ => true
+  | .serving _, .submit | .serving _, .contest .. | .serving _, .block _ => true
+  | .asking _ (.review ..), .sendBack | .asking _ (.review ..), .recommend _ => true
+  | .asking _ (.contest ..), .reply | .asking .., .unsure _ => true
   | .doubting .., .continue _ => true
   | _, _ => false
 
@@ -229,9 +247,10 @@ def phaseTakes : HubLog.Phase → Transition → Bool
 is one the phase takes, or a post or a planner's decision, which `admit`
 handles first (spec §9). -/
 theorem phaseTakes_of_allowed {lim : HubLog.Limits} {o : HubLog.Oracles} {ph : HubLog.Phase}
-    {s : HubLog.Spent} {m : Revision} {p : HubLog.Push} (h : HubLog.Allowed lim o ph s m p) :
+    {s : HubLog.Spent} {m hd : Revision} {p : HubLog.Push}
+    (h : HubLog.Allowed lim o ph s m hd p) :
     phaseTakes ph p.commit = true ∨
-      p.commit matches .post _ | .accept _ | .trim _ | .resolve _ | .drop _ := by
+      p.commit matches .post | .accept | .trim | .resolve | .drop _ := by
   cases h <;> simp [phaseTakes]
 
 /-- Stage 4. Input: the `Recognized` transition. Output: `Admitted`. Reads:
@@ -241,12 +260,12 @@ checks of spec §9 and the exact-`main` rule of spec §11. -/
 def admit (st : Standing) (r : Recognized) : Except OutOfTurn Admitted :=
   let ok : Except OutOfTurn Admitted := .ok ⟨r, st.phase⟩
   match r.transition, st.phase with
-  | .accept _, .deciding .. | .trim _, .deciding .. => ok
-  | .accept _, _ | .trim _, _ => .error .decidesBeforeRecommendation
+  | .accept, .deciding .. | .trim, .deciding .. => ok
+  | .accept, _ | .trim, _ => .error .decidesBeforeRecommendation
   | .drop _, ph => if ph.awaitsPlanner then ok else .error .retiresLiveTask
-  | .resolve _, .resolving _ _ _ tip onto =>
-    if r.work.tip.parents == [tip, onto] then ok else .error (.mergesOtherMain onto)
-  | .post _, .posting .. =>
+  | .resolve, .resolving _ _ _ _ onto =>
+    if r.work.tip.parents == [r.work.hubTip, onto] then ok else .error (.mergesOtherMain onto)
+  | .post, .posting .. =>
     if st.openDependencies.isEmpty then ok else .error (.dependenciesOpen st.openDependencies)
   | t, ph =>
     if ph.turn != some r.work.sender.role then .error (.othersTurn ph.turn)
@@ -385,14 +404,14 @@ def elaborate (o : Spec.Oracles) (refs : List Spec.Ref) (c : Confined) :
 /-- The claim of transition `t` on a task declared as `task?` (spec §9,
 §6.3, §6.5, §14, §15). -/
 def Transition.claim (task? : Option Dashboard.Task) : Transition → Claim
-  | .post _ => match task? with
+  | .post => match task? with
     | some (.flakyFix ..) => .flakeReproduces
     | _ => .taskCheckFails
-  | .submit _ => match task? with
+  | .submit => match task? with
     | some (.spike _) => .claimsHold
     | _ => .runSetPasses
-  | .trim _ => .trimmedRunSetPasses
-  | .sendBack _ => .runSetFails
+  | .trim => .trimmedRunSetPasses
+  | .sendBack => .runSetFails
   | _ => .nothing
 
 /-- The task the sender's branch builds, as the commit's plan declares it
@@ -493,12 +512,10 @@ inductive Landing
   | brokenByTask (checks : List String)
   deriving Repr
 
-/-- The tip a landing merges: the accepted tip, or the resolution (spec
-§11). -/
+/-- The tip a landing merges: the tip the task's phase holds for an accept,
+or the resolution (spec §11). -/
 def Weighed.landingTip (w : Weighed) : Revision :=
-  match w.transition with
-  | .accept tip | .resolve tip => tip
-  | _ => w.work.tip.id
+  w.elaborated.confined.admitted.phase.landing w.work.tip.id
 
 /-- Stage 8. Input: a `Weighed` accept or resolution. Output: the `Landing`.
 Reads: git's merge of the tip onto `main`, and the run set on the merge. An
@@ -577,7 +594,7 @@ def judge (ref : String) (f : Facts) : Verdict :=
   match stages with
   | .error r => reject r
   | .ok w => match w.transition with
-    | .accept _ | .resolve _ => .landing w (land f.merger w)
+    | .accept | .resolve => .landing w (land f.merger w)
     | _ => .taken w
 
 -- ===========================================================================
@@ -621,20 +638,40 @@ def emptyCommit (role : Role) (message : String) : NewWork :=
   | .ok ⟨_, .block _⟩ => true | _ => false
 #guard match recognize (emptyCommit .worker "contest: alpha_parses") with
   | .ok ⟨_, .contest "alpha_parses" _⟩ => true | _ => false
+#guard match recognize (emptyCommit .worker "contest: alpha_parses\n\nthe spec says so") with
+  | .ok ⟨_, .contest "alpha_parses" "the spec says so"⟩ => true | _ => false
+#guard match recognize (emptyCommit .worker "block: stuck") with
+  | .ok ⟨_, .block "stuck"⟩ => true | _ => false
+-- The markers on `main` (the planner's question, the architect's decline)
+-- and the foreman's recommendation, whose body names the checks to drop.
+#guard match recognize (emptyCommit .planner "ask: an api") with
+  | .ok ⟨_, .ask "an api"⟩ => true | _ => false
+#guard match recognize (emptyCommit .architect "decline: out of scope") with
+  | .ok ⟨_, .decline "out of scope"⟩ => true | _ => false
+#guard match recognize (emptyCommit .foreman "recommend\n\nalpha_parses\nalpha_runs") with
+  | .ok ⟨_, .recommend ["alpha_parses", "alpha_runs"]⟩ => true | _ => false
+-- A planner commit on the task's declaration: a plan, or with `continue`
+-- the task declared again.
+#guard match recognize { emptyCommit .planner "continue: narrower" with
+    changed := [.taskDecl "alpha"] } with
+  | .ok ⟨_, .continue _⟩ => true | _ => false
+#guard match recognize { emptyCommit .planner "plan: alpha" with
+    changed := [.taskDecl "alpha"] } with
+  | .ok ⟨_, .plan _⟩ => true | _ => false
 #guard match recognize (emptyCommit .worker "wip") with
   | .error (.marker "wip") => true | _ => false
 #guard match recognize { emptyCommit .foreman "post" with changed := [.prompt "alpha"] } with
-  | .ok ⟨_, .post _⟩ => true | _ => false
+  | .ok ⟨_, .post⟩ => true | _ => false
 -- A planner commit that leaves `tasks/<task>/` alone is a trim (spec §6.5);
 -- one that adds a review note or edits a plan is none.
 #guard match recognize { emptyCommit .planner "trim" with
     changed := [.tests "alpha", .other ["tests", "a.rs"]] } with
-  | .ok ⟨_, .trim _⟩ => true | _ => false
+  | .ok ⟨_, .trim⟩ => true | _ => false
 #guard match recognize { emptyCommit .planner "x" with changed := [.review "alpha" 1] } with
-  | .ok ⟨_, .trim _⟩ => false | _ => true
+  | .ok ⟨_, .trim⟩ => false | _ => true
 #guard match recognize { emptyCommit .planner "x" with
     changed := [.taskFile "alpha" ["reviews", "notes.md"]] } with
-  | .ok ⟨_, .trim _⟩ => false | _ => true
+  | .ok ⟨_, .trim⟩ => false | _ => true
 
 -- 4. admit
 /-- A worker's job on task `alpha` (spec §17). -/
@@ -643,17 +680,17 @@ def job : Worker.Job := { plan := { name := "alpha" }, prompt := "p", base := "m
 def work : HubLog.Work := { job, postedAt := 0 }
 
 -- An accept while the worker builds: before any turn rule.
-#guard match admit ⟨.serving work, []⟩ ⟨emptyCommit .planner "accept: alpha", .accept "t0"⟩ with
+#guard match admit ⟨.serving work, []⟩ ⟨emptyCommit .planner "accept: alpha", .accept⟩ with
   | .error .decidesBeforeRecommendation => true | _ => false
 -- A send-back while the foreman owes its post.
 #guard match admit ⟨.posting { name := "alpha" } none, []⟩
-    ⟨emptyCommit .foreman "note", .sendBack "n"⟩ with
+    ⟨emptyCommit .foreman "note", .sendBack⟩ with
   | .error .outOfOrder => true | _ => false
 -- A worker submits while the foreman posts.
 #guard match admit ⟨.posting { name := "alpha" } none, []⟩
-    ⟨emptyCommit .worker "code", .submit "t1"⟩ with
+    ⟨emptyCommit .worker "code", .submit⟩ with
   | .error (.othersTurn (some .foreman)) => true | _ => false
-#guard match admit ⟨.serving work, []⟩ ⟨emptyCommit .worker "code", .submit "t1"⟩ with
+#guard match admit ⟨.serving work, []⟩ ⟨emptyCommit .worker "code", .submit⟩ with
   | .ok _ => true | _ => false
 
 -- 5. confine
@@ -695,19 +732,19 @@ def boundedAlpha : Branch := .task
 #guard writers boundedAlpha (.prompt "alpha") == [.foreman]
 
 -- A worker rewrites a pinned test: written by others, a `pins` strike.
-#guard match confine alphaBranch [] (admitted .worker (.submit "t1") [.tests "alpha"]) with
+#guard match confine alphaBranch [] (admitted .worker .submit [.tests "alpha"]) with
   | .error e => (Rejection.trespass e).cost == .strike .pins | _ => false
 -- A worker writes outside its scope: written by nobody, a `scope` strike.
-#guard match confine alphaBranch [] (admitted .worker (.submit "t1") [.other ["README.md"]]) with
+#guard match confine alphaBranch [] (admitted .worker .submit [.other ["README.md"]]) with
   | .error e => (Rejection.trespass e).cost == .strike .scope | _ => false
 -- A worker check covering another module: a `scope` strike.
 #guard match confine alphaBranch ["beta_api"]
-    (admitted .worker (.submit "t1") [.other ["crates", "alpha", "lib.rs"]]) with
+    (admitted .worker .submit [.other ["crates", "alpha", "lib.rs"]]) with
   | .error (.coversOtherModule "beta_api") => true | _ => false
 -- A planner's trim with a stray path: `ownership`.
-#guard match confine alphaBranch [] (admitted .planner (.trim "t1") [.tests "alpha", .prompt "alpha"]) with
+#guard match confine alphaBranch [] (admitted .planner .trim [.tests "alpha", .prompt "alpha"]) with
   | .error e => (Rejection.trespass e).cost == .strike .ownership | _ => false
-#guard match confine alphaBranch [] (admitted .worker (.submit "t1") [.other ["crates", "alpha", "lib.rs"]]) with
+#guard match confine alphaBranch [] (admitted .worker .submit [.other ["crates", "alpha", "lib.rs"]]) with
   | .ok _ => true | _ => false
 
 -- 6. elaborate
@@ -730,7 +767,7 @@ def passingOracles : Spec.Oracles where
 /-- A planner's confined transition that changes nothing (spec §9). -/
 def confined (t : Transition) : Confined := ⟨admitted .planner t []⟩
 
-#guard match elaborate failingOracles [] (confined (.trim "t1")) with
+#guard match elaborate failingOracles [] (confined .trim) with
   | .error (.architecture "bad") => true | _ => false
 #guard match elaborate passingOracles [.task "alpha"] (confined (.plan { name := "alpha" })) with
   | .error (.nameTaken _) => true | _ => false
@@ -741,20 +778,20 @@ def confined (t : Transition) : Confined := ⟨admitted .planner t []⟩
 /-- An elaborated transition with an empty manifest and plan (spec §9). -/
 def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
 
-#guard match weigh {} (elaborated (.post "p1")) with
+#guard match weigh {} (elaborated .post) with
   | .error .passes => true | _ => false
-#guard match weigh { runSetFailing := ["c"], failingOnMain := ["c"] } (elaborated (.submit "s1")) with
+#guard match weigh { runSetFailing := ["c"], failingOnMain := ["c"] } (elaborated .submit) with
   | .error (.mainFailsToo ["c"]) => true | _ => false
-#guard match weigh { runSetFailing := ["c"] } (elaborated (.trim "t1")) with
+#guard match weigh { runSetFailing := ["c"] } (elaborated .trim) with
   | .error e => (Rejection.counterevidence .trimmedRunSetPasses e).cost == .strike .accept
   | _ => false
-#guard match weigh { overBudgetMs := some 400 } (elaborated (.submit "s1")) with
+#guard match weigh { overBudgetMs := some 400 } (elaborated .submit) with
   | .error (.slow 400) => true | _ => false
-#guard match weigh { runSetFailing := ["new_test"] } (elaborated (.sendBack "n1")) with
+#guard match weigh { runSetFailing := ["new_test"] } (elaborated .sendBack) with
   | .ok w => w.toFix == ["new_test"] | _ => false
 #guard (Transition.claim (some (.flakyFix ⟨"alpha", "", "", [], [], ""⟩ default [] [] []))
-  (.post "p1")) == .flakeReproduces
-#guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) (.submit "s1")) == .claimsHold
+  .post) == .flakeReproduces
+#guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) .submit) == .claimsHold
 
 -- 8. land
 /-- A merger onto `main` `m1`, from `base`, whose merge fails `failing`
@@ -765,8 +802,8 @@ def merger (base : Revision) (failing : List String) (conflicts : Bool := false)
   merge _ _ := if conflicts then .conflict ["a.rs"] else .onto "x"
   failing _ := failing
 
-/-- An accept of tip `t9`, weighed (spec §11). -/
-def acceptedAlpha : Weighed := ⟨elaborated (.accept "t9"), []⟩
+/-- An accept, weighed (spec §11). -/
+def acceptedAlpha : Weighed := ⟨elaborated .accept, []⟩
 
 #guard match land (merger "m1" []) acceptedAlpha with | .onMain "x" => true | _ => false
 #guard match land (merger "m1" [] true) acceptedAlpha with
@@ -787,7 +824,7 @@ def submitFacts : Facts where
   merger := merger "m1" []
 
 #guard match judge "refs/incoming/worker/alpha" submitFacts with
-  | .taken w => (w.transition matches .submit _) | _ => false
+  | .taken w => (w.transition matches .submit) | _ => false
 #guard match judge "refs/incoming/worker/alpha" { submitFacts with results := { runSetFailing := ["c"] } } with
   | .rejected _ (.strike .suite) => true | _ => false
 #guard match judge "refs/notes/dashboard" submitFacts with | .ignored => true | _ => false

@@ -5,6 +5,7 @@ and the spelling of each in git (spec §4, §8.1). The task name grammar sits
 here too, since a ref is the first place a task name is read.
 -/
 import Agents.Kernel
+import Std.Data.String.ToNat
 
 namespace Spec
 open Dashboard
@@ -235,5 +236,69 @@ def decodeSegs : List String → Except NameError Ref
 def decode (s : String) : Except NameError Ref := decodeSegs (s.splitOn "/")
 
 end Ref
+
+-- ---------------------------------------------------------------------------
+-- The round trip on keys
+-- ---------------------------------------------------------------------------
+
+/-- A numeral reads back as its number. -/
+theorem canonNat?_repr (n : Nat) : canonNat? (Nat.repr n) = some n := by
+  simp [canonNat?, Option.filter, show toString n = Nat.repr n from rfl, Nat.toNat?_repr]
+
+/-- A task name in the grammar reads back as itself. -/
+theorem taskName?_text {s : TaskName} (h : validTaskName s.text = true) :
+    taskName? s.text = some s := by
+  simp [taskName?, h]
+
+/-- A ref whose every task name keeps the grammar and whose run id is
+nonempty: the refs the player writes. -/
+def Ref.wellNamed : Ref → Bool
+  | .main => true
+  | .task s | .retired s | .explored s | .dashboard _ s => validTaskName s.text
+  | .escalationCleared s _ => validTaskName s.text
+  | .ledger _ (.task s) _ | .incoming ⟨_, .task s⟩ => validTaskName s.text
+  | .ledger _ .main _ | .incoming ⟨_, .main⟩ => true
+  | .test id | .queue id => !id.isEmpty
+  | .note _ => true
+
+/-- The round trip on keys: every well-named ref reads back from its
+segments. The string spelling joins them with `/`, which no segment holds
+for a task name; examples check it on whole stores (`Codec.lean`). -/
+theorem Ref.decodeSegs_encodeSegs (r : Ref) (h : r.wellNamed = true) :
+    Ref.decodeSegs r.encodeSegs = .ok r := by
+  cases r with
+  | main => rfl
+  | task s | retired s | explored s =>
+    simp only [encodeSegs, decodeSegs, taskNameE, taskName?_text (by simpa [wellNamed] using h)] <;> rfl
+  | ledger k o n =>
+    cases o with
+    | main => cases k <;> simp [encodeSegs, decodeSegs, LedgerKind.encode, LedgerKind.all,
+        Owner.encode, Owner.decode?, canonNat?_repr]
+    | task s =>
+      have hv : validTaskName s.text = true := by simpa [wellNamed] using h
+      have hne : s.text ≠ "_main" := fun e => by rw [e] at hv; exact absurd hv (by decide)
+      cases k <;> simp [encodeSegs, decodeSegs, LedgerKind.encode, LedgerKind.all,
+        Owner.encode, Owner.decode?, canonNat?_repr, taskName?_text hv, hne]
+  | incoming i =>
+    obtain ⟨role, o⟩ := i
+    cases o with
+    | main => cases role <;> simp [encodeSegs, decodeSegs, Owner.encode, Owner.decode?,
+        Kernel.Role.encode, Kernel.Role.decode?, Kernel.Role.all]
+    | task s =>
+      have hv : validTaskName s.text = true := by simpa [wellNamed] using h
+      have hne : s.text ≠ "_main" := fun e => by rw [e] at hv; exact absurd hv (by decide)
+      cases role <;> simp [encodeSegs, decodeSegs, Owner.encode, Owner.decode?,
+        Kernel.Role.encode, Kernel.Role.decode?, Kernel.Role.all, taskName?_text hv, hne]
+  | dashboard k s =>
+    have hv : validTaskName s.text = true := by simpa [wellNamed] using h
+    cases k <;> simp [encodeSegs, decodeSegs, DashKind.encode, DashKind.all, taskNameE,
+      taskName?_text hv] <;> rfl
+  | escalationCleared s n =>
+    have hv : validTaskName s.text = true := by simpa [wellNamed] using h
+    simp [encodeSegs, decodeSegs, taskNameE, taskName?_text hv, canonNat?_repr]; rfl
+  | test id | queue id =>
+    have hv : id.isEmpty = false := by simpa [wellNamed] using h
+    simp [encodeSegs, decodeSegs, hv]
+  | note k => cases k <;> simp [encodeSegs, decodeSegs, NoteKind.encode, NoteKind.all]
 
 end Spec

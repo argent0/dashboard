@@ -6,16 +6,25 @@ import Staged.Rejection
 
 /-!
 The hub of one goal (decision 12). Every event of the loop is a commit to
-the hub, pushed by one role; the log holds them newest first. The player is
-the hub's sole writer: what it does, the checks and the merges, is the
-effect a legal commit has on the hub, read through the oracles (`Oracles`).
+the hub, pushed by one role; the log holds them newest first. Each push is
+one git commit, named by its own revision: a commit that carries work (a
+design, a post, a submission) is that work, and any other is a marker, an
+empty commit whose subject names it (spec §5). The player is the hub's sole
+writer: what it does, the checks and the merges, is the effect a legal
+commit has on the hub, read through the oracles (`Oracles`). Git is how the
+log is stored: the codec (`Codec.lean`) writes a log as refs and commits of
+the git layer (`Player.lean`) and reads it back.
 
 The hub's status is a function of the log: `status l` folds each commit's
-effect into where the goal stands, the architect's answers, `main`, and
-the counters (spec §10). A commit is legal when its author may make it at
-the status of the log before it (`Allowed`): the role that pushes it, a
-design on `main`, a trim on the tip, a resolution of the recorded merge,
-a continuation of the same task. Its effect then reads the oracles
+effect into where the goal stands, the architect's answers, `main`, the
+goal's branch tip, and the counters (spec §10). Every push the hub takes
+sits on the goal's branch and moves its tip: `main` until the plan, the
+task's branch from the plan on. So the planner's question and abandon and
+the architect's decline are markers on `main`, and `main` moves with them.
+A commit is legal when its author may make it at the status of the log
+before it (`Allowed`): the role that pushes it, a design on `main`, a trim
+on the goal's branch, a resolution of the recorded merge, a continuation of
+the same task. Its effect then reads the oracles
 through two stages of the staged verification (`Staged.lean`): `confine`,
 a commit outside its author's paths (`owns`, a `Staged.Trespass`), and
 `weigh`, a post whose tests pass, a submission that fails the run set and
@@ -36,57 +45,70 @@ inductive Merge
   | onto (merge : Revision)
   | conflict (paths : List String)
 
-/-- A commit to the hub of one goal: what it asks of the hub (spec §9).
+/-- A commit to the hub of one goal: what it asks of the hub (spec §9). The
+revision is the push's own (`Push.rev`): for a commit that carries work, the
+work; for a marker, the empty commit.
 
 Open: readers asked to rename `HubLog.Commit` → `Transition` (as
 `Staged.Transition` reads it) and `drop` → `retire` (spec §9's word). -/
 inductive Commit
   -- the planner's
-  /-- Names a need to the architect. -/
+  /-- A marker on `main` that names a need to the architect. -/
   | ask (what : String)
+  /-- The task's first commit: it declares the task. -/
   | plan (p : Plan)
+  /-- A marker on `main`. -/
   | abandon (why : String)
-  /-- Lands `tip`, the work the foreman recommends (or its trim). -/
-  | accept (tip : Revision)
+  /-- A marker that lands the tip the hub holds: the work the foreman
+  recommends, or its trim. -/
+  | accept
   /-- Drops the checks the foreman names (spec §6.5). -/
-  | trim (rev : Revision)
+  | trim
+  /-- Declares the task again, revised. -/
   | continue (p : Plan)
-  /-- Lands `merge`, the planner's resolution of a conflict. -/
-  | resolve (merge : Revision)
+  /-- The planner's resolution of a conflict: a merge of the recorded `main`
+  into the tip, which then lands. -/
+  | resolve
   | drop (why : String)
   -- the architect's
-  | propose (rev : Revision)
+  /-- A design: a commit on `main`. -/
+  | propose
+  /-- A marker on `main`. -/
   | decline (why : String)
   -- the foreman's
   /-- The prompt and the failing tests. -/
-  | post (rev : Revision)
+  | post
   | unsure (why : String)
   /-- A note on the submission, with a new failing test. -/
-  | sendBack (note : Revision)
+  | sendBack
   | recommend (trim : List String)
-  | reply (rev : Revision)
+  | reply
   -- the worker's
-  | submit (rev : Revision)
+  | submit
   | contest (test why : String)
   | block (why : String)
+  deriving Repr, DecidableEq
 
 def Commit.author : Commit → Role
-  | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _
+  | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve
   | .drop _ => .planner
-  | .propose _ | .decline _ => .architect
-  | .post _ | .unsure _ | .sendBack _ | .recommend _ | .reply _ => .foreman
-  | .submit _ | .contest .. | .block _ => .worker
+  | .propose | .decline _ => .architect
+  | .post | .unsure _ | .sendBack | .recommend _ | .reply => .foreman
+  | .submit | .contest .. | .block _ => .worker
 
-/-- A commit as it reaches the hub: pushed by `role`, on a ref of its own. -/
+/-- A commit as it reaches the hub: pushed by `role`, on a ref of its own,
+as the git commit `rev`. -/
 structure Push where
   role : Role
+  rev : Revision
   commit : Commit
+  deriving Repr, DecidableEq
 
 /-- The log, newest first. -/
 abbrev Log := List Push
 
 /-- What the hub reads a commit through. `base`: `main` when the goal
-starts. `parents rev`: the commits `rev` sits on. `failing rev`: the checks
+starts. `parents rev`: the commits `rev` sits on, as git records them. `failing rev`: the checks
 of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
 `main`. `archOk rev`: the architect's design at `rev` passes `confine`
 and `elaborate` (spec §5 "`main` is player-only", `arch check`), or the
@@ -280,49 +302,52 @@ structure Spent where
   conflicts : Nat := 0
 
 /-- The hub's status: where the goal stands, the architect's answers
-(oldest first), `main`, and what the goal has spent. -/
+(oldest first), `main`, the goal's branch tip, and what the goal has spent.
+`head` is `main` until the plan, and the task's branch tip from the plan
+on: the commit the next push sits on. -/
 structure Status where
   phase : Phase := .toPlan
   answers : List Planner.Answer := []
   main : Revision
+  head : Revision
   spent : Spent := {}
 
 variable (lim : Limits) (o : Oracles)
 
-/-- What the hub finds wrong with commit `c`, if anything (spec §5, §9's last
-column): `confine` first, its author's paths (`owns`), then `weigh`, its
-claim against the run set (`failing`). -/
-def Commit.rejection : Commit → Option Staged.Rejection
-  | .post rev => match o.owns .foreman rev with
+/-- What the hub finds wrong with commit `c` at revision `rev`, if anything
+(spec §5, §9's last column): `confine` first, its author's paths (`owns`),
+then `weigh`, its claim against the run set (`failing`). -/
+def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
+  | .post => match o.owns .foreman rev with
     | some t => some (.trespass t)
     | none =>
       if o.failing rev = [] then some (.counterevidence .taskCheckFails .passes) else none
-  | .submit rev => match o.owns .worker rev with
+  | .submit => match o.owns .worker rev with
     | some t => some (.trespass t)
     | none =>
       if o.failing rev = [] then none
       else some (.counterevidence .runSetPasses (.fails (o.failing rev)))
-  | .sendBack note => match o.owns .foreman note with
+  | .sendBack => match o.owns .foreman rev with
     | some t => some (.trespass t)
-    | none => if o.failing note = [] then some (.counterevidence .runSetFails .passes) else none
-  | .reply rev => (o.owns .foreman rev).map .trespass
-  | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _ | .drop _
-  | .propose _ | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
+    | none => if o.failing rev = [] then some (.counterevidence .runSetFails .passes) else none
+  | .reply => (o.owns .foreman rev).map .trespass
+  | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
+  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
-/-- The strike the hub counts for commit `c`, if refused (spec §10): its
-rejection's cost (`Staged.Rejection.kernelStrike?`). The four commits that
-run `confine` and `weigh` are the ones refused. -/
-def Commit.refusal (c : Commit) : Option Reason :=
+/-- The strike the hub counts for commit `c` at `rev`, if refused (spec
+§10): its rejection's cost (`Staged.Rejection.kernelStrike?`). The four
+commits that run `confine` and `weigh` are the ones refused. -/
+def Commit.refusal (rev : Revision) (c : Commit) : Option Reason :=
   match c with
-  | .post _ | .submit _ | .sendBack _ | .reply _ =>
-    (c.rejection o).bind Staged.Rejection.kernelStrike?
-  | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _ | .drop _
-  | .propose _ | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
+  | .post | .submit | .sendBack | .reply =>
+    (c.rejection o rev).bind Staged.Rejection.kernelStrike?
+  | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
+  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
 /-- Every rejection the hub finds costs a strike it counts (spec §10): the
 stages lose no refusal on the way to `Kernel.Reason`. -/
-theorem Commit.refusal_of_rejection (c : Commit) (h : (c.rejection o).isSome) :
-    (c.refusal o).isSome := by
+theorem Commit.refusal_of_rejection (rev : Revision) (c : Commit)
+    (h : (c.rejection o rev).isSome) : (c.refusal o rev).isSome := by
   cases c <;> simp only [Commit.rejection, Commit.refusal] at h ⊢
   all_goals first
     | (cases ho : o.owns _ _ with
@@ -342,25 +367,33 @@ def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
     else if base = m then { s with strikes := s.strikes.add .suite } else s
   | .conflict _ => { s with conflicts := s.conflicts + 1 }
 
-/-- What a commit the hub takes at phase `ph` spends, at `main` `m`. -/
-def Spent.spend (s : Spent) (ph : Phase) (m : Revision) : Commit → Spent
+/-- What a landing at phase `ph` merges onto `main`: the tip the planner
+accepts, or `rev`, the resolution. -/
+def Phase.landing (rev : Revision) : Phase → Revision
+  | .deciding _ _ tip _ => tip
+  | .toPlan | .designing _ | .abandoned _ | .posting .. | .serving _ | .asking .. | .doubting ..
+  | .stopping .. | .resolving .. | .landed _ | .dropped .. => rev
+
+/-- What a push the hub takes at phase `ph` spends, at `main` `m`. -/
+def Spent.spend (s : Spent) (ph : Phase) (m : Revision) (p : Push) : Spent :=
+  match p.commit with
   | .ask _ => { s with needs := s.needs + 1, refusals := 0 }
-  | .propose rev => match o.archOk rev with
+  | .propose => match o.archOk p.rev with
     | .ok _ => s
     | .error _ => { s with refusals := s.refusals + 1 }
   | .contest .. => { s with contests := s.contests + 1 }
-  | .sendBack _ => { s with rounds := s.rounds + 1 }
+  | .sendBack => { s with rounds := s.rounds + 1 }
   | .continue _ => { s with continues := s.continues + 1 }
-  | .accept rev | .resolve rev => s.land o (ph.base m) m rev
-  | .plan _ | .abandon _ | .trim _ | .drop _ | .decline _ | .post _ | .unsure _ | .recommend _
-  | .reply _ | .submit _ | .block _ => s
+  | .accept | .resolve => s.land o (ph.base m) m (ph.landing p.rev)
+  | .plan _ | .abandon _ | .trim | .drop _ | .decline _ | .post | .unsure _ | .recommend _
+  | .reply | .submit | .block _ => s
 
-/-- What a commit spends at phase `ph`, at `main` `m`: a strike if
+/-- What a push spends at phase `ph`, at `main` `m`: a strike if
 refused. -/
-def Spent.add (s : Spent) (ph : Phase) (m : Revision) (c : Commit) : Spent :=
-  match c.refusal o with
+def Spent.add (s : Spent) (ph : Phase) (m : Revision) (p : Push) : Spent :=
+  match p.commit.refusal o p.rev with
   | some r => { s with strikes := s.strikes.add r }
-  | none => s.spend o ph m c
+  | none => s.spend o ph m p
 
 /-- A strike for `r`: `stay` while strikes are left, else `stop`. -/
 def strike (s : Spent) (r : Reason) (stay stop : Phase) : Phase :=
@@ -384,62 +417,65 @@ def land (s : Spent) (m : Revision) (w : Work) (sub tip : Revision) : Phase :=
     if s.conflicts + 1 ≤ lim.conflicts then .resolving w paths sub tip m
     else w.stop .conflicts
 
-/-- A commit's effect on the phase, at `main` `m`. Each phase names the
+/-- A push's effect on the phase, at `main` `m`. Each phase names the
 commits it takes; any other leaves it as it is, and `Allowed` admits none. -/
-def Phase.next (s : Spent) (m : Revision) : Phase → Commit → Phase
+def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
+  match ph, p.commit with
   | .toPlan, .ask what => .designing what
-  | .toPlan, .plan p => .posting p none
+  | .toPlan, .plan pl => .posting pl none
   | .toPlan, .abandon why => .abandoned why
   | .toPlan, _ => .toPlan
-  | .designing what, .propose rev => match o.archOk rev with
+  | .designing what, .propose => match o.archOk p.rev with
     | .ok _ => .toPlan
     | .error _ => if s.refusals + 1 < lim.proposals then .designing what else .toPlan
   | .designing _, .decline _ => .toPlan
   | .designing what, _ => .designing what
   | .abandoned why, _ => .abandoned why
-  | .posting p h, .post rev => match Commit.refusal o (.post rev) with
-    | some r => strike lim s r (.posting p h) (.stopping ⟨p, s.rounds⟩ rev (.strikes r) h.isSome)
-    | none => .serving ⟨⟨p, rev, m, o.failing rev, notesOf h⟩, s.rounds⟩
-  | .posting p h, .unsure why => .doubting ⟨p, s.rounds⟩ why h
-  | .posting p h, _ => .posting p h
-  | .serving w, .submit rev => match Commit.refusal o (.submit rev) with
+  | .posting pl h, .post => match Commit.refusal o p.rev .post with
+    | some r =>
+      strike lim s r (.posting pl h) (.stopping ⟨pl, s.rounds⟩ p.rev (.strikes r) h.isSome)
+    | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h⟩, s.rounds⟩
+  | .posting pl h, .unsure why => .doubting ⟨pl, s.rounds⟩ why h
+  | .posting pl h, _ => .posting pl h
+  | .serving w, .submit => match Commit.refusal o p.rev .submit with
     | some r => strike lim s r (.serving w) (w.stop (.strikes r))
-    | none => .asking w (.review s.rounds rev)
+    | none => .asking w (.review s.rounds p.rev)
   | .serving w, .contest t why =>
     if s.contests + 1 ≤ lim.contestRounds then .asking w (.contest s.rounds t why)
     else w.stop .contestRounds
   | .serving w, .block _ => w.stop .blocked
   | .serving w, _ => .serving w
-  | .asking w (.review n sub), .sendBack note => match Commit.refusal o (.sendBack note) with
+  | .asking w (.review n sub), .sendBack => match Commit.refusal o p.rev .sendBack with
     | some r => strike lim s r (.asking w (.review n sub)) (w.stop (.strikes r))
     | none =>
-      if s.rounds + 1 ≤ lim.reviewRounds then .serving (w.sentBack note (o.failing note))
+      if s.rounds + 1 ≤ lim.reviewRounds then .serving (w.sentBack p.rev (o.failing p.rev))
       else w.stop .reviewRounds
   | .asking w (.review _ sub), .recommend t => .deciding w t sub sub
-  | .asking w (.contest n t why), .reply rev => match Commit.refusal o (.reply rev) with
+  | .asking w (.contest n t why), .reply => match Commit.refusal o p.rev .reply with
     | some r => strike lim s r (.asking w (.contest n t why)) (w.stop (.strikes r))
-    | none => .serving (w.replied rev)
+    | none => .serving (w.replied p.rev)
   | .asking w k, .unsure why => .doubting w.assignment why (some (w, k.held))
   | .asking w k, _ => .asking w k
-  | .deciding w _ _ sub, .trim rev => .deciding w [] rev sub
-  | .deciding w _ _ sub, .accept tip => land lim o s m w sub tip
+  | .deciding w _ _ sub, .trim => .deciding w [] p.rev sub
+  | .deciding w _ tip sub, .accept => land lim o s m w sub tip
   | .deciding w .., .drop why => .dropped w.job.plan .retired why (some .retired)
   | .deciding w t tip sub, _ => .deciding w t tip sub
-  | .doubting _ _ h, .continue p => .posting p h
+  | .doubting _ _ h, .continue pl => .posting pl h
   | .doubting a _ h, .drop why => .dropped a.plan .retired why (h.map fun _ => .retired)
   | .doubting a why h, _ => .doubting a why h
   | .stopping a _ c wk, .drop why => .dropped a.plan c why (if wk then some c else none)
   | .stopping a pr c wk, _ => .stopping a pr c wk
-  | .resolving w _ sub _ _, .resolve rev => land lim o s m w sub rev
+  | .resolving w _ sub _ _, .resolve => land lim o s m w sub p.rev
   | .resolving w .., .drop why => .dropped w.job.plan .retired why (some .retired)
   | .resolving w paths sub tip onto, _ => .resolving w paths sub tip onto
-  | .landed p, _ => .landed p
-  | .dropped p c why wc, _ => .dropped p c why wc
+  | .landed pl, _ => .landed pl
+  | .dropped pl c why wc, _ => .dropped pl c why wc
 
-/-- The architect's answer a commit makes, if any. -/
-def answer? (s : Spent) : Phase → Commit → Option Planner.Answer
-  | .designing what, .propose rev => match o.archOk rev with
-    | .ok _ => some (.designed what rev)
+/-- The architect's answer a push makes, if any. -/
+def answer? (s : Spent) (ph : Phase) (p : Push) : Option Planner.Answer :=
+  match ph, p.commit with
+  | .designing what, .propose => match o.archOk p.rev with
+    | .ok _ => some (.designed what p.rev)
     | .error r => if s.refusals + 1 < lim.proposals then none else some (.refused what r)
   | .designing what, .decline why => some (.declined what why)
   | .designing _, _ => none
@@ -447,102 +483,124 @@ def answer? (s : Spent) : Phase → Commit → Option Planner.Answer
   | .deciding .., _ | .doubting .., _ | .stopping .., _ | .resolving .., _ | .landed _, _
   | .dropped .., _ => none
 
-/-- Where `main` moves with a commit at `main` `m`: to a design the hub
-takes, or to a landing's merge. -/
-def Commit.main? (m : Revision) : Commit → Option Revision
-  | .propose rev => match o.archOk rev with
-    | .ok _ => some rev
+/-- Where `main` moves with a push at phase `ph`, at `main` `m`: to a
+marker on `main`, to a design the hub takes, or to a landing's merge. -/
+def Push.main? (ph : Phase) (m : Revision) (p : Push) : Option Revision :=
+  match p.commit with
+  | .ask _ | .abandon _ | .decline _ => some p.rev
+  | .propose => match o.archOk p.rev with
+    | .ok _ => some p.rev
     | .error _ => none
-  | .accept rev | .resolve rev => match o.merge m rev with
+  | .accept | .resolve => match o.merge m (ph.landing p.rev) with
     | .onto m' => if o.failing m' = [] then some m' else none
     | .conflict _ => none
-  | .ask _ | .plan _ | .abandon _ | .trim _ | .continue _ | .drop _ | .decline _ | .post _
-  | .unsure _ | .sendBack _ | .recommend _ | .reply _ | .submit _ | .contest .. | .block _ => none
+  | .plan _ | .trim | .continue _ | .drop _ | .post | .unsure _ | .sendBack | .recommend _
+  | .reply | .submit | .contest .. | .block _ => none
+
+/-- Whether the hub takes push `p` onto the goal's branch: a refused commit
+and a refused design go to the rejected ledger instead (spec §5). -/
+def Push.taken (p : Push) : Bool :=
+  match p.commit with
+  | .propose => match o.archOk p.rev with
+    | .ok _ => true
+    | .error _ => false
+  | _ => (p.commit.refusal o p.rev).isNone
 
 def Status.next (st : Status) (p : Push) : Status where
-  phase := st.phase.next lim o st.spent st.main p.commit
-  answers := match answer? lim o st.spent st.phase p.commit with
+  phase := st.phase.next lim o st.spent st.main p
+  answers := match answer? lim o st.spent st.phase p with
     | some a => st.answers ++ [a]
     | none => st.answers
-  main := (Commit.main? o st.main p.commit).getD st.main
-  spent := st.spent.add o st.phase st.main p.commit
+  main := (p.main? o st.phase st.main).getD st.main
+  head := if p.taken o then p.rev else st.head
+  spent := st.spent.add o st.phase st.main p
 
 /-- The status of a log. -/
 def status : Log → Status
-  | [] => { main := o.base }
+  | [] => { main := o.base, head := o.base }
   | p :: l => (status l).next lim o p
 
-/-- Who may push what, where the goal stands, at `main` `m`. -/
-inductive Allowed : Phase → Spent → Revision → Push → Type
-  | ask {s m} (what : String) (h : s.needs + 1 ≤ lim.needs) :
-      Allowed .toPlan s m ⟨.planner, .ask what⟩
-  | plan {s m} (p : Plan) : Allowed .toPlan s m ⟨.planner, .plan p⟩
-  | abandon {s m} (why : String) : Allowed .toPlan s m ⟨.planner, .abandon why⟩
+/-- Who may push what, where the goal stands, at `main` `m` with the goal's
+branch at `hd`. Each push is the git commit `rev`. -/
+inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
+  | ask {s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
+      Allowed .toPlan s m hd ⟨.planner, rev, .ask what⟩
+  | plan {s m hd} (rev : Revision) (p : Plan) : Allowed .toPlan s m hd ⟨.planner, rev, .plan p⟩
+  | abandon {s m hd} (rev : Revision) (why : String) :
+      Allowed .toPlan s m hd ⟨.planner, rev, .abandon why⟩
   /-- A design is a commit on `main`. -/
-  | propose {what s m} (rev : Revision) (h : o.parents rev = [m]) :
-      Allowed (.designing what) s m ⟨.architect, .propose rev⟩
-  | decline {what s m} (why : String) : Allowed (.designing what) s m ⟨.architect, .decline why⟩
-  | post {p h s m} (rev : Revision) : Allowed (.posting p h) s m ⟨.foreman, .post rev⟩
-  | postUnsure {p h s m} (why : String) : Allowed (.posting p h) s m ⟨.foreman, .unsure why⟩
-  | submit {w s m} (rev : Revision) : Allowed (.serving w) s m ⟨.worker, .submit rev⟩
-  | contest {w s m} (t why : String) : Allowed (.serving w) s m ⟨.worker, .contest t why⟩
-  | block {w s m} (why : String) : Allowed (.serving w) s m ⟨.worker, .block why⟩
-  | sendBack {w n sub s m} (note : Revision) :
-      Allowed (.asking w (.review n sub)) s m ⟨.foreman, .sendBack note⟩
-  | recommend {w n sub s m} (t : List String) :
-      Allowed (.asking w (.review n sub)) s m ⟨.foreman, .recommend t⟩
-  | reply {w n t why s m} (rev : Revision) :
-      Allowed (.asking w (.contest n t why)) s m ⟨.foreman, .reply rev⟩
-  | askUnsure {w k s m} (why : String) : Allowed (.asking w k) s m ⟨.foreman, .unsure why⟩
-  /-- The planner's trim sits on the tip, stays in its paths and passes
-  the run set (spec §6.5). -/
-  | trim {w t tip sub s m} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
-      (hparent : o.parents rev = [tip]) (ho : o.owns .planner rev = none) :
-      Allowed (.deciding w t tip sub) s m ⟨.planner, .trim rev⟩
+  | propose {what s m hd} (rev : Revision) (h : o.parents rev = [m]) :
+      Allowed (.designing what) s m hd ⟨.architect, rev, .propose⟩
+  | decline {what s m hd} (rev : Revision) (why : String) :
+      Allowed (.designing what) s m hd ⟨.architect, rev, .decline why⟩
+  | post {p h s m hd} (rev : Revision) : Allowed (.posting p h) s m hd ⟨.foreman, rev, .post⟩
+  | postUnsure {p h s m hd} (rev : Revision) (why : String) :
+      Allowed (.posting p h) s m hd ⟨.foreman, rev, .unsure why⟩
+  | submit {w s m hd} (rev : Revision) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
+  | contest {w s m hd} (rev : Revision) (t why : String) :
+      Allowed (.serving w) s m hd ⟨.worker, rev, .contest t why⟩
+  | block {w s m hd} (rev : Revision) (why : String) :
+      Allowed (.serving w) s m hd ⟨.worker, rev, .block why⟩
+  | sendBack {w n sub s m hd} (rev : Revision) :
+      Allowed (.asking w (.review n sub)) s m hd ⟨.foreman, rev, .sendBack⟩
+  | recommend {w n sub s m hd} (rev : Revision) (t : List String) :
+      Allowed (.asking w (.review n sub)) s m hd ⟨.foreman, rev, .recommend t⟩
+  | reply {w n t why s m hd} (rev : Revision) :
+      Allowed (.asking w (.contest n t why)) s m hd ⟨.foreman, rev, .reply⟩
+  | askUnsure {w k s m hd} (rev : Revision) (why : String) :
+      Allowed (.asking w k) s m hd ⟨.foreman, rev, .unsure why⟩
+  /-- The planner's trim sits on the goal's branch, stays in its paths and
+  passes the run set (spec §6.5). -/
+  | trim {w t tip sub s m hd} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
+      (hparent : o.parents rev = [hd]) (ho : o.owns .planner rev = none) :
+      Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .trim⟩
   /-- The planner lands the tip the hub holds. -/
-  | accept {w t tip sub s m} : Allowed (.deciding w t tip sub) s m ⟨.planner, .accept tip⟩
+  | accept {w t tip sub s m hd} (rev : Revision) :
+      Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .accept⟩
   /-- The same task goes on, with a revised plan. -/
-  | continue {a why h s m} (p : Plan) (hs : p.name = a.plan.name)
+  | continue {a why h s m hd} (rev : Revision) (p : Plan) (hs : p.name = a.plan.name)
       (hl : s.continues + 1 ≤ lim.continues) :
-      Allowed (.doubting a why h) s m ⟨.planner, .continue p⟩
-  /-- The resolution merges exactly the recorded `main` into the tip, and
-  stays in its paths (spec §11). -/
-  | resolve {w paths sub tip onto s m} (rev : Revision) (h : o.parents rev = [tip, onto])
+      Allowed (.doubting a why h) s m hd ⟨.planner, rev, .continue p⟩
+  /-- The resolution merges exactly the recorded `main` into the goal's
+  branch, and stays in its paths (spec §11). -/
+  | resolve {w paths sub tip onto s m hd} (rev : Revision) (h : o.parents rev = [hd, onto])
       (ho : o.owns .planner rev = none) :
-      Allowed (.resolving w paths sub tip onto) s m ⟨.planner, .resolve rev⟩
-  | drop {ph s m} (why : String) (h : ph.awaitsPlanner = true) :
-      Allowed ph s m ⟨.planner, .drop why⟩
+      Allowed (.resolving w paths sub tip onto) s m hd ⟨.planner, rev, .resolve⟩
+  | drop {ph s m hd} (rev : Revision) (why : String) (h : ph.awaitsPlanner = true) :
+      Allowed ph s m hd ⟨.planner, rev, .drop why⟩
 
 /-- A push is legal when its author may make it at the log before it. -/
 abbrev Legal (l : Log) (p : Push) : Type :=
-  Allowed lim o (status lim o l).phase (status lim o l).spent (status lim o l).main p
+  Allowed lim o (status lim o l).phase (status lim o l).spent (status lim o l).main
+    (status lim o l).head p
 
 /-- The legal logs of one goal. -/
 abbrev Goal := Hub (Legal lim o)
 
 /-- Every legal push comes from its commit's author. -/
-theorem Allowed.author (h : Allowed lim o ph s m p) : p.role = p.commit.author := by
+theorem Allowed.author (h : Allowed lim o ph s m hd p) : p.role = p.commit.author := by
   cases h <;> rfl
 
 /-- Every legal push comes from the role whose turn it is. -/
-theorem Allowed.turn (h : Allowed lim o ph s m p) : ph.turn = some p.role := by
+theorem Allowed.turn (h : Allowed lim o ph s m hd p) : ph.turn = some p.role := by
   cases h with
-  | drop why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.turn]
+  | drop rev why h => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.turn]
   | _ => rfl
 
 -- Progress -------------------------------------------------------------------
 
 /-- Every phase short of an end admits a push. -/
-def Phase.move {s m} : (ph : Phase) → ph.final = false → (p : Push) × Allowed lim o ph s m p
-  | .toPlan, _ => ⟨_, .abandon ""⟩
-  | .designing _, _ => ⟨_, .decline ""⟩
-  | .posting .., _ => ⟨_, .postUnsure ""⟩
-  | .serving _, _ => ⟨_, .block ""⟩
-  | .asking .., _ => ⟨_, .askUnsure ""⟩
-  | .deciding .., _ => ⟨_, .accept⟩
-  | .doubting .., _ => ⟨_, .drop "" rfl⟩
-  | .stopping .., _ => ⟨_, .drop "" rfl⟩
-  | .resolving .., _ => ⟨_, .drop "" rfl⟩
+def Phase.move {s m hd} : (ph : Phase) → ph.final = false →
+    (p : Push) × Allowed lim o ph s m hd p
+  | .toPlan, _ => ⟨_, .abandon "" ""⟩
+  | .designing _, _ => ⟨_, .decline "" ""⟩
+  | .posting .., _ => ⟨_, .postUnsure "" ""⟩
+  | .serving _, _ => ⟨_, .block "" ""⟩
+  | .asking .., _ => ⟨_, .askUnsure "" ""⟩
+  | .deciding .., _ => ⟨_, .accept ""⟩
+  | .doubting .., _ => ⟨_, .drop "" "" rfl⟩
+  | .stopping .., _ => ⟨_, .drop "" "" rfl⟩
+  | .resolving .., _ => ⟨_, .drop "" "" rfl⟩
   | .abandoned _, h | .landed _, h | .dropped .., h => nomatch h
 
 /-- A legal log that admits no push is at an end. With `Hub.bounded`,
@@ -570,11 +628,12 @@ structure Ok (ph : Phase) (s : Spent) (m : Revision) : Prop where
   rounds : ph.workerless = true → s.rounds = 0
   base : ph.base m = m
 
-theorem allowed_rounds (h : Allowed lim o ph s m p) (ok : ph.workerless = true → s.rounds = 0) :
-    (ph.next lim o s m p.commit).workerless = true → (s.add o ph m p.commit).rounds = 0 := by
+theorem allowed_rounds (h : Allowed lim o ph s m hd p)
+    (ok : ph.workerless = true → s.rounds = 0) :
+    (ph.next lim o s m p).workerless = true → (s.add o ph m p).rounds = 0 := by
   intro hw
   cases h with
-  | drop why hd =>
+  | drop rev why hd =>
     cases ph with
     | doubting a w held =>
       cases held <;> simp_all [Phase.next, Spent.add, Spent.spend, Commit.refusal,
@@ -588,18 +647,17 @@ theorem allowed_rounds (h : Allowed lim o ph s m p) (ok : ph.workerless = true �
       at hw ⊢ <;>
       (repeat' split at hw) <;> (repeat' split) <;> simp_all [Phase.workerless]
 
-theorem allowed_base (h : Allowed lim o ph s m p) (ok : ph.base m = m) :
-    (ph.next lim o s m p.commit).base ((Commit.main? o m p.commit).getD m) =
-      (Commit.main? o m p.commit).getD m := by
+theorem allowed_base (h : Allowed lim o ph s m hd p) (ok : ph.base m = m) :
+    (ph.next lim o s m p).base ((p.main? o ph m).getD m) = (p.main? o ph m).getD m := by
   cases h with
-  | drop why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.next, Phase.base]
+  | drop rev why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.next, Phase.base]
   | _ =>
-    simp only [Phase.next, Commit.main?, land, strike, Work.stop, Work.merged] at ok ⊢ <;>
+    simp only [Phase.next, Push.main?, Phase.landing, land, strike, Work.stop, Work.merged]
+      at ok ⊢ <;>
       (repeat' split) <;> simp_all [Phase.base, Work.sentBack, Work.replied]
 
-theorem allowed_ok (h : Allowed lim o ph s m p) (ok : Ok ph s m) :
-    Ok (ph.next lim o s m p.commit) (s.add o ph m p.commit)
-      ((Commit.main? o m p.commit).getD m) :=
+theorem allowed_ok (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
+    Ok (ph.next lim o s m p) (s.add o ph m p) ((p.main? o ph m).getD m) :=
   ⟨allowed_rounds lim o h ok.rounds, allowed_base lim o h ok.base⟩
 
 theorem Hub.ok : {l : Log} → Goal lim o l →

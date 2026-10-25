@@ -2,30 +2,30 @@
 
 For the coding agent. The design moves from prose (`spec.md`, `architect-v3.md`) into one
 Lean 4 package, `spec/`, which becomes the single source of truth for the loop and the
-architecture. This file holds pending work alone: what is decided and built lives in
-`spec/` and `src/` (their docstrings carry the reasons), and git history keeps every earlier
-version of this file (the long one is `f125253`).
+architecture. This file holds pending work alone: what is built lives in `spec/` and
+`src/` (their docstrings carry the reasons), decisions the code has yet to carry live in
+`DECISIONS.md` (cited here as `D-NNN`), and git history keeps every earlier version of
+this file (the long one is `f125253`).
 
 Each step ends with `lake build` green in `spec/`, green `cargo test -j 1 --test <t>` for
 the targets it touches, `scripts/e2e.sh` when the ref layout changes, and one commit
 through the `commit` skill (2 lines, 60 chars each).
 
 Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `Hub.lean`),
-`spec/Player.lean` (with `spec/Player/`), `spec/Staged.lean`, `spec/TestRunner.lean`,
-`spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md` and
-`architect-v3.md` as reference for what is still unported.
+`spec/Player.lean` (with `spec/Player/`), `spec/Staged.lean`, `spec/Codec.lean`,
+`spec/TestRunner.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `DECISIONS.md`,
+`open-issues.md`; `spec.md` and `architect-v3.md` as reference for what is still unported.
 
 ## Jargon
 
 - **Hub log**: the shape of the hub (decision 12, built in `spec/Agents/`). A goal is a
-  log of commits, each pushed by one of four roles; `Phase`, `Allowed` and `Spent` are the
-  hub's rules; each role's state is a view of the log.
+  log of commits, each pushed by one of four roles as one git commit (`Push.rev`);
+  `Phase`, `Allowed` and `Spent` are the hub's rules; each role's state is a view of the log.
 - **Git layer**: `spec/Player/`, one file per stage that reads it, the hub as git
   stores it: `Path`, `Tree`, `Blob`, `Commit`, `Ref`, ledgers, task records, note kinds, their spellings, the decoders, and the
-  tree oracles `arch` and `plan` with their locality theorems. It sits under the hub log
-  (operator, 2026-10-25).
-- **Codec**: the functions between the hub log and the git layer: a log to refs and notes,
-  and back.
+  tree oracles `arch` and `plan` with their locality theorems. It sits under the hub log.
+- **Store**: `Spec.Store`, the hub as git holds it: commits, refs, notes.
+- **Codec**: `spec/Codec.lean`, `encode` from a log to a store and `decode` back.
 - **Oracle**: a parameter for what the model leaves outside (a check's verdict, a merge, a
   tmux session). Theorems quantify over oracles.
 - **Trace**: a JSON list of events with the player's outcome for each, recorded by
@@ -66,33 +66,16 @@ Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `H
 
 ## Pending work
 
-### 1. The git layer under the hub log (operator, 2026-10-25)
+### 1. The git layer and the hub log
 
-Bring `spec/Player/` under the hub log. Next:
+Next:
 
-- **The test runner, what is left** (operator, 2026-10-25). The machine is in
-  `spec/TestRunner.lean`. Pending:
-  - One run decides: `runs`, `min_pass`, `retry_failed` and `retry_on` leave `Check`
-    (`Architect/Tests/Types.lean:29–32`, `Architect/Rules.lean:124–131` with its
-    examples, `Architect/Export.lean:144`) and Rust (`config.rs`, `checks.rs`,
-    `player.rs`, `render.rs`, `draft.rs`, `speedup.rs`, `records.rs`, `prompts.kdl`).
-  - The flake ledger and the flaky-test-fix task kind go with them: `LedgerKind.flakes`,
-    `NoteKind.flakes`, `Spec.Reason.evidence`, `Planner/Types.lean:145–150`,
-    `src/flaky.rs`, `Runner::run_evidence`, spec §15 and §16.
-  - Timing: `[budget]` becomes `T`, the total run's limit, and `check_timeout` becomes
-    `t`, one limit per partial run whatever its size. Their roadmap keys are open.
-  - The hub log and `Staged` read the runner's reports: `HubLog.Oracles.failing` and
-    `Staged.CheckResults` become `TestRunner.Report`s. Finish and landing ask for the
-    same partial run (today the finish diffs from the last tip, `src/checks.rs:1116`,
-    and the landing from the base, `src/player.rs:3370`), so with `main` at the base
-    the landing gets the finish's evidence. Then `Landing.brokenByTask` goes, and with
-    it the strike in `Landing.strike?`, `Landing.kernelStrike?`, `HubLog.land` and
-    `Spent.land`.
+- **The test runner, what is left.** The machine is in `spec/TestRunner.lean`. Pending,
+  in this order: one run decides (D-002), the flake ledger goes (D-003), the two time
+  limits (D-004), the hub log reads the runner's reports (D-005), the runner as its own
+  process (D-006). Each entry's `Code:` line lists its touch points.
   - Open: whether the failing checks' names are evidence or reference (`Passing`).
-  - Rust: the runner as its own process, the player and every role its clients;
-    `dashboard test` replaces the queue (`src/queue.rs`). Its memory is its own: the
-    `refs/notes/dashboard` and `dashboard-views` notes belong to it alone. Open:
-    whether `run_list`, `regen_locks` and `build` move into it.
+  - Open: whether `run_list`, `regen_locks` and `build` move into the runner.
 - **The staged verification, what is left.** The stages and their failures are in
   `spec/Staged.lean` and `spec/Staged/Rejection.lean`; the hub log reads `Trespass` and
   `Rejection` through its oracles and strikes through `cost`. Pending:
@@ -100,8 +83,8 @@ Bring `spec/Player/` under the hub log. Next:
     empty commit, `othersTurn`'s cost, and the renames `HubLog.Commit` → `Transition`,
     `drop` → `retire`, `Limits.needs`.
   - `HubLog.land` and `Spent.land` keep their own four outcomes; reading
-    `Staged.Landing` reshapes the `split`s in `Views` and `Bounded`. Best done with the
-    test runner's landing above.
+    `Staged.Landing` reshapes the `split`s in `Views` and `Bounded`. Best done with
+    D-005.
   - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (12 once `evidence` goes)
     once `Spec.Reason` sits under `Kernel` (`Cause.strikes` holds a reason, and `Player`
     imports `Kernel`). The spelled-out bound in `Bounded.lean` then grows to 12 strike
@@ -122,10 +105,12 @@ Bring `spec/Player/` under the hub log. Next:
 
 Then:
 
-- `Spec.Hub` (refs to commits) becomes the store, the codec's target; the domain hub is the
-  hub log.
-- The codec: from a log to refs, ledgers, task records and notes, and back, with the round
-  trip as a theorem on keys and a `#guard` on whole examples.
+- The codec, what is left: the round trip on whole logs as a theorem (today `#guard`s
+  in `Codec/Examples.lean`; the keys' theorem is `Ref.decodeSegs_encodeSegs`, on
+  segments, and the `/` spelling is checked by `#guard`); `Staged.elaborate` passing the
+  declared plan on (`recognize` gives the name alone, and `Codec.read` fills it through
+  `Plan.task?`); the player's records under `refs/dashboard/` (pins, held, escalated,
+  foreman tip), which the codec writes none of yet.
 - The hub log's `Oracles` (over `Revision`) meet the git layer's (over `Tree`): `archOk`
   and `owns` read the manifest through `arch`, so the locality theorems
   (`arch_of_tasks_only`, `plan_of_rest`) reach the hub log.
@@ -136,6 +121,11 @@ Then:
 - Naming, for the operator: `incoming` or `pushed` for the holding refs (two blind
   readers found `Incoming` clear); the library `Player` and its "the model" label, proposed
   `Git` (`spec/Git.lean`), "the hub as git stores it, under the hub log".
+- Rust follows the codec's layout: the planner's `ask` and `abandon` and the architect's
+  `decline` are markers on `main`, which moves with them; the foreman's recommendation is
+  a marker whose body names the checks to drop (today a `dashboard-foreman-reports`
+  note); a marker's text is its subject after `<marker>:`, a contest's why its body; a
+  planner commit with the `continue` marker declares its task again.
 - Rust follows the git layer when items 3 and 4 touch those files: `slug` (1,634 uses in
   `src/`) becomes `TaskName`; the player's identity, spelled `dashboard-player`
   (`spike.rs:175`, `git.rs:448`, `player.rs:745`) and `dashboard` (`queue.rs:90`), follows
@@ -172,52 +162,32 @@ Open points:
   (`HubLog.Limits`).
 - The path rules behind `owns` (stage 3).
 
-### 3. The director split in Rust (operator, 2026-10-24)
+### 3. The director split in Rust (D-007)
 
-The director becomes the architect and the planner, as in `Kernel.Role`:
-
-- **architect**: `architecture/`, `prompts.kdl` and `docs_paths` on `main`.
-- **planner**: `tasks/Roadmap.lean` on `main`; plan, replan, trim, accept, resolve,
-  retire on task branches. The architect decides first; the planner plans how to build it.
-- Two sessions, two clones: the operator's repository, where `dashboard init` runs,
-  becomes the architect's clone (identity `architect`); `dashboard init` creates the
-  planner's clone from the hub (identity `planner`), like `paths::worker_clone` and
-  `paths::foreman_clone`. Touch points: `init.rs:55–91`, `:162–191`, `paths.rs:103–127`,
-  the fetch at `player.rs:1674`.
-- The author check: a new revision's git author equals the role of the clone it was
-  fetched from, a new `Reason`. The player writes `user.name` into the clones it creates.
-- A race on `main` fails fast-forward: a `history` rejection owned by `_main`, shown and
-  never counted (§10).
-- Staleness: a task whose fork point's architecture differs from `main`'s tip under
-  `inArch` shows as "stale" in §12; a sync merge clears it.
+- Clones: `init.rs:55–91`, `:162–191`, `paths.rs:103–127`, the fetch at `player.rs:1674`;
+  the player writes `user.name` into the clones it creates, like `paths::worker_clone`
+  and `paths::foreman_clone`.
+- The author check is a new `Reason`; the race on `main` shows and is never counted (§10);
+  staleness shows in §12 and a sync merge clears it.
 - Size: "director" on 505 lines in 28 files of `src/` (player 140, main 53, init 43,
   draft 41, fsm 30, prompts.kdl 29, marker 25, paths 21, records 20), `Actor::Director`
   48 uses, tests 628 lines in 24 files, the skill 13 lines; the skill
   `~/.claude/skills/dashboard` becomes an architect skill and a planner skill.
 
-### 4. The tasks package in Rust (decision 6)
+### 4. The tasks package in Rust (D-008)
 
-`roadmap.toml` and `tasks/<slug>/task.toml` become `tasks/Roadmap.lean` and
-`tasks/<task>/Task.lean` (types built: `Planner.Types`). Missing: the `task … where`
-syntax, the exporter, the runner (each task module listed in `roots`, `«gamma-x».Task`
-for a task name with `-`), and the player's readers. With it:
+Types built: `Planner.Types`. Missing: the `task … where` syntax, the exporter, the runner
+(each task module listed in `roots`, `«gamma-x».Task` for a task name with `-`), and the
+player's readers; then `TaskConfig.modules` → `components`, the `Sandbox` shape, and
+`Check::validate` leaving Rust for `Planner/Rules.lean` (task kinds, dependencies, the
+nine kind rules of `TaskConfig::validate`).
 
-- `TaskConfig.modules` and the `task.toml` key become `components`.
-- `config::Sandbox` (`enabled`, `network` booleans, `config.rs:59`) takes the Lean shape
-  `| off | jail (network) (writable)`.
-- `Check::validate` leaves Rust; `Planner/Rules.lean` holds the plan rules (task kinds,
-  dependencies, the nine kind rules of `TaskConfig::validate`).
+### 5. Foreman with several workers (D-009)
 
-### 5. Foreman with several workers (frames stage, operator, 2026-10-24)
+`Work.worker` gains a worker id beside the task name; the ledgers gain the worker owner;
+`StrikeLimits` apply per worker; `max_relaunches` and `max_replacements` gain roadmap keys.
 
-- `Work.worker` gains a worker id beside the task name.
-- Strikes and escalation count per worker: a ledger owner is `_main`, a task, or a task's
-  worker; `StrikeLimits` apply per worker.
-- A worker at its strike limit goes to the foreman, which relaunches it or hands its piece
-  to a fresh worker; two limits per task, `max_relaunches` and `max_replacements`. The
-  task escalates to the planner when either runs out.
-
-### 6. Stories: taped replay (decision 9, designed 2026-10-23, probe pending)
+### 6. Stories: taped replay (D-010, probe pending)
 
 A story subgraph sits inside the module DAG (its `covers` plus the APIs between them).
 One full run records a tape per edge. A task changing L then:

@@ -30,6 +30,7 @@ structure Plan where
   components : List Component := []
   brief : String := ""
   goal : String := ""
+  deriving Repr, DecidableEq
 
 /-- The hub log's strike counters: the six `Spec.Reason`s it counts (spec
 §10). What a refused commit did wrong is its `Staged.Rejection`; this is the
