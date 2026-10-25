@@ -3,7 +3,7 @@ open Lake DSL
 
 /-
 The spec package: the single source of truth for the loop and the
-architecture (handover.md), one library per domain. `Architect` and
+architecture, one library per domain. `Architect` and
 `Planner` hold what a director writes with; `dashboard arch gen` vendors
 `Architect`, `Architect.*` and `Planner.Types` into a project under these
 same module names. `Player` is the model, importing their data alone.
