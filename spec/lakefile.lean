@@ -42,3 +42,6 @@ lean_lib TestRunner
 @[default_target]
 lean_lib Codec where
   globs := #[.andSubmodules `Codec]
+
+@[default_target]
+lean_lib Maps
