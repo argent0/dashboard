@@ -69,9 +69,28 @@ and `architect-v3.md` as reference for what is still unported.
 
 Bring `spec/Player.lean` under the hub log. Next:
 
-- **The `Reason` fold.** `Spec.Reason` repeats `Kernel.Reason`'s six constructors:
-  proposed `reason (r : Kernel.Reason) | history`, the other six joining `Kernel.Reason`
-  with their stage, marked `Open:` until then.
+- **The `Reason` fold becomes the staged verification.** The player goes from a pushed
+  commit to a verdict in one step; that pressure flattens `Reason` (13 and 6 constructors,
+  docstrings joining two failures with "or") and shapes `Path` as a static ownership map.
+  Three blind designs agreed on eight stages, each taking the previous one's output with its
+  own failure type: `identify`, `trace`, `recognize`, `admit`, `confine`, `elaborate`,
+  `weigh`, `land`; `Rejection.cost` maps each failure to `strike r | wait | ignore`. The
+  merged probe is `probes/staged/Staged.lean` (git-excluded, local), waiting on the
+  operator's read. Open points, for the operator:
+  - A broken landing strikes `suite` in `Hub.lean`, `accept` in spec §11.
+  - A trim's stray paths strike `accept` in Rust, `ownership` in the probe.
+  - A worker's empty commit with no marker strikes `suite` in Rust, `ownership` in the probe.
+  - `othersTurn` costs nothing in the probe; one design struck `ownership`; the spec is
+    silent.
+  - Renames blind readers asked for: `HubLog.Commit` → `Transition`, `drop` → `retire`,
+    `Limits.needs` (clashes with "asks").
+- **`Path` splits by concern.** Today one type holds the spelling, the package, the task
+  and the part a file plays; its catch-alls alias the specific constructors, so
+  `decode (encode p) = p` fails and a `Tree` can hold one git file under two keys. Proposed:
+  `Path` as plain segments (the `Tree` key, shared with `Agents/` in place of `String`), a
+  `Slot` for files whose part their spelling fixes, and one `writers` map that pins, scope,
+  `Foreman.inBounds`, `directorMainOk` and `isTrim` all read (pins are the foreman's
+  territory seen from the worker). Module name proposed: `Layout`.
 
 Then:
 
