@@ -11,16 +11,17 @@ the targets it touches, `scripts/e2e.sh` when the ref layout changes, and one co
 through the `commit` skill (2 lines, 60 chars each).
 
 Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `Hub.lean`),
-`spec/Player.lean` (with `spec/Player/`), `spec/Staged.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md`
-and `architect-v3.md` as reference for what is still unported.
+`spec/Player.lean` (with `spec/Player/`), `spec/Staged.lean`, `spec/TestRunner.lean`,
+`spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md` and
+`architect-v3.md` as reference for what is still unported.
 
 ## Jargon
 
 - **Hub log**: the shape of the hub (decision 12, built in `spec/Agents/`). A goal is a
   log of commits, each pushed by one of four roles; `Phase`, `Allowed` and `Spent` are the
   hub's rules; each role's state is a view of the log.
-- **Git layer**: `spec/Player/`, one file per stage that reads it, the hub as git stores it: `Path`, `Tree`, `Blob`,
-  `Commit`, `Ref`, ledgers, task records, note kinds, their spellings, the decoders, and the
+- **Git layer**: `spec/Player/`, one file per stage that reads it, the hub as git
+  stores it: `Path`, `Tree`, `Blob`, `Commit`, `Ref`, ledgers, task records, note kinds, their spellings, the decoders, and the
   tree oracles `arch` and `plan` with their locality theorems. It sits under the hub log
   (operator, 2026-10-25).
 - **Codec**: the functions between the hub log and the git layer: a log to refs and notes,
@@ -69,18 +70,42 @@ and `architect-v3.md` as reference for what is still unported.
 
 Bring `spec/Player/` under the hub log. Next:
 
+- **The test runner, what is left** (operator, 2026-10-25). The machine is in
+  `spec/TestRunner.lean`. Pending:
+  - One run decides: `runs`, `min_pass`, `retry_failed` and `retry_on` leave `Check`
+    (`Architect/Tests/Types.lean:29–32`, `Architect/Rules.lean:124–131` with its
+    examples, `Architect/Export.lean:144`) and Rust (`config.rs`, `checks.rs`,
+    `player.rs`, `render.rs`, `draft.rs`, `speedup.rs`, `records.rs`, `prompts.kdl`).
+  - The flake ledger and the flaky-test-fix task kind go with them: `LedgerKind.flakes`,
+    `NoteKind.flakes`, `Spec.Reason.evidence`, `Planner/Types.lean:145–150`,
+    `src/flaky.rs`, `Runner::run_evidence`, spec §15 and §16.
+  - Timing: `[budget]` becomes `T`, the total run's limit, and `check_timeout` becomes
+    `t`, one limit per partial run whatever its size. Their roadmap keys are open.
+  - The hub log and `Staged` read the runner's reports: `HubLog.Oracles.failing` and
+    `Staged.CheckResults` become `TestRunner.Report`s. Finish and landing ask for the
+    same partial run (today the finish diffs from the last tip, `src/checks.rs:1116`,
+    and the landing from the base, `src/player.rs:3370`), so with `main` at the base
+    the landing gets the finish's evidence. Then `Landing.brokenByTask` goes, and with
+    it the strike in `Landing.strike?`, `Landing.kernelStrike?`, `HubLog.land` and
+    `Spent.land`.
+  - Open: whether the failing checks' names are evidence or reference (`Passing`).
+  - Rust: the runner as its own process, the player and every role its clients;
+    `dashboard test` replaces the queue (`src/queue.rs`). Its memory is its own: the
+    `refs/notes/dashboard` and `dashboard-views` notes belong to it alone. Open:
+    whether `run_list`, `regen_locks` and `build` move into it.
 - **The staged verification, what is left.** The stages and their failures are in
   `spec/Staged.lean` and `spec/Staged/Rejection.lean`; the hub log reads `Trespass` and
   `Rejection` through its oracles and strikes through `cost`. Pending:
-  - The operator decides the `Open:` lines there: a broken landing (`suite` or
-    `accept`), a trim's stray paths, a worker's empty commit, `othersTurn`'s cost, and
-    the renames `HubLog.Commit` → `Transition`, `drop` → `retire`, `Limits.needs`.
+  - The operator decides the `Open:` lines there: a trim's stray paths, a worker's
+    empty commit, `othersTurn`'s cost, and the renames `HubLog.Commit` → `Transition`,
+    `drop` → `retire`, `Limits.needs`.
   - `HubLog.land` and `Spent.land` keep their own four outcomes; reading
     `Staged.Landing` reshapes the `split`s in `Views` and `Bounded`. Best done with the
-    landing decision above.
-  - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (13) once `Spec.Reason` sits
-    under `Kernel` (`Cause.strikes` holds a reason, and `Player` imports `Kernel`). The
-    spelled-out bound in `Bounded.lean` then grows to 13 strike limits.
+    test runner's landing above.
+  - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (12 once `evidence` goes)
+    once `Spec.Reason` sits under `Kernel` (`Cause.strikes` holds a reason, and `Player`
+    imports `Kernel`). The spelled-out bound in `Bounded.lean` then grows to 12 strike
+    limits.
   - `HubLog.Allowed` and `Staged.admit` stay two readings of one rule, tied by
     `phaseTakes_of_allowed`; `OutOfTurn` has no counterpart in the hub log.
   - `writers` reads stand-ins (`pins`, `scope`, `foremanBounds`, `rideAlong`) until the
@@ -257,16 +282,15 @@ Each stage reads the hub log, with the git layer for paths and spellings.
   isolation, the task workspace. Theorem: a check reading only its view gives the same
   verdict on reuse by view tree as on a fresh run; `replay` as a fixpoint and
   `replay_sound`, the view theorem applied edge by edge.
-- **7. Peripheral flows (§13–§19)**: parking lot, spikes, flaky-test fixes and speed-ups,
-  check retries and the flake ledger, contests, prompts.
+- **7. Peripheral flows (§13–§19)**: parking lot, spikes, speed-ups, contests,
+  prompts.
 - **8. Handover to the spec**: `lake exe render` writes the rendered spec, cited by the
   prompts and the skill; each `open-issues.md` entry becomes an `Open:` docstring beside
   its declaration; `spec.md` and `architect-v3.md` go; CLAUDE.md says "Design source of
   truth: `spec/`". Done when a grep for every `§n` heading of the old prose finds a citing
   declaration and every test target plus `scripts/e2e.sh` is green.
 
-Prose left to port when its stage comes: spec §16 still calls `retry_on` regexes (Lean:
-substrings); spec §8 lists `hidden`, `milestone` and `modules` (Lean: gone, `milestones`,
+Prose left to port when its stage comes: spec §8 lists `hidden`, `milestone` and `modules` (Lean: gone, `milestones`,
 `components`).
 
 ## Pitfalls
