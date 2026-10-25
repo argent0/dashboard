@@ -22,7 +22,7 @@ def Phase.worker (s : Spent) : Phase → Option Worker.State
   | .posting _ (some (w, m)) | .doubting _ _ (some (w, m)) => some (.awaiting w.job s.rounds m)
   | .serving w => some (.building w.job s.rounds)
   | .asking w k => some (.awaiting w.job s.rounds k.held)
-  | .deciding w _ _ sub | .resolving w _ sub _ _ => some (.waiting w.job s.rounds sub)
+  | .deciding w _ _ sub | .resolving w _ sub _ _ => some (.inReview w.job s.rounds sub)
   | .stopping _ _ c true => some (.dropped c)
   | .landed _ => some .accepted
   | .dropped _ _ _ (some c) => some (.dropped c)
@@ -108,8 +108,8 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     · exact .inl (Worker.submitThen .stay)
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
-      · exact .inl (Worker.submitThen (rev := rev) (.one (.answer (.refused r (left lim s r)))))
-      · exact .inl (Worker.submitThen (rev := rev) (.one (.answer (.dropped (.strikes r)))))
+      · exact .inl (Worker.submitThen (rev := rev) (.one (.reviewAnswer (.refused r (left lim s r)))))
+      · exact .inl (Worker.submitThen (rev := rev) (.one (.reviewAnswer (.dropped (.strikes r)))))
   | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
@@ -121,12 +121,12 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [Work.stop]
       branch hl : s.rounds + 1 ≤ lim.reviewRounds
-      · exact .inl (Steps.one (.answer (.sentBack note (o.failing note))))
-      · exact .inl (Steps.one (.answer (.dropped .reviewRounds)))
+      · exact .inl (Steps.one (.reviewAnswer (.sentBack note (o.failing note))))
+      · exact .inl (Steps.one (.reviewAnswer (.dropped .reviewRounds)))
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
-      · exact .inl (Steps.one (.answer (.dropped (.strikes r))))
+      · exact .inl (Steps.one (.reviewAnswer (.dropped (.strikes r))))
   | recommend | trim => exact .inr ⟨rfl⟩
   | @askUnsure w k s m hd rev why => cases k <;> exact .inr ⟨rfl⟩
   | @reply w n t why s m hd rev =>
@@ -143,20 +143,20 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
       Phase.base]
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
     · branch hf : o.failing m' = []
-      · exact .inl (Steps.one (.answer .accepted))
+      · exact .inl (Steps.one (.reviewAnswer .accepted))
       · branch hb : w.job.base = m
         · simp only [strike, Work.stop]
           branch hl : s.strikes.get .suite + 1 < lim.strike .suite
-          · exact .inl (Steps.one (.answer (.merged m (o.failing m') (some (left lim s .suite)))))
-          · exact .inl (Steps.one (.answer (.dropped (.strikes .suite))))
-        · exact .inl (Steps.one (.answer (.merged m (o.failing m') none)))
+          · exact .inl (Steps.one (.reviewAnswer (.merged m (o.failing m') (some (left lim s .suite)))))
+          · exact .inl (Steps.one (.reviewAnswer (.dropped (.strikes .suite))))
+        · exact .inl (Steps.one (.reviewAnswer (.merged m (o.failing m') none)))
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inr ⟨rfl⟩
-      · exact .inl (Steps.one (.answer (.dropped .conflicts)))
+      · exact .inl (Steps.one (.reviewAnswer (.dropped .conflicts)))
   | @drop ph s m hd rev why hdrop =>
     cases ph with
-    | deciding | resolving => exact .inl (Steps.one (.answer (.dropped .retired)))
+    | deciding | resolving => exact .inl (Steps.one (.reviewAnswer (.dropped .retired)))
     | doubting a w held =>
       rcases held with _ | ⟨w, mv⟩
       · exact .inr ⟨rfl⟩

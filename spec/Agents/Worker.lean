@@ -67,8 +67,9 @@ inductive Live
   | building (j : Job) (round : Nat)
   /-- Asked the test runner to certify `rev`; its report is due. -/
   | certifying (j : Job) (round : Nat) (rev : Revision)
-  /-- Submitted `rev`; the hub's reply is due. -/
-  | waiting (j : Job) (round : Nat) (rev : Revision)
+  /-- Submitted `rev`, under review: the worker awaits a revision request
+  or the acceptance. -/
+  | inReview (j : Job) (round : Nat) (rev : Revision)
   /-- Contested check `test`, because `why`; the hub's reply is due. -/
   | contesting (j : Job) (round : Nat) (test why : String)
   /-- Blocked, because `why`; the hub's reply is due. -/
@@ -76,7 +77,7 @@ inductive Live
 
 /-- The live state that awaits the reply to move `m`. -/
 def Live.awaiting (j : Job) (n : Nat) : Move → Live
-  | .submit rev => .waiting j n rev
+  | .submit rev => .inReview j n rev
   | .contest t w => .contesting j n t w
   | .block w => .blocking j n w
 
@@ -92,8 +93,8 @@ abbrev State := At Live End
   .live (.building j round)
 @[match_pattern] abbrev State.certifying (j : Job) (round : Nat) (rev : Revision) : State :=
   .live (.certifying j round rev)
-@[match_pattern] abbrev State.waiting (j : Job) (round : Nat) (rev : Revision) : State :=
-  .live (.waiting j round rev)
+@[match_pattern] abbrev State.inReview (j : Job) (round : Nat) (rev : Revision) : State :=
+  .live (.inReview j round rev)
 @[match_pattern] abbrev State.contesting (j : Job) (round : Nat) (test why : String) : State :=
   .live (.contesting j round test why)
 @[match_pattern] abbrev State.blocking (j : Job) (round : Nat) (why : String) : State :=
@@ -127,7 +128,7 @@ inductive Step : Live → State → Type
   | certify {j n} (rev : Revision) : Step (.building j n) (.certifying j n rev)
   /-- The runner's report `r` on `j.run rev` certifies: submit `rev`. -/
   | certified {j n rev} (r : TestRunner.Report) (h : passed r = true) :
-      Step (.certifying j n rev) (.waiting j n rev)
+      Step (.certifying j n rev) (.inReview j n rev)
   /-- The runner's report `r` on `j.run rev` reads a failing or late run:
   build again. -/
   | nonCertified {j n rev} (r : TestRunner.Report) (h : passed r = false) :
@@ -136,8 +137,8 @@ inductive Step : Live → State → Type
   | contest {j n} (test why : String) : Step (.building j n) (.contesting j n test why)
   /-- Block, because `why`. -/
   | block {j n} (why : String) : Step (.building j n) (.blocking j n why)
-  /-- The hub's reply to the submission. -/
-  | answer {j n rev} (r : Reply (.submit rev)) : Step (.waiting j n rev) (after j n _ r)
+  /-- The review's outcome: a revision request, the acceptance, or the drop. -/
+  | reviewAnswer {j n rev} (r : Reply (.submit rev)) : Step (.inReview j n rev) (after j n _ r)
   /-- The hub's reply to the contest. -/
   | contestAnswer {j n t w} (r : Reply (.contest t w)) :
       Step (.contesting j n t w) (after j n _ r)
@@ -146,14 +147,14 @@ inductive Step : Live → State → Type
 
 /-- The hub's reply `r` to move `m`, from the state that awaits it. -/
 def Step.reply {j n} : {m : Move} → (r : Reply m) → Step (.awaiting j n m) (after j n m r)
-  | .submit _, r => .answer r
+  | .submit _, r => .reviewAnswer r
   | .contest .., r => .contestAnswer r
   | .block _, r => .blockAnswer r
 
 /-- The states where the worker acts. -/
 def Live.acts : Live → Bool
   | .building .. => true
-  | .certifying .. | .waiting .. | .contesting .. | .blocking .. => false
+  | .certifying .. | .inReview .. | .contesting .. | .blocking .. => false
 
 /-- The worker awaits each move's reply without acting. -/
 @[simp] theorem Live.awaiting_acts (j : Job) (n : Nat) (m : Move) :
@@ -162,23 +163,23 @@ def Live.acts : Live → Bool
 
 def Live.isStart : Live → Bool
   | .building _ 0 => true
-  | .building _ (_ + 1) | .certifying .. | .waiting .. | .contesting .. | .blocking .. => false
+  | .building _ (_ + 1) | .certifying .. | .inReview .. | .contesting .. | .blocking .. => false
 
-/-- A submission follows a certification: the one step into `waiting` on
+/-- A submission follows a certification: the one step into `inReview` on
 `rev` is `certified`, from certifying `rev`. -/
-theorem waiting_certified (st : Step s t) (h : t = .waiting j n rev) :
+theorem inReview_certified (st : Step s t) (h : t = .inReview j n rev) :
     s = .certifying j n rev := by
   cases st with
   | certified => cases h; rfl
   | certify | nonCertified | contest | block => cases h
-  | answer r | contestAnswer r | blockAnswer r => cases r <;> simp [after] at h
+  | reviewAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [after] at h
 
 /-- While it waits on a submission, the worker's only step is the hub's
 reply. -/
-theorem waiting_steps (st : Step (.waiting j n rev) t) :
+theorem inReview_steps (st : Step (.inReview j n rev) t) :
     ∃ r : Reply (.submit rev), t = after j n _ r := by
   cases st with
-  | answer r => exact ⟨r, rfl⟩
+  | reviewAnswer r => exact ⟨r, rfl⟩
 
 /-- A send-back hands the worker its note and the checks that now fail. -/
 theorem sentBack_kept (j : Job) (n : Nat) (rev note : Revision) (fl : List String) :
@@ -193,11 +194,11 @@ theorem merged_kept (j : Job) (n : Nat) (rev main : Revision) (fl : List String)
       .building { j with base := main, failing := fl } n := rfl
 
 def Live.round : Live → Nat
-  | .building _ n | .certifying _ n _ | .waiting _ n _ | .contesting _ n _ _
+  | .building _ n | .certifying _ n _ | .inReview _ n _ | .contesting _ n _ _
   | .blocking _ n _ => n
 
 def Live.job : Live → Job
-  | .building j _ | .certifying j _ _ | .waiting j _ _ | .contesting j _ _ _
+  | .building j _ | .certifying j _ _ | .inReview j _ _ | .contesting j _ _ _
   | .blocking j _ _ => j
 
 def State.round : State → Nat
@@ -219,11 +220,11 @@ def map : Map where
   actors := modes% Live [building]
   edges := edges% Live End Step [
     certify : building ⟶ certifying,
-    certified : certifying ⟶ waiting,
+    certified : certifying ⟶ inReview,
     nonCertified : certifying ⟶ building,
     contest : building ⟶ contesting,
     block : building ⟶ blocking,
-    answer : waiting ⟶ building | accepted | dropped,
+    reviewAnswer : inReview ⟶ building | accepted | dropped,
     contestAnswer : contesting ⟶ building | dropped,
     blockAnswer : blocking ⟶ building | dropped]
   peers := ["hub", "test runner"]
@@ -243,7 +244,7 @@ abbrev machine : Machine where
     cases st with
     | certify | certified | nonCertified | contest | block =>
       simp [map, At.mode, Live.ctorIdx, Step.ctorIdx]
-    | answer r | contestAnswer r | blockAnswer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+    | reviewAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
   startSound s h := by
     cases s with
     | building _ n => cases n <;> simp_all [Live.isStart, map, Live.ctorIdx]
@@ -253,7 +254,7 @@ abbrev machine : Machine where
 /-- A submission and what follows it, from building: the certification of
 `rev`, its submit, then `r`. -/
 def submitThen {j : Job} {n : Nat} {rev : Revision} {t : State}
-    (r : machine.Run (State.waiting j n rev) t) :
+    (r : machine.Run (State.inReview j n rev) t) :
     Steps machine.Next (State.building j n) t :=
   .mk (Step.certify rev) (.next (Step.certified (j := j) (n := n) ⟨.inTime .passed, 0⟩ rfl) r)
 
@@ -262,7 +263,7 @@ theorem step_round (st : Step s t) : ∀ u, t = .live u → s.round ≤ u.round 
   cases st with
   | certify | certified | nonCertified | contest | block =>
     intro u h; cases h; exact Nat.le_refl _
-  | answer r | contestAnswer r | blockAnswer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
+  | reviewAnswer r | contestAnswer r | blockAnswer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
 
 /-- Along a run that ends live, the round never goes back. -/
 theorem run_round (r : machine.Run s t) : ∀ u, t = .live u → State.round s ≤ u.round := by
