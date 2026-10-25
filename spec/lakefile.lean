@@ -9,7 +9,8 @@ architecture (handover.md), one library per domain. `Architect` and
 same module names. `Player` is the model, importing their data alone.
 `Staged` is the player's verification of a pushed commit, in eight stages:
 its failures (`Staged.Rejection`) sit under the hub log (`Agents`), which
-reads them, and its stages (`Staged`) over it.
+reads them, and its stages (`Staged`) over it. `TestRunner` is the
+machine that runs the suite and reports evidence to its clients.
 -/
 package spec
 
@@ -32,3 +33,6 @@ lean_lib Agents where
 @[default_target]
 lean_lib Staged where
   globs := #[.andSubmodules `Staged]
+
+@[default_target]
+lean_lib TestRunner
