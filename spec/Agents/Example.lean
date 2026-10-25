@@ -171,7 +171,7 @@ the log, and `d1` is refused, so the planner still designs.
 
 (iii) Worker: a push that answers the worker, passed off as a wait.
 
-    example : Peer Worker.Step Worker.State.isStart
+    example : Worker.machine.Peer
         (workerView lim o (loopLog.drop 1)) (workerView lim o loopLog) := .inr ⟨rfl⟩
 
     error: Application type mismatch: The argument
@@ -183,7 +183,7 @@ the log, and `d1` is refused, so the planner still designs.
 
 (iii) Foreman: it accepts while the submission waits for its review.
 
-    example : Peer Foreman.Step Foreman.State.isStart
+    example : Foreman.machine.Peer
         (foremanView lim o (loopLog.drop 3)) (foremanView lim o (loopLog.drop 2)) :=
       .inl (Steps.one .accept)
 
@@ -196,7 +196,7 @@ the log, and `d1` is refused, so the planner still designs.
 
 (iii) Planner: it lands while the merge breaks the run set.
 
-    example : Present Planner.Step
+    example : Planner.machine.Present
         (plannerView lim o g (brokenLog.drop 4)) (plannerView lim o g (brokenLog.drop 3)) :=
       .inl (Steps.two (.decide .accept) .land)
 
@@ -210,7 +210,7 @@ the log, and `d1` is refused, so the planner still designs.
 
 (iii) Architect: it counts a refused proposal as designed.
 
-    example : Peer (Architect.Step lim.proposals) Architect.State.isStart
+    example : (Architect.machine lim.proposals).Peer
         (architectView lim o 0 (honest [("ask", .ask "api")]))
         (architectView lim o 0 (honest [("d1", .propose), ("ask", .ask "api")])) :=
       .inl (Steps.two (.propose "d1") .accepted)

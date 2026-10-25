@@ -1,4 +1,4 @@
-import Agents.Kernel
+import Agents.Machine
 import Staged.Rejection
 
 /-!
@@ -62,7 +62,8 @@ def Advice.isReport : Advice → Bool
   | .conflict _ => false
   | .recommend _ | .doubt _ | .stopped _ => true
 
-inductive State
+/-- The planner's live states. -/
+inductive Live
   /-- Something to plan, with the architect's answers so far. The start is
   `heard = []`. -/
   | toPlan (g : Goal) (heard : List Answer)
@@ -74,12 +75,30 @@ inductive State
   | advised (g : Goal) (p : Plan) (a : Advice)
   /-- Accepted or resolved; the hub lands it. -/
   | landing (g : Goal) (p : Plan)
-  /-- `p` is on `main`. An end. -/
+
+/-- The planner's ends. -/
+inductive End
+  /-- `p` is on `main`. -/
   | landed (p : Plan)
-  /-- `p` was dropped for `c`, with why. An end. -/
+  /-- `p` was dropped for `c`, with why. -/
   | dropped (g : Goal) (p : Plan) (c : Cause) (why : String)
-  /-- Given up before any plan ran, with why. An end. -/
+  /-- Given up before any plan ran, with why. -/
   | abandoned (g : Goal) (why : String)
+
+abbrev State := At Live End
+@[match_pattern] abbrev State.toPlan (g : Goal) (heard : List Answer) : State :=
+  .live (.toPlan g heard)
+@[match_pattern] abbrev State.designing (g : Goal) (what : String) (heard : List Answer) : State :=
+  .live (.designing g what heard)
+@[match_pattern] abbrev State.running (g : Goal) (p : Plan) : State := .live (.running g p)
+@[match_pattern] abbrev State.advised (g : Goal) (p : Plan) (a : Advice) : State :=
+  .live (.advised g p a)
+@[match_pattern] abbrev State.landing (g : Goal) (p : Plan) : State := .live (.landing g p)
+@[match_pattern] abbrev State.landed (p : Plan) : State := .done (.landed p)
+@[match_pattern] abbrev State.dropped (g : Goal) (p : Plan) (c : Cause) (why : String) : State :=
+  .done (.dropped g p c why)
+@[match_pattern] abbrev State.abandoned (g : Goal) (why : String) : State :=
+  .done (.abandoned g why)
 
 def after (g : Goal) (p : Plan) : (a : Advice) → Decision a → State
   | _, .accept => .landing g p
@@ -89,7 +108,7 @@ def after (g : Goal) (p : Plan) : (a : Advice) → Decision a → State
   | a, .drop why => .dropped g p a.cause why
 
 /-- The planner's legal transitions. -/
-inductive Step : State → State → Type
+inductive Step : Live → State → Type
   | need {g hs} (what : String) : Step (.toPlan g hs) (.designing g what hs)
   /-- The architect answered: designed, refused, or declined. -/
   | designed {g w hs} (rev : Revision) :
@@ -108,20 +127,18 @@ inductive Step : State → State → Type
   | reopened {g p} : Step (.landing g p) (.running g p)
 
 /-- The states where the planner acts. -/
-def State.acts : State → Bool
+def Live.acts : Live → Bool
   | .toPlan .. | .advised .. => true
-  | .designing .. | .running .. | .landing .. | .landed _ | .dropped .. | .abandoned .. => false
+  | .designing .. | .running .. | .landing .. => false
 
-def State.isStart : State → Bool
+def Live.isStart : Live → Bool
   | .toPlan _ [] => true
-  | .toPlan _ (_ :: _) | .designing .. | .running .. | .advised .. | .landing .. | .landed _
-  | .dropped .. | .abandoned .. => false
+  | .toPlan _ (_ :: _) | .designing .. | .running .. | .advised .. | .landing .. => false
 
 /-- What a dropped end hands a new planner machine to start from. -/
 def State.replan : State → Option Goal
   | .dropped _ p c _ => some (.replan p.name c)
-  | .toPlan .. | .designing .. | .running .. | .advised .. | .landing .. | .landed _
-  | .abandoned .. => none
+  | .live _ | .landed _ | .abandoned .. => none
 
 /-- A decision always moves on: no advice is decided twice. -/
 theorem decision_moves_on (g : Goal) (p : Plan) (a : Advice) (d : Decision a) :
@@ -134,8 +151,48 @@ theorem decision_moves_on (g : Goal) (p : Plan) (a : Advice) (d : Decision a) :
 theorem drop_keeps_cause (g : Goal) (p : Plan) (c : Cause) (why : String) :
     (after g p (.stopped c) (.drop why)).replan = some (.replan p.name c) := rfl
 
-theorem landed_is_final : Step (.landed p) t → False := nofun
-theorem dropped_is_final : Step (.dropped g p c w) t → False := nofun
-theorem abandoned_is_final : Step (.abandoned g w) t → False := nofun
+/-- The planner's map: it hears the architect, plans, decides on each
+advice, and ends. -/
+def map : Map where
+  name := "planner"
+  live := ``Live
+  ends := ``End
+  step := ``Step
+  starts := modes% Live [toPlan]
+  actors := modes% Live [toPlan, advised]
+  edges := edges% Live End Step [
+    need : toPlan ⟶ designing,
+    designed : designing ⟶ toPlan,
+    refused : designing ⟶ toPlan,
+    declined : designing ⟶ toPlan,
+    plan : toPlan ⟶ running,
+    abandon : toPlan ⟶ abandoned,
+    report : running ⟶ advised,
+    conflict : landing ⟶ advised,
+    decide : advised ⟶ landing | advised | running | dropped,
+    land : landing ⟶ landed,
+    reopened : landing ⟶ running]
+  peers := ["hub"]
+
+/-- The planner as a machine. -/
+abbrev machine : Machine where
+  Live := Live
+  End := End
+  Step := Step
+  mode := Live.ctorIdx
+  ending := End.ctorIdx
+  label := Step.ctorIdx
+  start := Live.isStart
+  acts := Live.acts
+  map := map
+  sound st := by
+    cases st with
+    | decide d => cases d <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+    | _ => simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+  startSound s h := by
+    cases s with
+    | toPlan _ hs => cases hs <;> simp_all [Live.isStart, map, Live.ctorIdx]
+    | _ => simp_all [Live.isStart]
+  actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
 
 end Planner

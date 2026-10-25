@@ -1,4 +1,4 @@
-import Agents.Kernel
+import Agents.Machine
 
 /-!
 The worker's work. One worker per task. It starts with something to do, a
@@ -42,15 +42,26 @@ inductive Reply : Move → Type
   | restarted {m} (j : Job) : Reply m
   | dropped {m} (c : Cause) : Reply m
 
-inductive State
+/-- The worker's live states. -/
+inductive Live
   /-- Something to do: build job `j`, round `round`. The start is round 0. -/
   | building (j : Job) (round : Nat)
   /-- Made move `m`; its reply is due. -/
   | waiting (j : Job) (round : Nat) (m : Move)
-  /-- The task was accepted. An end. -/
+
+/-- The worker's ends. -/
+inductive End
+  /-- The task was accepted. -/
   | accepted
-  /-- The task was dropped. An end. -/
+  /-- The task was dropped. -/
   | dropped (c : Cause)
+
+abbrev State := At Live End
+@[match_pattern] abbrev State.building (j : Job) (round : Nat) : State := .live (.building j round)
+@[match_pattern] abbrev State.waiting (j : Job) (round : Nat) (m : Move) : State :=
+  .live (.waiting j round m)
+@[match_pattern] abbrev State.accepted : State := .done .accepted
+@[match_pattern] abbrev State.dropped (c : Cause) : State := .done (.dropped c)
 
 /-- Where reply `r` to move `m` leaves the worker. -/
 def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
@@ -63,18 +74,18 @@ def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
   | _, .dropped c => .dropped c
 
 /-- The worker's legal transitions. -/
-inductive Step : State → State → Type
+inductive Step : Live → State → Type
   | move {j n} (m : Move) : Step (.building j n) (.waiting j n m)
   | answer {j n m} (r : Reply m) : Step (.waiting j n m) (after j n m r)
 
 /-- The states where the worker acts. -/
-def State.acts : State → Bool
+def Live.acts : Live → Bool
   | .building .. => true
-  | .waiting .. | .accepted | .dropped _ => false
+  | .waiting .. => false
 
-def State.isStart : State → Bool
+def Live.isStart : Live → Bool
   | .building _ 0 => true
-  | .building _ (_ + 1) | .waiting .. | .accepted | .dropped _ => false
+  | .building _ (_ + 1) | .waiting .. => false
 
 /-- While it waits, the worker's only step is the reply to its move. -/
 theorem waiting_steps (st : Step (.waiting j n m) t) : ∃ r : Reply m, t = after j n m r := by
@@ -93,38 +104,74 @@ theorem merged_kept (j : Job) (n : Nat) (rev main : Revision) (fl : List String)
     after j n (.submit rev) (.merged main fl k) =
       .building { j with base := main, failing := fl } n := rfl
 
-def State.round : State → Nat
+def Live.round : Live → Nat
   | .building _ n | .waiting _ n _ => n
-  | .accepted | .dropped _ => 0
+
+def Live.job : Live → Job
+  | .building j _ | .waiting j _ _ => j
+
+def State.round : State → Nat
+  | .live s => s.round
+  | .done _ => 0
 
 def State.job? : State → Option Job
-  | .building j _ | .waiting j _ _ => some j
-  | .accepted | .dropped _ => none
+  | .live s => some s.job
+  | .done _ => none
 
-def State.live : State → Prop
-  | .building .. | .waiting .. => True
-  | .accepted | .dropped _ => False
+/-- The worker's map: it builds, waits on the hub's reply, and ends. -/
+def map : Map where
+  name := "worker"
+  live := ``Live
+  ends := ``End
+  step := ``Step
+  starts := modes% Live [building]
+  actors := modes% Live [building]
+  edges := edges% Live End Step [
+    move : building ⟶ waiting,
+    answer : waiting ⟶ building | accepted | dropped]
+  peers := ["hub"]
 
-/-- The round never goes back while the worker is live. -/
-theorem step_round (st : Step s t) (ht : t.live) : s.round ≤ t.round := by
+/-- The worker as a machine. -/
+abbrev machine : Machine where
+  Live := Live
+  End := End
+  Step := Step
+  mode := Live.ctorIdx
+  ending := End.ctorIdx
+  label := Step.ctorIdx
+  start := Live.isStart
+  acts := Live.acts
+  map := map
+  sound st := by
+    cases st with
+    | move => simp [map, At.mode, Live.ctorIdx, Step.ctorIdx]
+    | answer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+  startSound s h := by
+    cases s with
+    | building _ n => cases n <;> simp_all [Live.isStart, map, Live.ctorIdx]
+    | _ => simp_all [Live.isStart]
+  actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
+
+/-- The round never goes back from one live state to the next. -/
+theorem step_round (st : Step s t) : ∀ u, t = .live u → s.round ≤ u.round := by
   cases st with
-  | move => exact Nat.le_refl _
-  | answer r =>
-    cases r <;> simp_all [after, State.round, State.live]
+  | move => intro u h; cases h; exact Nat.le_refl _
+  | answer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
 
 /-- Along a run that ends live, the round never goes back. -/
-theorem run_round (r : Run Step s u) (hu : u.live) : s.round ≤ u.round := by
+theorem run_round (r : machine.Run s t) : ∀ u, t = .live u → State.round s ≤ u.round := by
   induction r with
-  | stay => exact Nat.le_refl _
+  | stay => intro u h; subst h; exact Nat.le_refl _
   | next st r ih =>
-    rename_i t _
-    have ht : t.live := by
-      cases r with
-      | stay => exact hu
-      | next st' _ => cases st' <;> simp [State.live]
-    exact Nat.le_trans (step_round st ht) (ih hu)
-
-theorem accepted_is_final : Step .accepted t → False := nofun
-theorem dropped_is_final : Step (.dropped c) t → False := nofun
+    rename_i a b _
+    intro u hu
+    cases a with
+    | done => exact st.elim
+    | live a =>
+      cases b with
+      | done => cases r with
+        | stay => cases hu
+        | next st' _ => exact st'.elim
+      | live b => exact Nat.le_trans (step_round st b rfl) (ih u hu)
 
 end Worker

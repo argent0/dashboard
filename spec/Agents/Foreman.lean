@@ -1,4 +1,4 @@
-import Agents.Kernel
+import Agents.Machine
 
 /-!
 The foreman's work. One foreman per task. It starts with something to do,
@@ -35,7 +35,8 @@ inductive Response : Ask → Type
   | replied {n t w} (rev : Revision) : Response (.contest n t w)
   | unsure {k} (why : String) : Response k
 
-inductive State
+/-- The foreman's live states. -/
+inductive Live
   /-- Something to do: post for `a`. The start. -/
   | toPost (a : Assignment)
   /-- Posted prompt `prompt` for `a`; waits for the next ask. -/
@@ -44,10 +45,23 @@ inductive State
   | unsure (a : Assignment) (why : String)
   /-- Owes the answer to `k`. -/
   | owing (a : Assignment) (prompt : Revision) (k : Ask)
-  /-- The task was accepted. An end. -/
+
+/-- The foreman's ends. -/
+inductive End
+  /-- The task was accepted. -/
   | accepted
-  /-- The task was dropped. An end. -/
+  /-- The task was dropped. -/
   | dropped (c : Cause)
+
+abbrev State := At Live End
+@[match_pattern] abbrev State.toPost (a : Assignment) : State := .live (.toPost a)
+@[match_pattern] abbrev State.posted (a : Assignment) (prompt : Revision) : State :=
+  .live (.posted a prompt)
+@[match_pattern] abbrev State.unsure (a : Assignment) (why : String) : State := .live (.unsure a why)
+@[match_pattern] abbrev State.owing (a : Assignment) (prompt : Revision) (k : Ask) : State :=
+  .live (.owing a prompt k)
+@[match_pattern] abbrev State.accepted : State := .done .accepted
+@[match_pattern] abbrev State.dropped (c : Cause) : State := .done (.dropped c)
 
 /-- Where response `r` to ask `k` leaves the foreman. -/
 def after (a : Assignment) (prompt : Revision) : (k : Ask) → Response k → State
@@ -55,12 +69,12 @@ def after (a : Assignment) (prompt : Revision) : (k : Ask) → Response k → St
   | _, .sentBack _ | _, .recommend _ | _, .replied _ => .posted a prompt
 
 /-- The states that wait on the hub alone. -/
-def State.waits : State → Bool
+def Live.waits : Live → Bool
   | .posted .. | .unsure .. => true
-  | .toPost _ | .owing .. | .accepted | .dropped _ => false
+  | .toPost _ | .owing .. => false
 
 /-- The foreman's legal transitions. -/
-inductive Step : State → State → Type
+inductive Step : Live → State → Type
   | post {a} (prompt : Revision) : Step (.toPost a) (.posted a prompt)
   | postUnsure {a} (why : String) : Step (.toPost a) (.unsure a why)
   /-- The post was refused, or the plan was revised: post again. -/
@@ -72,19 +86,19 @@ inductive Step : State → State → Type
   | drop {s} (c : Cause) (h : s.waits = true) : Step s (.dropped c)
 
 /-- The states where the foreman acts. -/
-def State.acts : State → Bool
+def Live.acts : Live → Bool
   | .toPost _ | .owing .. => true
-  | .posted .. | .unsure .. | .accepted | .dropped _ => false
+  | .posted .. | .unsure .. => false
 
-def State.isStart : State → Bool
+def Live.isStart : Live → Bool
   | .toPost _ => true
-  | .posted .. | .unsure .. | .owing .. | .accepted | .dropped _ => false
+  | .posted .. | .unsure .. | .owing .. => false
 
 /-- While it owes an answer, the foreman's only step is to give it. -/
 theorem owing_steps (st : Step (.owing a p k) t) : ∃ r : Response k, t = after a p k r := by
   cases st with
   | respond r => exact ⟨r, rfl⟩
-  | drop _ h => simp [State.waits] at h
+  | drop _ h => simp [Live.waits] at h
 
 /-- Every answer keeps the assignment and its prompt, unless unsure. -/
 theorem answer_keeps_prompt (r : Response k) (h : ∀ w, after a p k r ≠ .unsure a w) :
@@ -93,13 +107,46 @@ theorem answer_keeps_prompt (r : Response k) (h : ∀ w, after a p k r ≠ .unsu
   | unsure w => exact absurd rfl (h w)
   | _ => rfl
 
-theorem accepted_is_final : Step .accepted t → False := by
-  intro st; cases st with
-  | drop _ h => simp [State.waits] at h
+/-- The foreman's map: it posts, answers each ask, and ends. -/
+def map : Map where
+  name := "foreman"
+  live := ``Live
+  ends := ``End
+  step := ``Step
+  starts := modes% Live [toPost]
+  actors := modes% Live [toPost, owing]
+  edges := edges% Live End Step [
+    post : toPost ⟶ posted,
+    postUnsure : toPost ⟶ unsure,
+    repost : posted ⟶ toPost,
+    revised : unsure ⟶ toPost,
+    asked : posted ⟶ owing,
+    respond : owing ⟶ posted | unsure,
+    accept : posted ⟶ accepted,
+    drop : posted ⟶ dropped,
+    drop : unsure ⟶ dropped]
+  peers := ["hub"]
 
-theorem dropped_is_final : Step (.dropped c) t → False := by
-  intro st; cases st with
-  | drop _ h => simp [State.waits] at h
+/-- The foreman as a machine. -/
+abbrev machine : Machine where
+  Live := Live
+  End := End
+  Step := Step
+  mode := Live.ctorIdx
+  ending := End.ctorIdx
+  label := Step.ctorIdx
+  start := Live.isStart
+  acts := Live.acts
+  map := map
+  sound st := by
+    cases st with
+    | respond r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, Step.ctorIdx]
+    | drop c h =>
+      rename_i s
+      cases s <;> simp [Live.waits] at h <;> simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+    | _ => simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+  startSound s h := by cases s <;> simp_all [Live.isStart, map, Live.ctorIdx]
+  actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
 
 -- The scope ------------------------------------------------------------------
 

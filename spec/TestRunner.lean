@@ -1,4 +1,4 @@
-import Agents.Kernel
+import Agents.Machine
 
 /-!
 # The test runner: a machine that runs the suite and reports evidence
@@ -105,8 +105,8 @@ structure Report where
   ms : Nat
   deriving Repr, DecidableEq
 
-/-- The runner's states, over its memory `μ`. -/
-inductive State (μ : Type)
+/-- The runner's live states, over its memory `μ`. -/
+inductive Live (μ : Type)
   /-- Waiting for a request. -/
   | idle (m : μ)
   /-- Running request `q`. -/
@@ -116,41 +116,89 @@ inductive State (μ : Type)
   /-- The report on `q` is ready for its client. -/
   | answered (m : μ) (q : Request) (r : Report)
 
+/-- The runner's ends: it has none; it serves for as long as it runs. -/
+inductive End
+
+abbrev State (μ : Type) := At (Live μ) End
+
 /-- The runner's legal transitions, under limits `l`. The order of the two
 questions is the order of the states: `pass` and `fail` leave `completed`
 alone, and only `complete` reaches it, within the limit. -/
-inductive Step (l : Limits) {μ : Type} : State μ → State μ → Type
+inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
   /-- A client asks for run `q`. -/
-  | ask {m} (q : Request) : Step l (.idle m) (.running m q)
+  | ask {m} (q : Request) : Step l (.idle m) (.live (.running m q))
   /-- The run hit its limit: late, stopped at the limit. -/
-  | overrun {m q} : Step l (.running m q) (.answered m q ⟨.late, l.of q⟩)
+  | overrun {m q} : Step l (.running m q) (.live (.answered m q ⟨.late, l.of q⟩))
   /-- The run completed in `ms`, within its limit. -/
-  | complete {m q} (ms : Nat) (h : ms ≤ l.of q) : Step l (.running m q) (.completed m q ms)
-  | pass {m q ms} : Step l (.completed m q ms) (.answered m q ⟨.inTime .passed, ms⟩)
+  | complete {m q} (ms : Nat) (h : ms ≤ l.of q) :
+      Step l (.running m q) (.live (.completed m q ms))
+  | pass {m q ms} : Step l (.completed m q ms) (.live (.answered m q ⟨.inTime .passed, ms⟩))
   /-- Some checks failed: `failing`, at least one. -/
   | fail {m q ms} (failing : List String) (h : failing ≠ []) :
-      Step l (.completed m q ms) (.answered m q ⟨.inTime (.failed failing), ms⟩)
+      Step l (.completed m q ms) (.live (.answered m q ⟨.inTime (.failed failing), ms⟩))
   /-- The client has the report; the runner keeps what it chooses, `m'`. -/
-  | done {m q r} (m' : μ) : Step l (.answered m q r) (.idle m')
+  | done {m q r} (m' : μ) : Step l (.answered m q r) (.live (.idle m'))
+
+/-- The states where the runner acts: it runs, then weighs what ran. -/
+def Live.acts {μ : Type} : Live μ → Bool
+  | .running .. | .completed .. => true
+  | .idle _ | .answered .. => false
+
+def Live.isStart {μ : Type} : Live μ → Bool
+  | .idle _ => true
+  | .running .. | .completed .. | .answered .. => false
+
+/-- The runner's map: a cycle from waiting, through timing and passing, to
+waiting. -/
+def map : Map where
+  name := "test runner"
+  live := ``Live
+  ends := ``End
+  step := ``Step
+  starts := modes% Live [idle]
+  actors := modes% Live [running, completed]
+  edges := edges% Live End Step [
+    ask : idle ⟶ running,
+    overrun : running ⟶ answered,
+    complete : running ⟶ completed,
+    pass : completed ⟶ answered,
+    fail : completed ⟶ answered,
+    done : answered ⟶ idle]
+  peers := ["player", "architect", "planner", "foreman", "worker"]
+
+/-- The runner as a machine, under limits `l`, with memory `μ`. -/
+abbrev machine (l : Limits) (μ : Type) : Machine where
+  Live := Live μ
+  End := End
+  Step := Step l
+  mode := Live.ctorIdx
+  ending := End.ctorIdx
+  label := Step.ctorIdx
+  start := Live.isStart
+  acts := Live.acts
+  map := map
+  sound st := by cases st <;> simp [map, At.mode, Live.ctorIdx, Step.ctorIdx]
+  startSound s h := by cases s <;> simp_all [Live.isStart, map, Live.ctorIdx]
+  actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
 
 variable {l : Limits} {μ : Type}
 
 /-- Waiting, the runner's only step is a request. -/
 theorem idle_steps {m : μ} {t : State μ} (st : Step l (.idle m) t) :
-    ∃ q, t = .running m q := by
+    ∃ q, t = .live (.running m q) := by
   cases st with
   | ask q => exact ⟨q, rfl⟩
 
 /-- A run goes one of two ways: late, or completed within its limit. -/
 theorem running_steps {m : μ} {q : Request} {t : State μ} (st : Step l (.running m q) t) :
-    t = .answered m q ⟨.late, l.of q⟩ ∨ ∃ ms, ms ≤ l.of q ∧ t = .completed m q ms := by
+    t = .live (.answered m q ⟨.late, l.of q⟩) ∨ ∃ ms, ms ≤ l.of q ∧ t = .live (.completed m q ms) := by
   cases st with
   | overrun => exact .inl rfl
   | complete ms h => exact .inr ⟨ms, h, rfl⟩
 
 /-- A completed run is answered in time: passing follows timing. -/
 theorem completed_inTime {m m' : μ} {q q' : Request} {ms : Nat} {r : Report}
-    (st : Step l (.completed m q ms) (.answered m' q' r)) :
+    (st : Step l (.completed m q ms) (.live (.answered m' q' r))) :
     ∃ p, r = ⟨.inTime p, ms⟩ := by
   cases st with
   | pass => exact ⟨_, rfl⟩
@@ -158,7 +206,7 @@ theorem completed_inTime {m m' : μ} {q q' : Request} {ms : Nat} {r : Report}
 
 /-- An answered request's only step is back to waiting. -/
 theorem answered_steps {m : μ} {q : Request} {r : Report} {t : State μ}
-    (st : Step l (.answered m q r) t) : ∃ m', t = .idle m' := by
+    (st : Step l (.answered m q r) t) : ∃ m', t = .live (.idle m') := by
   cases st with
   | done m' => exact ⟨m', rfl⟩
 
@@ -166,8 +214,8 @@ theorem answered_steps {m : μ} {q : Request} {r : Report} {t : State μ}
 structure Served (l : Limits) {μ : Type} (m m' : μ) where
   request : Request
   report : Report
-  toAnswer : Run (Step l) (.idle m) (.answered m request report)
-  back : Step l (.answered m request report) (.idle m')
+  toAnswer : (machine l μ).Run (.live (.idle m)) (.live (.answered m request report))
+  back : Step l (.answered m request report) (.live (.idle m'))
 
 -- Examples: one partial run that fails, one total run that is late.
 

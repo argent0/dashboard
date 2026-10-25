@@ -6,10 +6,9 @@ Words every role shares. A task is named by its `TaskName`; a commit by its
 `Revision`. A check is one entry of the suite: a named command run in a
 view of the components it covers.
 
-Every role states its work as a machine: a type of states and an indexed
-type `Step : State → State → Type` whose values are its legal transitions.
-Each machine starts with something to do and ends in states with no step
-out. A `Run` is a path of steps.
+Every role states its work as a machine (`Agents/Machine.lean`): live
+states, ends, and an indexed type of steps out of live states whose values
+are its legal transitions. A `Run` is a path of steps.
 
 Roles meet in the hub (`Agents/Hub.lean`): every event is a commit by
 one role, and each role's state is a view of the hub's log, so every legal
@@ -129,23 +128,5 @@ def Steps.one {S : Type} {Step : S → S → Type} {s t : S} (st : Step s t) : S
 def Steps.two {S : Type} {Step : S → S → Type} {s t u : S} (a : Step s t) (b : Step t u) :
     Steps Step s u :=
   .mk a (.one b)
-
-/-- A role's part in one commit, between two moments: it starts in a start
-state, or it moves. Absent before and after, it takes no part: `Empty`. -/
-def Side {S : Type} (Step : S → S → Type) (start : S → Bool) : Option S → Option S → Type
-  | none, none => Empty
-  | none, some s => PLift (start s = true)
-  | some s, some t => Steps Step s t
-  | some _, none => Empty
-
-/-- A role that may be absent, at one commit: it takes part (`Side`), or it
-waits as it is. -/
-abbrev Peer {S : Type} (Step : S → S → Type) (start : S → Bool) (w w' : Option S) : Type :=
-  Side Step start w w' ⊕ PLift (w' = w)
-
-/-- A role that always exists, at one commit: it moves, or it waits as it
-is. -/
-abbrev Present {S : Type} (Step : S → S → Type) (w w' : S) : Type :=
-  Steps Step w w' ⊕ PLift (w' = w)
 
 end Kernel

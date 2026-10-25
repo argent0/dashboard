@@ -81,7 +81,7 @@ abbrev left (s : Spent) (r : Reason) : Nat := lim.strike r - (s.strikes.get r + 
 
 /-- The worker's part in each legal push. -/
 def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
-    Peer Worker.Step Worker.State.isStart (ph.worker s)
+    Worker.machine.Peer (ph.worker s)
       ((ph.next lim o s m p).worker (s.add o ph m p)) := by
   cases h with
   | ask | plan | abandon | decline => exact .inr ⟨rfl⟩
@@ -93,7 +93,7 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
-      · exact .inl ⟨by simp [Worker.State.isStart, ok.rounds rfl]⟩
+      · exact .inl ⟨by simp [Machine.isStart, Worker.Live.isStart, ok.rounds rfl]⟩
       · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, m, o.failing rev, w.job.notes⟩)))
     · simp only [strike]
       branch hl : s.strikes.get r + 1 < lim.strike r
@@ -166,7 +166,7 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
 
 /-- The foreman's part in each legal push. -/
 def foremanPart (h : Allowed lim o ph s m hd p) :
-    Peer Foreman.Step Foreman.State.isStart (ph.foreman s)
+    Foreman.machine.Peer (ph.foreman s)
       ((ph.next lim o s m p).foreman (s.add o ph m p)) := by
   cases h with
   | ask | abandon | decline => exact .inr ⟨rfl⟩
@@ -236,7 +236,7 @@ def foremanPart (h : Allowed lim o ph s m hd p) :
 
 /-- The planner's part in each legal push. -/
 def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd p) :
-    Present Planner.Step (Status.planner g ⟨ph, ans, m, hd, s⟩)
+    Planner.machine.Present (Status.planner g ⟨ph, ans, m, hd, s⟩)
       ((Status.next lim o ⟨ph, ans, m, hd, s⟩ p).planner g) := by
   cases h with
   | ask rev what => exact .inl (Steps.one (.need what))
@@ -370,7 +370,7 @@ theorem architect_append {s s' : Spent} {k : Nat} {ans : List Planner.Answer} {p
 
 /-- The architect of question `k`'s part in each legal push. -/
 def architectPart (k : Nat) (h : Allowed lim o ph s m hd p) :
-    Peer (Architect.Step lim.proposals) Architect.State.isStart
+    (Architect.machine lim.proposals).Peer
       (Status.architect k ⟨ph, ans, m, hd, s⟩)
       (Status.architect k (Status.next lim o ⟨ph, ans, m, hd, s⟩ p)) := by
   cases h with
@@ -412,10 +412,10 @@ def architectPart (k : Nat) (h : Allowed lim o ph s m hd p) :
 
 /-- Whether role `r` acts at status `st`: its view is one where it acts. -/
 def Status.acts (g : Planner.Goal) (st : Status) : Role → Prop
-  | .worker => ∃ w, st.phase.worker st.spent = some w ∧ w.acts = true
-  | .foreman => ∃ f, st.phase.foreman st.spent = some f ∧ f.acts = true
-  | .planner => (st.planner g).acts = true
-  | .architect => ∃ k a, st.architect k = some a ∧ a.acts = true
+  | .worker => ∃ w, st.phase.worker st.spent = some w ∧ w.acting Worker.Live.acts = true
+  | .foreman => ∃ f, st.phase.foreman st.spent = some f ∧ f.acting Foreman.Live.acts = true
+  | .planner => (st.planner g).acting Planner.Live.acts = true
+  | .architect => ∃ k a, st.architect k = some a ∧ a.acting Architect.Live.acts = true
 
 /-- A role acts only on its turn. -/
 theorem Status.acts_turn {g : Planner.Goal} {st : Status} {r : Role} (h : st.acts g r) :
@@ -425,18 +425,18 @@ theorem Status.acts_turn {g : Planner.Goal} {st : Status} {r : Role} (h : st.act
   | worker =>
     obtain ⟨w, hw, ha⟩ := h
     cases ph <;> simp only [Phase.worker, Phase.turn] at hw ⊢ <;> (repeat' split at hw) <;>
-      (try cases hw) <;> simp_all [Worker.State.acts]
+      (try cases hw) <;> simp_all [At.acting, Worker.Live.acts]
   | foreman =>
     obtain ⟨f, hf, ha⟩ := h
     cases ph <;> simp only [Phase.foreman, Phase.turn] at hf ⊢ <;> (repeat' split at hf) <;>
-      (try cases hf) <;> simp_all [Foreman.State.acts]
+      (try cases hf) <;> simp_all [At.acting, Foreman.Live.acts]
   | planner =>
-    cases ph <;> simp_all [Status.acts, Status.planner, Phase.turn, Planner.State.acts]
+    cases ph <;> simp_all [Status.acts, Status.planner, Phase.turn, At.acting, Planner.Live.acts]
   | architect =>
     obtain ⟨k, a, hk, ha⟩ := h
     simp only [Status.architect] at hk
     split at hk
-    · cases hk; rename_i x _; cases x <;> simp_all [Planner.Answer.final, Architect.State.acts]
+    · cases hk; rename_i x _; cases x <;> simp_all [Planner.Answer.final, At.acting]
     · split at hk
       · cases ph <;> simp_all [Phase.asked, Phase.turn]
       · simp at hk
@@ -467,21 +467,21 @@ theorem architect_empty (k : Nat) : architectView lim o k [] = none := by
 
 /-- Every legal log is a run of the worker's machine, from no worker. -/
 def Goal.worker {l : Log} (h : Goal lim o l) :
-    Run (Peer Worker.Step Worker.State.isStart) none (workerView lim o l) :=
+    Run (Worker.machine.Peer) none (workerView lim o l) :=
   Hub.project (workerView lim o) _ (fun h lg => workerPart lim o lg (Hub.ok lim o h)) h
 
 def Goal.foreman {l : Log} (h : Goal lim o l) :
-    Run (Peer Foreman.Step Foreman.State.isStart) none (foremanView lim o l) :=
+    Run (Foreman.machine.Peer) none (foremanView lim o l) :=
   Hub.project (foremanView lim o) _ (fun _ lg => foremanPart lim o lg) h
 
 /-- Every legal log is a run of the planner's machine, from its start. -/
 def Goal.planner (g : Planner.Goal) {l : Log} (h : Goal lim o l) :
-    Run (Present Planner.Step) (.toPlan g []) (plannerView lim o g l) :=
+    Run (Planner.machine.Present) (Planner.State.toPlan g []) (plannerView lim o g l) :=
   Hub.project (plannerView lim o g) _ (fun _ lg => plannerPart lim o g lg) h
 
 /-- Every legal log is a run of each question's architect, from absent. -/
 def Goal.architect (k : Nat) {l : Log} (h : Goal lim o l) :
-    Run (Peer (Architect.Step lim.proposals) Architect.State.isStart)
+    Run ((Architect.machine lim.proposals).Peer)
       (architectView lim o k []) (architectView lim o k l) :=
   Hub.project (architectView lim o k) _ (fun _ lg => architectPart lim o k lg) h
 
