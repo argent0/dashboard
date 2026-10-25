@@ -35,15 +35,6 @@ pub struct CheckResult {
     pub cmd: String,
     pub runs: u32,
     pub min_pass: u32,
-    /// The check's `retry_failed` / `retry_on` when it ran, so a changed
-    /// policy never reuses an old verdict. Absent from older cached notes.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub retry_failed: u32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub retry_on: Vec<String>,
-    /// How many times the check was re-run after a failing attempt.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub retries: u32,
     pub exits: Vec<i32>,
     pub pass: bool,
     pub output_tail: Option<String>,
@@ -59,7 +50,7 @@ pub struct CheckResult {
     pub isolation: String,
     /// What a run left behind in the worktree (`git status --porcelain`
     /// lines): a check that does this is impure and fails, whatever its exit
-    /// code, and isn't retried.
+    /// code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub leaked: Vec<String>,
     /// Output lines of a failing run that show it hit the jail's walls (a
@@ -67,7 +58,7 @@ pub struct CheckResult {
     /// a leak, since that failure says nothing about the code under test.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocked: Vec<String>,
-    /// Wall time of the whole check (every run, every retry), in
+    /// Wall time of the whole check (every run), in
     /// milliseconds: what a run's `[test_time]` limit adds up. Absent from
     /// older cached notes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -76,7 +67,7 @@ pub struct CheckResult {
     /// its run's limit when it started (`reusable_for`).
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub limit_ms: u64,
-    /// A run was killed on reaching `limit_ms`; never retried.
+    /// A run was killed on reaching `limit_ms`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timed_out: bool,
     /// The check's `covers` and `files` when it ran: a changed scope
@@ -121,10 +112,6 @@ fn under(path: &str, prefix: &str) -> bool {
 }
 
 fn is_zero_u64(n: &u64) -> bool {
-    *n == 0
-}
-
-fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
@@ -181,8 +168,6 @@ impl CheckResult {
             && self.cmd == check.cmd
             && self.runs == check.runs
             && self.min_pass == check.min_pass
-            && self.retry_failed == check.retry_failed
-            && self.retry_on == check.retry_on
             && self.covers == check.covers
             && self.files == check.files
             && self.view == view_kind(check)
@@ -629,10 +614,7 @@ impl Runner {
         result
     }
 
-    /// Prepares the worktree and runs the check: one attempt, then up to
-    /// `retry_failed` more after a failing verdict (only when the failure's
-    /// output contains a `retry_on` substring, if set). The check passes if any attempt
-    /// does; the result describes the last attempt plus what the retries saw.
+    /// Prepares the worktree and runs the check.
     fn execute(
         &self,
         commit: &str,
@@ -645,9 +627,6 @@ impl Runner {
             cmd: check.cmd.clone(),
             runs: check.runs,
             min_pass: check.min_pass,
-            retry_failed: check.retry_failed,
-            retry_on: check.retry_on.clone(),
-            retries: 0,
             exits: Vec::new(),
             pass: false,
             output_tail: None,
@@ -668,7 +647,7 @@ impl Runner {
                 ..base
             };
         }
-        // Every run and retry of the check shares one view.
+        // Every run of the check shares one view.
         let view = match inputs.map(|i| i.and_then(|i| self.build_view(check, &i))) {
             Some(Ok(dir)) => Some(dir),
             Some(Err(e)) => {
@@ -680,7 +659,9 @@ impl Runner {
             None => None,
         };
         let dir = view.clone().unwrap_or_else(|| self.work.clone());
-        let result = self.attempts(check, timeout, base, &dir, view.is_some());
+        let started = Instant::now();
+        let mut result = self.run_in(check, timeout, base, &dir, view.is_some());
+        result.millis = started.elapsed().as_millis() as u64;
         if let Some(v) = view {
             let _ = std::fs::remove_dir_all(v);
         }
@@ -776,44 +757,16 @@ impl Runner {
         Ok(dir)
     }
 
-    /// The attempts of `execute` in `dir` (the worktree or a view).
-    fn attempts(
-        &self,
-        check: &Check,
-        timeout: Option<Duration>,
-        base: CheckResult,
-        dir: &std::path::Path,
-        view: bool,
-    ) -> CheckResult {
-        let mut retries = 0;
-        let started = Instant::now();
-        loop {
-            let (mut result, failed_output) = self.attempt(check, timeout, base.clone(), dir, view);
-            let retry = !result.pass
-                && !result.timed_out
-                && result.impurity().is_none()
-                && retries < check.retry_failed
-                && (check.retry_on.is_empty() || check.retry_on.iter().any(|s| failed_output.contains(s.as_str())));
-            if !retry {
-                result.retries = retries;
-                result.millis = started.elapsed().as_millis() as u64;
-                return result;
-            }
-            retries += 1;
-        }
-    }
-
-    /// One attempt: runs `check.cmd` up to `check.runs` times, stopping early
-    /// once the verdict is decided. Also returns the full output of every
-    /// failing run, which `retry_on` is searched in.
-    fn attempt(
+    /// Runs `check.cmd` in `dir` (the worktree or a view) up to `check.runs`
+    /// times, stopping early once the verdict is decided.
+    fn run_in(
         &self,
         check: &Check,
         timeout: Option<Duration>,
         mut result: CheckResult,
         dir: &std::path::Path,
         view: bool,
-    ) -> (CheckResult, String) {
+    ) -> CheckResult {
         // A view check learns what it covers and where the whole tree is.
         let cmd = if view {
             format!(
@@ -827,7 +780,6 @@ impl Runner {
         };
         let mut exits = Vec::new();
         let mut passes: u32 = 0;
-        let mut failed_output = String::new();
 
         for i in 0..check.runs {
             let remaining_after_this = check.runs - i - 1;
@@ -848,7 +800,7 @@ impl Runner {
                 result.pass = false;
                 result.runs = exits.len() as u32;
                 result.exits = exits;
-                return (result, failed_output);
+                return result;
             }
 
             // Killed for running too long: more runs would only repeat it.
@@ -859,7 +811,7 @@ impl Runner {
                 result.pass = false;
                 result.runs = exits.len() as u32;
                 result.exits = exits;
-                return (result, failed_output);
+                return result;
             }
 
             // Failed against the jail's walls: the same in every run.
@@ -872,7 +824,7 @@ impl Runner {
                     result.pass = false;
                     result.runs = exits.len() as u32;
                     result.exits = exits;
-                    return (result, failed_output);
+                    return result;
                 }
             }
 
@@ -883,7 +835,6 @@ impl Runner {
                 if result.output_tail.is_none() {
                     result.output_tail = Some(tail_str(&combined));
                 }
-                failed_output.push_str(&String::from_utf8_lossy(&combined));
             }
 
             // Stop early once the verdict can't change: enough passes
@@ -896,7 +847,7 @@ impl Runner {
         result.pass = passes >= check.min_pass;
         result.runs = exits.len() as u32;
         result.exits = exits;
-        (result, failed_output)
+        result
     }
 
     /// What a run left in the worktree, as `git status --porcelain` lines:
@@ -1069,9 +1020,7 @@ impl Runner {
         if checks.is_empty() {
             return Err(format!("{tests_path} has no check: the task check lives there"));
         }
-        // A task check that fails must keep meaning "fails for the reason
-        // the task exists" (spec §6.3): no retries here.
-        Ok(checks.iter().map(|c| self.run_check(commit, &c.without_retries())).collect())
+        Ok(checks.iter().map(|c| self.run_check(commit, c)).collect())
     }
 }
 
@@ -1240,9 +1189,6 @@ mod tests {
             cmd: "true".into(),
             runs: 3,
             min_pass: 2,
-            retry_failed: 0,
-            retry_on: vec![],
-            retries: 0,
             exits: vec![0, 0, 0],
             pass: true,
             output_tail: None,

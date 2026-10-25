@@ -167,7 +167,7 @@ fn changing_a_tracked_file_is_a_leak_but_ignored_build_output_is_not() {
 }
 
 #[test]
-fn a_leak_stops_the_runs_and_is_never_retried() {
+fn a_leak_stops_the_runs() {
     let repo = director_repo();
     let (_home_dir, home) = init_hub(&repo);
     let runner = jailed_runner(&home, &[]);
@@ -175,13 +175,11 @@ fn a_leak_stops_the_runs_and_is_never_retried() {
 
     let c = Check {
         runs: 3,
-        retry_failed: 2,
         ..check("leaky", "touch out.txt")
     };
     let r = runner.run_check(&commit, &c);
     assert!(!r.pass);
     assert_eq!(r.exits, vec![0], "stops at the first leaking run");
-    assert_eq!(r.retries, 0);
 }
 
 #[test]
@@ -321,7 +319,6 @@ fn a_failure_against_the_jails_walls_is_impure() {
 
     let c = Check {
         runs: 3,
-        retry_failed: 1,
         ..check(
             "writes-home",
             &format!("echo x > {}/state", outside.path().display()),
@@ -333,7 +330,6 @@ fn a_failure_against_the_jails_walls_is_impure() {
     assert_eq!(r.blocked.len(), 1, "{r:?}");
     assert!(r.blocked[0].contains("Read-only file system"), "{r:?}");
     assert_eq!(r.exits.len(), 1, "stops at the first blocked run");
-    assert_eq!(r.retries, 0, "never retried");
     assert!(r.impurity().unwrap().contains("the sandbox stopped it"));
 
     // An ordinary failure is just a failure.

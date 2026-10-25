@@ -19,17 +19,12 @@ inductive Covers
   | only (cs : List Component)
   deriving Repr, DecidableEq, Inhabited
 
-/-- A suite check. `files` are its own test files, beyond `test_paths`.
-After a failing attempt the player runs it again, up to `retry_failed`
-times, when the failing output contains one of `retry_on` (any failure, with
-`retry_on` empty). -/
+/-- A suite check. `files` are its own test files, beyond `test_paths`. -/
 structure Check where
   name : String
   cmd : String
   runs : Nat := 1
   min_pass : Nat := 1
-  retry_failed : Nat := 0
-  retry_on : List String := []
   covers : Covers := .only []
   files : List String := []
   deriving Repr, DecidableEq, Inhabited

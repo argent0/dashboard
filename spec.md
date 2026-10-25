@@ -568,7 +568,7 @@ on its view tree, on `refs/notes/dashboard-views`: the tree of exactly the
 files of its view (§6.2), written in the hub from the commit's index
 entries, the same sha for the same content on any commit. A check runs
 only when neither the commit nor its view tree holds a result for the
-same check (name, `cmd`, thresholds, retry policy, scope, jail, timeout);
+same check (name, `cmd`, thresholds, scope, jail, timeout);
 a pass found on the view tree is copied onto the commit's note, and a
 failure reruns on each new commit, so a flake stays with the commit it hit. A check
 sees only its view, so the same view gives the same verdict; what lies
@@ -902,7 +902,7 @@ the slow checks, `[[slow]] check = "<suite check name>"`, and has no `[check]`
 - **Scope** (the inverse of the usual pins). The suite files under
   `architecture/`, the named checks' `files` and the `test_paths` tree are
   unpinned. The worker may change those paths, and in the
-  suite definition only a check's `cmd`, `retry_failed` and `retry_on`.
+  suite definition only a check's `cmd`.
   Changing `runs`, `min_pass`, `covers`, `files`, `test_paths`, `list_cmd`,
   adding or removing a check, any non-test path or `roadmap.toml` (so
   `[budget]`) is a `pins` strike.
@@ -931,26 +931,6 @@ the slow checks, `[[slow]] check = "<suite check name>"`, and has no `[check]`
   `test-speedup`, then `test-speedup-<n>`) as for a flaky-test-fix (§15),
   and refuses while `main` has no recorded over-budget run, when no check
   is slow by that rule, and without `list_cmd`.
-
-## 16. Check retries and the flake ledger
-
-A `[[check]]` may set `retry_failed = N` (default 0) and `retry_on`, a list
-of regexes. When the check fails, the player re-runs it, all its `runs`, up
-to N more times; it passes if any attempt does, and failing every attempt is
-still one `suite` strike. With `retry_on`, only a failure whose output
-matches is retried, so any other failure is a strike at once. Both fields are
-director-owned and pinned with the suite.
-
-Retries never apply to a task check (§6.3) or to evidence (§15),
-and the worker's verdict stays plain: it is never told of them.
-
-Every attempt is in the cached result. A check that passed only on a retry
-goes in the *flake ledger* (`refs/flakes/<scope>/<n>`, notes under
-`refs/notes/dashboard-flakes`): the check, the retries used and the failing
-outputs. `status` shows `passed on retry k/N`, `flaky: N` per task and a
-list of recent entries, so the director can plan a hygiene task, e.g. a
-`flaky-test-fix` drafted by `dashboard draft flaky <check>` (§15), from
-evidence instead of anecdote.
 
 ## 17. Task agents
 
@@ -1166,7 +1146,7 @@ guarantee.
   `view_rewritable` files (under `shared`, e.g. a workspace lock that
   cargo trims to the crates present) may change: each view is rebuilt per
   check, so that rewrite stays inside it. It fails whatever its exit code,
-  its remaining runs are skipped, and it isn't retried. An impure check can
+  and its remaining runs are skipped. An impure check can
   never stand in for a required failure: a post whose task check is impure is
   a `post` strike, a send-back whose suite fails only impurely a `review`
   strike, a launch is held, a spike claim that fails on the base impurely is
@@ -1184,7 +1164,7 @@ guarantee.
   heuristic on libc's and curl's messages, but such a failure never means
   "fails for the task's reason", so it can't satisfy a post either.
 - **The impurity ledger.** Every impure check the player sees is recorded
-  under its task (or `_main`), like the flake ledger: `status` shows
+  under its task (or `_main`): `status` shows
   `impure: N` per task and the latest entries, with what each left behind
   or which wall it hit.
 - **The cache.** A cached result records the policy it ran under, and the

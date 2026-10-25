@@ -66,14 +66,6 @@ check slow where
   runs = 2
   min_pass = 3
 
-/-- error: check busy: retry_on needs retry_failed ≥ 1
-check busy: a retry_on entry is a non-empty substring -/
-#guard_msgs in
-check busy where
-  cmd = "true"
-  covers = all
-  retry_on = ["Text file busy", ""]
-
 -- An IDL against its API: each `idl` block checks itself.
 
 api «beta-cli» : beta → cli where

@@ -368,15 +368,6 @@ pub struct Check {
     pub runs: u32,
     #[serde(default = "default_min_pass")]
     pub min_pass: u32,
-    /// On a failing verdict, re-run the whole check up to this many more
-    /// times; it passes if any attempt passes. Director-owned, like the rest
-    /// of the check. Never applied to a task check (spec §6.3).
-    #[serde(default)]
-    pub retry_failed: u32,
-    /// Substrings: only retry when a failing run's output contains one of them.
-    /// Empty means every failure is retried (while `retry_failed` lasts).
-    #[serde(default)]
-    pub retry_on: Vec<String>,
     /// What this check tests (spec §6.6), `"all"` or a list of modules and
     /// roots.
     #[serde(default)]
@@ -399,8 +390,6 @@ impl Default for Check {
             cmd: String::new(),
             runs: 1,
             min_pass: 1,
-            retry_failed: 0,
-            retry_on: Vec::new(),
             covers: Covers::default(),
             files: Vec::new(),
             source: None,
@@ -469,17 +458,6 @@ fn default_runs() -> u32 {
 
 fn default_min_pass() -> u32 {
     1
-}
-
-impl Check {
-    /// A copy that never retries.
-    pub fn without_retries(&self) -> Check {
-        Check {
-            retry_failed: 0,
-            retry_on: Vec::new(),
-            ..self.clone()
-        }
-    }
 }
 
 // --------------------------------------------------------------------------

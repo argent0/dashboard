@@ -903,13 +903,8 @@ fn format_suite(suite: &SuiteResult) -> String {
         .iter()
         .map(|c| {
             let passed = c.exits.iter().filter(|&&e| e == 0).count();
-            let retry = match (c.retries, c.pass) {
-                (0, _) => String::new(),
-                (n, true) => format!(", passed on retry {n}/{}", c.retry_failed),
-                (n, false) => format!(", retried {n}/{}", c.retry_failed),
-            };
             format!(
-                "{}: {} ({}/{}{retry})",
+                "{}: {} ({}/{})",
                 c.name,
                 if c.pass { "pass" } else { "fail" },
                 passed,

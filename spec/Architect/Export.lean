@@ -142,7 +142,6 @@ def Covers.toJson : Covers → Json
 (`Tests`, `Tests/x.worker`): `dashboard` maps it back to the file. -/
 def Check.toJson (c : Check) (file : String) : Json :=
   Json.mkObj [("name", c.name), ("cmd", c.cmd), ("runs", c.runs), ("min_pass", c.min_pass),
-    ("retry_failed", c.retry_failed), ("retry_on", strs c.retry_on),
     ("covers", c.covers.toJson), ("files", strs c.files),
     ("module", file)]
 
