@@ -19,10 +19,10 @@ variable (lim : Limits) (o : Oracles)
 -- The views ------------------------------------------------------------------
 
 def Phase.worker (s : Spent) : Phase → Option Worker.State
-  | .posting _ (some (w, m)) | .doubting _ _ (some (w, m)) => some (.waiting w.job s.rounds m)
+  | .posting _ (some (w, m)) | .doubting _ _ (some (w, m)) => some (.awaiting w.job s.rounds m)
   | .serving w => some (.building w.job s.rounds)
-  | .asking w k => some (.waiting w.job s.rounds k.held)
-  | .deciding w _ _ sub | .resolving w _ sub _ _ => some (.waiting w.job s.rounds (.submit sub))
+  | .asking w k => some (.awaiting w.job s.rounds k.held)
+  | .deciding w _ _ sub | .resolving w _ sub _ _ => some (.waiting w.job s.rounds sub)
   | .stopping _ _ c true => some (.dropped c)
   | .landed _ => some .accepted
   | .dropped _ _ _ (some c) => some (.dropped c)
@@ -94,13 +94,13 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
       · exact .inl ⟨by simp [Machine.isStart, Worker.Live.isStart, ok.rounds rfl]⟩
-      · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, m, o.failing rev, w.job.notes, o.runSet rev⟩)))
+      · exact .inl (Steps.one (.reply (.restarted ⟨p, rev, m, o.failing rev, w.job.notes, o.runSet rev⟩)))
     · simp only [strike]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
       · rcases held with _ | ⟨w, mv⟩
         · exact .inr ⟨rfl⟩
-        · exact .inl (Steps.one (.answer (.dropped (.strikes r))))
+        · exact .inl (Steps.one (.reply (.dropped (.strikes r))))
   | @postUnsure p held s m hd rev why => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
   | @submit w s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
@@ -113,9 +113,9 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
   | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
-    · exact .inl (Steps.one (.move (.contest t why) rfl))
-    · exact .inl (Steps.two (.move (.contest t why) rfl) (.answer (.dropped .contestRounds)))
-  | block rev why => exact .inl (Steps.two (.move (.block why) rfl) (.answer (.dropped .blocked)))
+    · exact .inl (Steps.one (.contest t why))
+    · exact .inl (Steps.two (.contest t why) (.contestAnswer (.dropped .contestRounds)))
+  | block rev why => exact .inl (Steps.two (.block why) (.blockAnswer (.dropped .blocked)))
   | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
@@ -132,11 +132,11 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
   | @reply w n t why s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .reply with _ | r <;> dsimp only
-    · exact .inl (Steps.one (.answer (.replied rev)))
+    · exact .inl (Steps.one (.contestAnswer (.replied rev)))
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
-      · exact .inl (Steps.one (.answer (.dropped (.strikes r))))
+      · exact .inl (Steps.one (.reply (.dropped (.strikes r))))
   | @«continue» a why held s m hd rev p hs hl => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
   | @accept w t tip sub s m hd _ | @resolve w _ sub _ _ s m hd tip _ _ =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.landing,
@@ -160,7 +160,7 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     | doubting a w held =>
       rcases held with _ | ⟨w, mv⟩
       · exact .inr ⟨rfl⟩
-      · exact .inl (Steps.one (.answer (.dropped .retired)))
+      · exact .inl (Steps.one (.reply (.dropped .retired)))
     | stopping a pr c wk => cases wk <;> exact .inr ⟨rfl⟩
     | _ => simp [Phase.awaitsPlanner] at hdrop
 
@@ -425,7 +425,7 @@ theorem Status.acts_turn {g : Planner.Goal} {st : Status} {r : Role} (h : st.act
   | worker =>
     obtain ⟨w, hw, ha⟩ := h
     cases ph <;> simp only [Phase.worker, Phase.turn] at hw ⊢ <;> (repeat' split at hw) <;>
-      (try cases hw) <;> simp_all [At.acting, Worker.Live.acts]
+      (try cases hw) <;> (try simp_all [At.acting]) <;> simp_all [Worker.Live.acts]
   | foreman =>
     obtain ⟨f, hf, ha⟩ := h
     cases ph <;> simp only [Phase.foreman, Phase.turn] at hf ⊢ <;> (repeat' split at hf) <;>
