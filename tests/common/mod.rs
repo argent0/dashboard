@@ -155,26 +155,26 @@ pub fn push_main_to_hub(repo: &Path) {
         .expect("push main to hub");
 }
 
-/// Fetches `task/<slug>` from the `hub` remote into the director repo and
+/// Fetches `task/<task>` from the `hub` remote into the director repo and
 /// fast-forwards the local branch onto it, checking it out. This is what a
 /// real director does after the player validates a worker's finish claim
 /// (or after any other player-side move, like an unblock merge), so the
 /// director's next commit on the branch (accept/retire/send-back) builds on
 /// top of it. Requires the repo to have been through `dashboard::init::init`
 /// (which sets up the `hub` remote).
-pub fn director_pull_task_branch(repo: &Path, slug: &str) {
-    checkout_branch(repo, &format!("task/{slug}"));
+pub fn director_pull_task_branch(repo: &Path, task_name: &str) {
+    checkout_branch(repo, &format!("task/{task_name}"));
     let git = Git::new(repo);
-    git.run(&["fetch", "-q", "hub", &format!("task/{slug}")])
+    git.run(&["fetch", "-q", "hub", &format!("task/{task_name}")])
         .expect("fetch task branch from hub");
     git.run(&["merge", "-q", "--ff-only", "FETCH_HEAD"])
         .expect("fast-forward onto hub's task branch");
 }
 
-/// Clones `hub_path` into a fresh temp dir, checks out `task/<slug>`, and
+/// Clones `hub_path` into a fresh temp dir, checks out `task/<task>`, and
 /// sets a committer identity — the shared setup behind `worker_commit` and
 /// `worker_empty_commit` below.
-fn worker_clone(hub_path: &Path, slug: &str) -> TempDir {
+fn worker_clone(hub_path: &Path, task_name: &str) -> TempDir {
     let clone_dir = TempDir::new().expect("tempdir");
     let hub_str = hub_path.to_str().expect("hub path is valid UTF-8");
     let output = Command::new("git")
@@ -188,7 +188,7 @@ fn worker_clone(hub_path: &Path, slug: &str) -> TempDir {
         String::from_utf8_lossy(&output.stderr)
     );
     let git = Git::new(clone_dir.path());
-    git.run(&["checkout", "-q", &format!("task/{slug}")])
+    git.run(&["checkout", "-q", &format!("task/{task_name}")])
         .expect("checkout task branch in worker clone");
     git.run(&["config", "user.name", "Test Worker"])
         .expect("git config user.name");
@@ -201,15 +201,15 @@ fn worker_clone(hub_path: &Path, slug: &str) -> TempDir {
 
 /// Simulates the worker side of a task, which step 6 (real worker
 /// clones, launch, tmux) hasn't implemented yet: clones the hub, checks out
-/// `task/<slug>`, writes `rel`, commits, and pushes straight back to the
-/// hub's `refs/heads/task/<slug>` — a fast-forward, since the clone was made
+/// `task/<task>`, writes `rel`, commits, and pushes straight back to the
+/// hub's `refs/heads/task/<task>` — a fast-forward, since the clone was made
 /// from that exact tip. This is the closest plumbing-level stand-in for what
 /// a real worker clone will do in step 6. Returns the new commit's sha;
 /// the caller still records provenance itself, e.g. via
-/// `records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(slug))`,
+/// `records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(task name))`,
 /// since that validation is the player's job and isn't exercised here.
-pub fn worker_commit(hub_path: &Path, slug: &str, rel: &str, content: &str, msg: &str) -> String {
-    let clone_dir = worker_clone(hub_path, slug);
+pub fn worker_commit(hub_path: &Path, task_name: &str, rel: &str, content: &str, msg: &str) -> String {
+    let clone_dir = worker_clone(hub_path, task_name);
     write_file(clone_dir.path(), rel, content);
     let sha = commit(clone_dir.path(), msg);
     Git::new(clone_dir.path())
@@ -217,7 +217,7 @@ pub fn worker_commit(hub_path: &Path, slug: &str, rel: &str, content: &str, msg:
             "push",
             "-q",
             "origin",
-            &format!("HEAD:refs/heads/task/{slug}"),
+            &format!("HEAD:refs/heads/task/{task_name}"),
         ])
         .expect("push worker commit to hub");
     sha
@@ -225,15 +225,15 @@ pub fn worker_commit(hub_path: &Path, slug: &str, rel: &str, content: &str, msg:
 
 /// Same as `worker_commit`, for an empty marker commit — the worker's
 /// only other legitimate commit shape (spec §7's `block:`).
-pub fn worker_empty_commit(hub_path: &Path, slug: &str, msg: &str) -> String {
-    let clone_dir = worker_clone(hub_path, slug);
+pub fn worker_empty_commit(hub_path: &Path, task_name: &str, msg: &str) -> String {
+    let clone_dir = worker_clone(hub_path, task_name);
     let sha = commit_empty(clone_dir.path(), msg);
     Git::new(clone_dir.path())
         .run(&[
             "push",
             "-q",
             "origin",
-            &format!("HEAD:refs/heads/task/{slug}"),
+            &format!("HEAD:refs/heads/task/{task_name}"),
         ])
         .expect("push worker marker commit to hub");
     sha
@@ -277,7 +277,7 @@ pub fn lean_check(name: &str, cmd: &str, covers: &str) -> String {
     format!("check {} where\n  cmd = {cmd:?}\n  covers = {covers}\n", dashboard::lean::ident(name))
 }
 
-/// A per-task suite file (`Tests/<slug>.lean` or `.worker.lean`) holding one
+/// A per-task suite file (`Tests/<task>.lean` or `.worker.lean`) holding one
 /// check.
 pub fn lean_task_tests(name: &str, cmd: &str, covers: &str) -> String {
     format!("import Architecture\nimport Architect.Tests\nopen Dashboard\n\n{}", lean_check(name, cmd, covers))
@@ -294,9 +294,9 @@ pub const APP_ROOT: &str = "\nroot app where\n  lang = rust\n  paths = [\"src\"]
 /// `architecture/Tests.lean`.
 pub const TESTS_LEAN: &str = "architecture/Tests.lean";
 
-/// `architecture/Tests/<slug>.lean`, a task's post.
-pub fn tests_file(slug: &str) -> String {
-    format!("architecture/Tests/{slug}.lean")
+/// `architecture/Tests/<task>.lean`, a task's post.
+pub fn tests_file(task_name: &str) -> String {
+    format!("architecture/Tests/{task_name}.lean")
 }
 
 /// The starter package of `dashboard arch gen` (no modules) with `tests`
@@ -366,7 +366,7 @@ pub fn suite_lean(toml_text: &str) -> String {
     lean_checks(toml_text, true, "all")
 }
 
-/// A per-task suite file (`Tests/<slug>.lean`) from `[[check]]` TOML;
+/// A per-task suite file (`Tests/<task>.lean`) from `[[check]]` TOML;
 /// its checks cover the fixture tasks' module, `app`.
 pub fn task_suite_lean(toml_text: &str) -> String {
     lean_checks(toml_text, false, "[app]")

@@ -2,7 +2,7 @@
 // on `main` that increases a budget in the architecture (the Lean package
 // under `architecture/`). It must change nothing but
 // budget fields (and no other file), carry a `raise: <reason>` (or
-// `raise(<slug>): <reason>`, naming the task that hit the budget), and stay
+// `raise(<task>): <reason>`, naming the task that hit the budget), and stay
 // within the step cap. Lowering, turning a budget on, and any edit that
 // raises nothing need none of that. Pure: the player (`validate_main_commit`)
 // feeds it the two architectures and the commit message, and notes what it
@@ -137,13 +137,13 @@ fn without_budgets(doc: &Value) -> Value {
     v
 }
 
-/// `raise: why` / `raise(slug): why` in a commit message: `(task, reason)`.
+/// `raise: why` / `raise(task name): why` in a commit message: `(task, reason)`.
 pub fn parse_reason(subject: &str, body: &str) -> Option<(Option<String>, String)> {
     let rest = subject.strip_prefix("raise")?;
     let (task, rest) = match rest.strip_prefix('(') {
         Some(r) => {
-            let (slug, r) = r.split_once(')')?;
-            (Some(slug.trim().to_string()).filter(|s| !s.is_empty()), r)
+            let (task_name, r) = r.split_once(')')?;
+            (Some(task_name.trim().to_string()).filter(|s| !s.is_empty()), r)
         }
         None => (None, rest),
     };
@@ -173,7 +173,7 @@ pub fn judge(
     let names: Vec<&str> = ups.iter().map(|(k, _, _)| k.as_str()).collect();
     let (task, reason) = parse_reason(subject, body).ok_or_else(|| {
         format!(
-            "ownership: raising {} needs a `raise: <reason>` (or `raise(<slug>): <reason>`) commit message, and the raise discussed with the operator",
+            "ownership: raising {} needs a `raise: <reason>` (or `raise(<task>): <reason>`) commit message, and the raise discussed with the operator",
             names.join(", ")
         )
     })?;

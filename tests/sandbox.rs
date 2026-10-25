@@ -395,7 +395,7 @@ fn a_task_check_failing_only_against_the_jail_cannot_be_posted() {
     assert_eq!(ledger[0].commit, post);
     let hub_state = state::derive(&hub, &|_| false).unwrap();
     assert_eq!(hub_state.impurities.len(), 1);
-    let a = hub_state.tasks.iter().find(|t| t.slug == "a").unwrap();
+    let a = hub_state.tasks.iter().find(|t| t.task_name == "a").unwrap();
     assert_eq!(a.impure, 1);
     let out = render::render(&hub_state, &[], false, 120);
     assert!(out.contains("Impure checks (1)"), "{out}");

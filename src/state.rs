@@ -17,7 +17,7 @@ use std::process::Command;
 // --------------------------------------------------------------------------
 
 /// `Serialize`/`Deserialize` (snake_case, matching `as_str`) so the player can
-/// persist a slug's last-seen status across restarts (`src/events.rs`,
+/// persist a task name's last-seen status across restarts (`src/events.rs`,
 /// `player-state.json`) without re-deriving history it already reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,7 +42,7 @@ pub enum Status {
     Escalated,
     Accepted,
     /// A concluded spike (spec §14): never merged, its branch kept under
-    /// `refs/explored/<slug>`.
+    /// `refs/explored/<task>`.
     Explored,
     Retired,
 }
@@ -74,15 +74,15 @@ impl Status {
 
 #[derive(Debug, Clone)]
 pub struct TaskState {
-    pub slug: String,
+    pub task_name: String,
     pub config: TaskConfig,
     pub status: Status,
     pub tip: String,
     /// Only non-zero counters (spec: "Strikes count the rejection records
-    /// whose scope == slug, per reason").
+    /// whose scope == task name, per reason").
     pub strikes: BTreeMap<Reason, u32>,
     pub review_round: u32,
-    /// Contests answered so far: `tasks/<slug>/contests/c*.md` at the tip.
+    /// Contests answered so far: `tasks/<task>/contests/c*.md` at the tip.
     pub contest_round: u32,
     /// The worker's reason, set only when `status == Contested`.
     pub contest: Option<String>,
@@ -164,7 +164,7 @@ pub struct HubState {
 // derive
 // --------------------------------------------------------------------------
 
-/// Computes every task's status from the hub. `live_session(slug)` reports
+/// Computes every task's status from the hub. `live_session(task name)` reports
 /// whether that task's worker tmux session is currently alive — the one
 /// piece of status that isn't pure git state (spec §12: `in_progress` is
 /// "runtime, not git").
@@ -178,7 +178,7 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
     let roadmap = config::roadmap_config_from_str(&roadmap_text)?;
 
     let accepted = records::accepted_tasks(hub, &main_tip);
-    let retired: Vec<String> = records::retired_slugs(hub);
+    let retired: Vec<String> = records::retired_task_names(hub);
     let rejections = records::rejections(hub);
     let impurities = records::impurities(hub);
     let isolation = crate::sandbox::Sandbox::from_config(&roadmap.sandbox)
@@ -204,25 +204,25 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         .collect();
     let project = hub.config_get("dashboard.project").unwrap_or_default();
 
-    // Every slug we know about: a live task branch, a retirement, or an
+    // Every task name we know about: a live task branch, a retirement, or an
     // accepted merge (covering a hand-built or unusual hub where the branch
     // ref itself no longer exists after acceptance).
-    let mut slugs: BTreeSet<String> = BTreeSet::new();
+    let mut task_names: BTreeSet<String> = BTreeSet::new();
     for (refname, _) in hub.for_each_ref("refs/heads/task/*") {
-        if let Some(slug) = refname.strip_prefix("refs/heads/task/") {
-            slugs.insert(slug.to_string());
+        if let Some(task_name) = refname.strip_prefix("refs/heads/task/") {
+            task_names.insert(task_name.to_string());
         }
     }
-    slugs.extend(retired.iter().cloned());
-    slugs.extend(records::explored_slugs(hub));
-    slugs.extend(accepted.keys().cloned());
+    task_names.extend(retired.iter().cloned());
+    task_names.extend(records::explored_task_names(hub));
+    task_names.extend(accepted.keys().cloned());
 
-    let mut tasks = Vec::with_capacity(slugs.len());
-    for slug in &slugs {
+    let mut tasks = Vec::with_capacity(task_names.len());
+    for task_name in &task_names {
         tasks.push(derive_task(
             hub,
             &roadmap,
-            slug,
+            task_name,
             &accepted,
             &retired,
             &rejections,
@@ -253,7 +253,7 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         }
     }
 
-    // Task list order: the order of phases in roadmap.toml, then slug.
+    // Task list order: the order of phases in roadmap.toml, then task name.
     let phase_order: Vec<&str> = roadmap.phases.iter().map(|p| p.id.as_str()).collect();
     tasks.sort_by(|a, b| {
         let a_idx = phase_order
@@ -264,7 +264,7 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
             .iter()
             .position(|p| *p == b.config.phase)
             .unwrap_or(usize::MAX);
-        a_idx.cmp(&b_idx).then_with(|| a.slug.cmp(&b.slug))
+        a_idx.cmp(&b_idx).then_with(|| a.task_name.cmp(&b.task_name))
     });
 
     Ok(HubState {
@@ -277,31 +277,31 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         main_tests_late,
         main_failing,
         budget_raises: records::budget_raises(hub),
-        held: records::held_slugs(hub),
+        held: records::held_task_names(hub),
         project,
     })
 }
 
-/// The tip to read `slug`'s state from: the retirement, else the live task
+/// The tip to read `task name`'s state from: the retirement, else the live task
 /// branch, else (branch already gone) the accepted merge on main. `task.toml`
 /// is reachable from every one of these, since a retire marker is empty and
-/// an accepted merge lands `tasks/<slug>/` on main (spec §8.2).
+/// an accepted merge lands `tasks/<task>/` on main (spec §8.2).
 fn task_tip(
     hub: &Git,
-    slug: &str,
+    task_name: &str,
     accepted: &BTreeMap<String, String>,
     retired: &[String],
 ) -> Option<String> {
-    if retired.iter().any(|s| s == slug) {
-        return hub.rev_parse(&format!("refs/retired/{slug}"));
+    if retired.iter().any(|s| s == task_name) {
+        return hub.rev_parse(&format!("refs/retired/{task_name}"));
     }
-    if let Some(tip) = hub.rev_parse(&format!("refs/explored/{slug}")) {
+    if let Some(tip) = hub.rev_parse(&format!("refs/explored/{task_name}")) {
         return Some(tip);
     }
-    if let Some(tip) = hub.rev_parse(&format!("refs/heads/task/{slug}")) {
+    if let Some(tip) = hub.rev_parse(&format!("refs/heads/task/{task_name}")) {
         return Some(tip);
     }
-    accepted.get(slug).cloned()
+    accepted.get(task_name).cloned()
 }
 
 /// Whether the director's latest `stage:`/`unstage:` on this pending-family
@@ -323,44 +323,44 @@ fn staged_at(hub: &Git, tip: &str) -> bool {
 fn derive_task(
     hub: &Git,
     roadmap: &RoadmapConfig,
-    slug: &str,
+    task_name: &str,
     accepted: &BTreeMap<String, String>,
     retired: &[String],
     rejections: &[RejectionRecord],
     impurities: &[ImpurityRecord],
     live_session: &dyn Fn(&str) -> bool,
 ) -> Result<TaskState, String> {
-    let is_retired = retired.iter().any(|s| s == slug);
-    let is_accepted = accepted.contains_key(slug);
-    let is_explored = records::is_explored(hub, slug);
-    let alive = live_session(slug);
-    let foreman = records::foreman_launched(hub, slug).then(|| ForemanState {
-        alive: live_session(&foreman_key(slug)),
+    let is_retired = retired.iter().any(|s| s == task_name);
+    let is_accepted = accepted.contains_key(task_name);
+    let is_explored = records::is_explored(hub, task_name);
+    let alive = live_session(task_name);
+    let foreman = records::foreman_launched(hub, task_name).then(|| ForemanState {
+        alive: live_session(&foreman_key(task_name)),
         report: None,
         relaunches: 0,
     });
 
-    let tip = task_tip(hub, slug, accepted, retired)
-        .ok_or_else(|| format!("no branch, retirement, or merge found for task {slug}"))?;
+    let tip = task_tip(hub, task_name, accepted, retired)
+        .ok_or_else(|| format!("no branch, retirement, or merge found for task {task_name}"))?;
 
-    let task_toml_path = format!("tasks/{slug}/task.toml");
+    let task_toml_path = format!("tasks/{task_name}/task.toml");
     let config_text = hub
         .show_file(&tip, &task_toml_path)
         .ok_or_else(|| format!("{task_toml_path} not found at {tip}"))?;
     let task_config =
         config::task_config_from_str(&config_text).map_err(|e| format!("{task_toml_path}: {e}"))?;
 
-    // ---- strikes (only rejections scoped to this slug; `_main` never counts) ----
+    // ---- strikes (only rejections scoped to this task name; `_main` never counts) ----
     let mut strikes: BTreeMap<Reason, u32> = BTreeMap::new();
-    for r in rejections.iter().filter(|r| r.scope == slug) {
+    for r in rejections.iter().filter(|r| r.scope == task_name) {
         *strikes.entry(r.reason).or_insert(0) += 1;
     }
 
-    // ---- review round: tasks/<slug>/reviews/r*.md files at the tip; for a
+    // ---- review round: tasks/<task>/reviews/r*.md files at the tip; for a
     // spike, the send-backs so far are the questions after the first ----
     let is_spike = task_config.kind == TaskKind::Spike;
     let spike = if is_spike {
-        let round = records::spike_round(hub, &tip, slug);
+        let round = records::spike_round(hub, &tip, task_name);
         let note = records::latest_exploration(hub, &tip);
         Some(SpikeState {
             round,
@@ -374,7 +374,7 @@ fn derive_task(
     let review_round = match &spike {
         Some(sp) => sp.round.saturating_sub(1),
         None => hub
-            .ls_tree_files(&tip, &format!("tasks/{slug}/reviews/"))
+            .ls_tree_files(&tip, &format!("tasks/{task_name}/reviews/"))
             .iter()
             .filter(|f| {
                 let base = f.rsplit('/').next().unwrap_or("");
@@ -383,8 +383,8 @@ fn derive_task(
             .count() as u32,
     };
 
-    let contest_round = contest_files(hub, &tip, slug).len() as u32;
-    let impure = impurities.iter().filter(|i| i.scope == slug).count() as u32;
+    let contest_round = contest_files(hub, &tip, task_name).len() as u32;
+    let impure = impurities.iter().filter(|i| i.scope == task_name).count() as u32;
     let suite = cached_suite_summary(hub, &tip);
     let note = records::import_note(hub, &tip);
 
@@ -411,7 +411,7 @@ fn derive_task(
         Status::Accepted
     } else if is_explored {
         Status::Explored
-    } else if let Some(cause) = escalation_cause(hub, roadmap, slug, &strikes, note.as_ref(), &tip)
+    } else if let Some(cause) = escalation_cause(hub, roadmap, task_name, &strikes, note.as_ref(), &tip)
     {
         escalation = Some(cause);
         Status::Escalated
@@ -464,7 +464,7 @@ fn derive_task(
     });
     let relaunches = records::relaunch_count(hub, &tip, false);
     Ok(TaskState {
-        slug: slug.to_string(),
+        task_name: task_name.to_string(),
         config: task_config,
         status,
         tip,
@@ -498,7 +498,7 @@ pub fn foreman_managed(roadmap: &RoadmapConfig, cfg: &TaskConfig) -> bool {
 fn escalation_cause(
     hub: &Git,
     roadmap: &RoadmapConfig,
-    slug: &str,
+    task_name: &str,
     strikes: &BTreeMap<Reason, u32>,
     note: Option<&records::ImportNote>,
     tip: &str,
@@ -520,7 +520,7 @@ fn escalation_cause(
         return Some(format!("blocked: {}", marker_text(hub, tip, "block:")));
     }
 
-    if let Some(rec) = records::escalation(hub, slug) {
+    if let Some(rec) = records::escalation(hub, task_name) {
         return Some(rec.cause);
     }
 
@@ -544,9 +544,9 @@ fn marker_text(hub: &Git, commit: &str, prefix: &str) -> String {
     }
 }
 
-/// The contest replies on a task at `commit`: `tasks/<slug>/contests/c<N>.md`.
-pub fn contest_files(hub: &Git, commit: &str, slug: &str) -> Vec<String> {
-    hub.ls_tree_files(commit, &format!("tasks/{slug}/contests/"))
+/// The contest replies on a task at `commit`: `tasks/<task>/contests/c<N>.md`.
+pub fn contest_files(hub: &Git, commit: &str, task_name: &str) -> Vec<String> {
+    hub.ls_tree_files(commit, &format!("tasks/{task_name}/contests/"))
         .into_iter()
         .filter(|f| {
             let base = f.rsplit('/').next().unwrap_or("");
@@ -579,22 +579,22 @@ fn cached_suite_summary(hub: &Git, commit: &str) -> Option<SuiteResult> {
 // and by the player, steps 5-6)
 // --------------------------------------------------------------------------
 
-/// `dash-<project>-<slug>`, with `.` and `:` (tmux session-name separators)
+/// `dash-<project>-<task>`, with `.` and `:` (tmux session-name separators)
 /// replaced by `-`.
-pub fn tmux_session_name(project: &str, slug: &str) -> String {
+pub fn tmux_session_name(project: &str, task_name: &str) -> String {
     fn sanitize(s: &str) -> String {
         s.chars()
             .map(|c| if c == '.' || c == ':' { '-' } else { c })
             .collect()
     }
-    format!("dash-{}-{}", sanitize(project), sanitize(slug))
+    format!("dash-{}-{}", sanitize(project), sanitize(task_name))
 }
 
-/// The `Sessions` key of `slug`'s foreman (spec §17), next to the
-/// worker's own key `slug`. `_` never appears in a slug, so it can't
+/// The `Sessions` key of `task name`'s foreman (spec §17), next to the
+/// worker's own key `task name`. `_` never appears in a task name, so it can't
 /// collide with another task's worker session.
-pub fn foreman_key(slug: &str) -> String {
-    format!("{slug}_foreman")
+pub fn foreman_key(task_name: &str) -> String {
+    format!("{task_name}_foreman")
 }
 
 /// Whether the foreman in tmux session `name` is currently alive: the
@@ -630,10 +630,10 @@ mod tests {
     #[test]
     fn tmux_session_name_sanitizes_dots_and_colons() {
         assert_eq!(
-            tmux_session_name("my.project", "slug:with:colons"),
-            "dash-my-project-slug-with-colons"
+            tmux_session_name("my.project", "task_name:with:colons"),
+            "dash-my-project-task_name-with-colons"
         );
-        assert_eq!(tmux_session_name("plain", "slug"), "dash-plain-slug");
+        assert_eq!(tmux_session_name("plain", "task"), "dash-plain-task");
     }
 
     #[test]

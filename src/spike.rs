@@ -18,29 +18,29 @@ use std::process::{Command, Stdio};
 // Paths
 // --------------------------------------------------------------------------
 
-pub fn question_path(slug: &str, round: u32) -> String {
-    format!("tasks/{slug}/questions/{round}.toml")
+pub fn question_path(task_name: &str, round: u32) -> String {
+    format!("tasks/{task_name}/questions/{round}.toml")
 }
 
-pub fn baseline_path(slug: &str, round: u32) -> String {
-    format!("tasks/{slug}/baseline/{round}.toml")
+pub fn baseline_path(task_name: &str, round: u32) -> String {
+    format!("tasks/{task_name}/baseline/{round}.toml")
 }
 
-pub fn claims_path(slug: &str, round: u32) -> String {
-    format!("tasks/{slug}/claims/{round}.toml")
+pub fn claims_path(task_name: &str, round: u32) -> String {
+    format!("tasks/{task_name}/claims/{round}.toml")
 }
 
-pub fn findings_path(slug: &str, round: u32) -> String {
-    format!("tasks/{slug}/findings/{round}.md")
+pub fn findings_path(task_name: &str, round: u32) -> String {
+    format!("tasks/{task_name}/findings/{round}.md")
 }
 
 // --------------------------------------------------------------------------
 // Reading a round
 // --------------------------------------------------------------------------
 
-/// `tasks/<slug>/questions/<round>.toml` at `commit`, parsed and validated.
-pub fn read_question(hub: &Git, commit: &str, slug: &str, round: u32) -> Result<Question, String> {
-    let path = question_path(slug, round);
+/// `tasks/<task>/questions/<round>.toml` at `commit`, parsed and validated.
+pub fn read_question(hub: &Git, commit: &str, task_name: &str, round: u32) -> Result<Question, String> {
+    let path = question_path(task_name, round);
     let text = hub
         .show_file(commit, &path)
         .ok_or_else(|| format!("{path} not found"))?;
@@ -51,10 +51,10 @@ pub fn read_question(hub: &Git, commit: &str, slug: &str, round: u32) -> Result<
 pub fn read_baseline(
     hub: &Git,
     commit: &str,
-    slug: &str,
+    task_name: &str,
     round: u32,
 ) -> Result<Vec<Claim>, String> {
-    let path = baseline_path(slug, round);
+    let path = baseline_path(task_name, round);
     match hub.show_file(commit, &path) {
         None => Ok(Vec::new()),
         Some(text) => config::baseline_file_from_str(&text)
@@ -78,7 +78,7 @@ fn check_unique_names(claims: &[&Claim]) -> Result<(), String> {
 // The base-with-overlay commit
 // --------------------------------------------------------------------------
 
-/// A commit holding `base`'s tree with `tasks/<slug>/` replaced by
+/// A commit holding `base`'s tree with `tasks/<task>/` replaced by
 /// `candidate`'s copy: the code as it is without the spike, plus the claim
 /// files and scripts, so claims can be run "on the current code". The commit
 /// is deterministic (fixed identity and dates), so the check-result cache
@@ -88,9 +88,9 @@ pub fn overlay_commit(
     hub: &Git,
     base: &str,
     candidate: &str,
-    slug: &str,
+    task_name: &str,
 ) -> Result<String, String> {
-    let prefix = format!("tasks/{slug}/");
+    let prefix = format!("tasks/{task_name}/");
     let index = hub
         .dir
         .join(format!("dashboard-overlay-{}.index", std::process::id()));
@@ -249,18 +249,18 @@ pub struct Evaluation {
 pub fn evaluate_finish(
     hub: &Git,
     runner: &Runner,
-    slug: &str,
+    task_name: &str,
     base: &str,
     candidate: &str,
 ) -> Result<Evaluation, String> {
-    let round = records::spike_round(hub, candidate, slug);
+    let round = records::spike_round(hub, candidate, task_name);
     if round == 0 {
-        return Err(format!("task/{slug} has no question posted"));
+        return Err(format!("task/{task_name} has no question posted"));
     }
-    let question = read_question(hub, candidate, slug, round)?;
+    let question = read_question(hub, candidate, task_name, round)?;
 
     // 1. findings delivered
-    let findings = findings_path(slug, round);
+    let findings = findings_path(task_name, round);
     if hub
         .show_file(candidate, &findings)
         .is_none_or(|t| t.trim().is_empty())
@@ -271,7 +271,7 @@ pub fn evaluate_finish(
     }
 
     // 2. the claims file and its answer
-    let claims_file = claims_path(slug, round);
+    let claims_file = claims_path(task_name, round);
     let text = hub.show_file(candidate, &claims_file).ok_or_else(|| {
         format!("{claims_file} is missing: declare your answer and claims there (round {round})")
     })?;
@@ -283,7 +283,7 @@ pub fn evaluate_finish(
         ));
     }
 
-    let director = read_baseline(hub, candidate, slug, round)?;
+    let director = read_baseline(hub, candidate, task_name, round)?;
     let mut all: Vec<&Claim> = director.iter().collect();
     all.extend(file.claim.iter());
     check_unique_names(&all).map_err(|e| format!("round {round}: {e}"))?;
@@ -317,7 +317,7 @@ pub fn evaluate_finish(
     }
 
     // 3 + 4. run the claims against the right code version
-    let overlay = overlay_commit(hub, base, candidate, slug)?;
+    let overlay = overlay_commit(hub, base, candidate, task_name)?;
     let mut failures: Vec<String> = Vec::new();
     let mut notes: BTreeMap<String, ClaimNote> = BTreeMap::new();
 
@@ -387,12 +387,12 @@ pub fn evaluate_finish(
 // Who may touch what
 // --------------------------------------------------------------------------
 
-/// Paths in a worker's finish claim that fall under `tasks/<slug>/` but
+/// Paths in a worker's finish claim that fall under `tasks/<task>/` but
 /// aren't the worker's: it may add `claims/` and `findings/` files, only
 /// for the current `round` where the name encodes one. Everything outside
-/// `tasks/<slug>/` is its to change freely (a spike never merges).
-pub fn worker_path_violations(diffs: &[(char, String)], slug: &str, round: u32) -> Vec<String> {
-    let prefix = format!("tasks/{slug}/");
+/// `tasks/<task>/` is its to change freely (a spike never merges).
+pub fn worker_path_violations(diffs: &[(char, String)], task_name: &str, round: u32) -> Vec<String> {
+    let prefix = format!("tasks/{task_name}/");
     diffs
         .iter()
         .filter_map(|(_, path)| {
@@ -412,11 +412,11 @@ pub fn worker_path_violations(diffs: &[(char, String)], slug: &str, round: u32) 
 /// Whether an added `path` is allowed in a director's send-back opening round
 /// `next`: that round's question, and baseline files for that round (the
 /// `<next>.toml` list plus any scripts, but no other round's list).
-pub fn send_back_path_ok(path: &str, slug: &str, next: u32) -> bool {
-    if path == question_path(slug, next) {
+pub fn send_back_path_ok(path: &str, task_name: &str, next: u32) -> bool {
+    if path == question_path(task_name, next) {
         return true;
     }
-    match path.strip_prefix(&format!("tasks/{slug}/baseline/")) {
+    match path.strip_prefix(&format!("tasks/{task_name}/baseline/")) {
         Some(name) => !is_round_file(name, "toml") || name == format!("{next}.toml"),
         None => false,
     }

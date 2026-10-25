@@ -51,62 +51,62 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
+fn task_status(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
-/// Plans `slug` (no deps unless `task_toml` says otherwise) and ticks.
-fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, task_toml: &str) {
+/// Plans `task name` (no deps unless `task_toml` says otherwise) and ticks.
+fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, task_toml: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         task_toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick should succeed");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
-/// Posts `slug` (already planned and `ready`) with a task check
+/// Posts `task name` (already planned and `ready`) with a task check
 /// `test -f src/feature.txt` (fails until the "worker" creates that file) and
-/// the matching check in `architecture/Tests/<slug>.lean`. Ticks (which also launches the worker,
+/// the matching check in `architecture/Tests/<task>.lean`. Ticks (which also launches the worker,
 /// per step 6) and returns the report so callers can inspect `launched`/
 /// `errors` too.
-fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> player::TickReport {
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) -> player::TickReport {
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "do the thing\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick should succeed");
     assert_eq!(
         report.imported.len(),
         1,
-        "post: {slug} not imported: {report}"
+        "post: {task_name} not imported: {report}"
     );
     assert_eq!(report.imported[0].2, Transition::Post);
     report
@@ -117,16 +117,16 @@ fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> p
 fn plan_and_post(
     repo: &DirectorRepo,
     player: &mut Player<NullSessions>,
-    slug: &str,
+    task_name: &str,
 ) -> player::TickReport {
     plan(
         repo,
         player,
-        slug,
-        &format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
+        task_name,
+        &format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
     );
-    let report = post(repo, player, slug);
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
+    let report = post(repo, player, task_name);
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
     assert!(report.errors.is_empty(), "{report}");
     report
 }
@@ -144,18 +144,18 @@ fn ensure_identity(dir: &Path) {
         .expect("disable gpgsign");
 }
 
-/// Writes every `(rel, content)` pair into `slug`'s clone and commits them
+/// Writes every `(rel, content)` pair into `task name`'s clone and commits them
 /// together — simulating the worker's own commit, made directly in the
 /// clone the player created (`paths::worker_clone`), never pushed
 /// anywhere: the player fetches from this clone itself (spec's "provenance
 /// by fetch source").
 fn commit_multi_in_clone(
     repo: &DirectorRepo,
-    slug: &str,
+    task_name: &str,
     files: &[(&str, &str)],
     msg: &str,
 ) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     ensure_identity(&dir);
     for (rel, content) in files {
         write_file(&dir, rel, content);
@@ -163,12 +163,12 @@ fn commit_multi_in_clone(
     commit(&dir, msg)
 }
 
-fn commit_in_clone(repo: &DirectorRepo, slug: &str, rel: &str, content: &str, msg: &str) -> String {
-    commit_multi_in_clone(repo, slug, &[(rel, content)], msg)
+fn commit_in_clone(repo: &DirectorRepo, task_name: &str, rel: &str, content: &str, msg: &str) -> String {
+    commit_multi_in_clone(repo, task_name, &[(rel, content)], msg)
 }
 
-fn block_in_clone(repo: &DirectorRepo, slug: &str, msg: &str) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn block_in_clone(repo: &DirectorRepo, task_name: &str, msg: &str) -> String {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     ensure_identity(&dir);
     commit_empty(&dir, msg)
 }
@@ -248,7 +248,7 @@ fn post_launches_a_worker_clone_with_pins_and_a_prompt_file() {
 
     assert_eq!(player.sessions().launched.len(), 1);
     let call = &player.sessions().launched[0];
-    assert_eq!(call.slug, "foo");
+    assert_eq!(call.task_name, "foo");
     assert_eq!(call.clone_dir, clone_dir);
     assert_eq!(call.prompt_file, prompt_file);
     assert_eq!(
@@ -360,7 +360,7 @@ fn finish_happy_path_is_tested_with_a_note_sent() {
     let sent = &player.sessions().sent;
     assert!(
         sent.iter()
-            .any(|(slug, msg)| slug == "x" && msg.contains("awaiting director review")),
+            .any(|(task_name, msg)| task_name == "x" && msg.contains("awaiting director review")),
         "{sent:?}"
     );
 }
@@ -409,14 +409,14 @@ fn messages_come_from_prompts_kdl_on_main() {
     let sent = &player.sessions().sent;
     assert!(
         sent.iter()
-            .any(|(slug, msg)| slug == "x" && msg == "all green, sit tight"),
+            .any(|(task_name, msg)| task_name == "x" && msg == "all green, sit tight"),
         "{sent:?}"
     );
 }
 
 /// Once a task is accepted, its worktree — and the local branch that
 /// checked it out in the shared worker workspace — should be gone: the
-/// hub's own `task/<slug>` ref is the permanent record (spec §8.1), so
+/// hub's own `task/<task>` ref is the permanent record (spec §8.1), so
 /// leaving every finished task's worktree registered forever in the one
 /// shared workspace repo would grow its bookkeeping without bound.
 #[test]
@@ -517,7 +517,7 @@ fn finish_modifying_a_pinned_file_is_rejected_with_pins_and_relayed() {
     let sent = &player.sessions().sent;
     assert!(
         sent.iter()
-            .any(|(slug, msg)| slug == "y" && msg.contains("fix it with a new commit on top")),
+            .any(|(task_name, msg)| task_name == "y" && msg.contains("fix it with a new commit on top")),
         "{sent:?}"
     );
     assert_ne!(task_status(&hub, "y"), Status::Tested);
@@ -572,7 +572,7 @@ fn finish_with_a_failing_suite_is_rejected_then_a_fix_on_top_passes() {
     let sent = &player.sessions().sent;
     assert!(
         sent.iter()
-            .any(|(slug, msg)| slug == "z" && msg.contains("fix it with a new commit on top")),
+            .any(|(task_name, msg)| task_name == "z" && msg.contains("fix it with a new commit on top")),
         "{sent:?}"
     );
     assert_ne!(task_status(&hub, "z"), Status::Tested);
@@ -663,13 +663,13 @@ fn finish_and_send_back(repo: &DirectorRepo, player: &mut Player<NullSessions>, 
     finish
 }
 
-fn last_sent(player: &Player<NullSessions>, slug: &str) -> String {
+fn last_sent(player: &Player<NullSessions>, task_name: &str) -> String {
     let sent = &player.sessions().sent;
     sent.iter()
         .rev()
-        .find(|(s, _)| s == slug)
+        .find(|(s, _)| s == task_name)
         .map(|(_, m)| m.clone())
-        .unwrap_or_else(|| panic!("nothing sent to {slug}: {sent:?}"))
+        .unwrap_or_else(|| panic!("nothing sent to {task_name}: {sent:?}"))
 }
 
 #[test]
@@ -792,7 +792,7 @@ fn block_marker_escalates_with_the_cause() {
     assert_eq!(task_status(&hub, "blk"), Status::Escalated);
 
     let hub_state = state::derive(&hub, &|_| false).expect("derive should succeed");
-    let task = hub_state.tasks.iter().find(|t| t.slug == "blk").unwrap();
+    let task = hub_state.tasks.iter().find(|t| t.task_name == "blk").unwrap();
     assert!(
         task.escalation
             .as_deref()
@@ -831,7 +831,7 @@ fn two_suite_strikes_escalate_and_the_second_rejection_is_not_relayed() {
         .sessions()
         .sent
         .iter()
-        .filter(|(slug, _)| slug == "s")
+        .filter(|(task_name, _)| task_name == "s")
         .count();
     assert_eq!(relayed_before, 1, "the first strike should be relayed");
 
@@ -850,7 +850,7 @@ fn two_suite_strikes_escalate_and_the_second_rejection_is_not_relayed() {
         .sessions()
         .sent
         .iter()
-        .filter(|(slug, _)| slug == "s")
+        .filter(|(task_name, _)| task_name == "s")
         .count();
     assert_eq!(
         relayed_after, 1,
@@ -949,13 +949,13 @@ fn relaunch_refuses_when_the_session_is_already_alive() {
     assert!(err.contains("already alive"), "{err}");
 }
 
-/// `slug`'s worker relaunches since its last progress, as `status` sees them.
-fn relaunches(hub: &Git, slug: &str) -> u32 {
+/// `task name`'s worker relaunches since its last progress, as `status` sees them.
+fn relaunches(hub: &Git, task_name: &str) -> u32 {
     state::derive(hub, &|_| false)
         .expect("derive")
         .tasks
         .into_iter()
-        .find(|t| t.slug == slug)
+        .find(|t| t.task_name == task_name)
         .expect("task")
         .relaunches
 }
@@ -1000,7 +1000,7 @@ fn relaunches_past_max_relaunches_are_refused_and_escalate() {
         .unwrap()
         .tasks
         .into_iter()
-        .find(|t| t.slug == "r")
+        .find(|t| t.task_name == "r")
         .unwrap();
     assert_eq!(t.status, Status::Escalated);
     assert!(
@@ -1035,11 +1035,11 @@ fn relaunches_past_max_relaunches_are_refused_and_escalate() {
     assert_eq!(task_status(&hub, "r"), Status::Retired);
 }
 
-/// Relaunches `slug`'s worker until `max_relaunches = 2` escalates it.
-fn relaunch_until_escalated(home: &Home, player: &mut Player<NullSessions>, slug: &str) {
-    player.sessions_mut().alive.remove(slug);
-    while open_player(home).relaunch(slug).is_ok() {}
-    assert_eq!(task_status(&Git::new(home.hub()), slug), Status::Escalated);
+/// Relaunches `task name`'s worker until `max_relaunches = 2` escalates it.
+fn relaunch_until_escalated(home: &Home, player: &mut Player<NullSessions>, task_name: &str) {
+    player.sessions_mut().alive.remove(task_name);
+    while open_player(home).relaunch(task_name).is_ok() {}
+    assert_eq!(task_status(&Git::new(home.hub()), task_name), Status::Escalated);
 }
 
 fn events_of(home: &Home, kind: dashboard::events::EventKind) -> Vec<dashboard::events::Event> {
@@ -1286,14 +1286,14 @@ const AB_SUITE: &str = "import Architecture\nimport Architect.Tests\nopen Dashbo
 check unit where\n  cmd = \"true\"\n  covers = all\n\n\
 check story where\n  cmd = \"sh stories/s.sh\"\n  covers = [a, b]\n  files = [\"stories/s.sh\"]\n";
 
-/// A hub on the `a`/`b` architecture with `slug` planned on `modules =
+/// A hub on the `a`/`b` architecture with `task name` planned on `modules =
 /// ["a"]` and posted (task check `test -f a/feature.txt`, covering `a`).
-fn scoped(slug: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
-    scoped_with(slug, &format!("{LEAN_AB_MANIFEST}{APP_ROOT}"), AB_SUITE)
+fn scoped(task_name: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
+    scoped_with(task_name, &format!("{LEAN_AB_MANIFEST}{APP_ROOT}"), AB_SUITE)
 }
 
 /// `scoped` with another manifest and main suite.
-fn scoped_with(slug: &str, manifest: &str, suite: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
+fn scoped_with(task_name: &str, manifest: &str, suite: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
     let repo = director_repo();
     write_lean_arch(repo.path(), manifest, &[("ab", LEAN_AB_IDL)], &[("Tests", suite)]);
     for (f, t) in [("a/lib.rs", "pub fn f() {}\n"), ("b/lib.rs", "pub fn g() {}\n"), ("api/.keep", ""), ("stories/s.sh", "true\n")] {
@@ -1302,27 +1302,27 @@ fn scoped_with(slug: &str, manifest: &str, suite: &str) -> (DirectorRepo, TempDi
     commit(repo.path(), "modules a and b");
     let (home_dir, home) = init_hub(&repo);
     let mut player = open_player(&home);
-    plan_and_post_on(&repo, &mut player, slug, "a");
+    plan_and_post_on(&repo, &mut player, task_name, "a");
     (repo, home_dir, home, player)
 }
 
-/// Plans `slug` on `modules = [module]` and posts it (task check `test -f
+/// Plans `task name` on `modules = [module]` and posts it (task check `test -f
 /// <module>/feature.txt`, covering `module`), asserting the launch.
-fn plan_and_post_on(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, module: &str) {
-    let plan_toml = format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"{module}\"]\n");
+fn plan_and_post_on(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, module: &str) {
+    let plan_toml = format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"{module}\"]\n");
     checkout_branch(repo.path(), "main");
-    plan(repo, player, slug, &plan_toml);
-    checkout_branch(repo.path(), &format!("task/{slug}"));
-    write_file(repo.path(), &format!("tasks/{slug}/prompt.md"), "do the thing\n");
+    plan(repo, player, task_name, &plan_toml);
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
+    write_file(repo.path(), &format!("tasks/{task_name}/prompt.md"), "do the thing\n");
     let cmd = format!("test -f {module}/feature.txt");
-    write_file(repo.path(), &tests_file(slug), &lean_task_tests(&format!("{slug}-check"), &cmd, &format!("[{module}]")));
-    commit(repo.path(), &format!("post: {slug}"));
+    write_file(repo.path(), &tests_file(task_name), &lean_task_tests(&format!("{task_name}-check"), &cmd, &format!("[{module}]")));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick");
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
 }
 
-fn worker_file(slug: &str) -> String {
-    format!("architecture/Tests/{slug}.worker.lean")
+fn worker_file(task_name: &str) -> String {
+    format!("architecture/Tests/{task_name}.worker.lean")
 }
 
 #[test]
@@ -1343,14 +1343,14 @@ fn a_finish_outside_its_modules_is_a_scope_strike() {
     assert_eq!(task_status(&hub, "sc"), Status::Escalated);
 }
 
-/// `slug`'s finish with its own check `wk_own` (covering `covers`, with
+/// `task name`'s finish with its own check `wk_own` (covering `covers`, with
 /// its file `a/tests/t.sh`) in its worker file.
-fn finish_with_own_check(repo: &DirectorRepo, slug: &str, covers: &str) {
+fn finish_with_own_check(repo: &DirectorRepo, task_name: &str, covers: &str) {
     let own = format!("{}  files = [\"a/tests/t.sh\"]\n", lean_task_tests("wk_own", "sh a/tests/t.sh", covers));
     commit_multi_in_clone(
         repo,
-        slug,
-        &[("a/feature.txt", "x\n"), ("a/tests/t.sh", "test -f a/feature.txt\n"), (&worker_file(slug), &own)],
+        task_name,
+        &[("a/feature.txt", "x\n"), ("a/tests/t.sh", "test -f a/feature.txt\n"), (&worker_file(task_name), &own)],
         "finish with my own check",
     );
 }
@@ -1471,10 +1471,10 @@ fn landing_adds_the_modules_main_changed() {
     let at_tip = hub.rev_parse("refs/heads/task/at").unwrap();
     let noted = |sha: &str| dashboard::checks::cached(&hub, sha).into_iter().map(|r| r.name).collect::<Vec<_>>();
     assert!(!noted(&at_tip).contains(&"b_only".to_string()), "{:?}", noted(&at_tip));
-    for slug in ["bt", "at"] {
-        assert_eq!(task_status(&hub, slug), Status::Tested, "{slug}");
-        director_pull_task_branch(repo.path(), slug);
-        commit_empty(repo.path(), &format!("accept: {slug}"));
+    for task_name in ["bt", "at"] {
+        assert_eq!(task_status(&hub, task_name), Status::Tested, "{task_name}");
+        director_pull_task_branch(repo.path(), task_name);
+        commit_empty(repo.path(), &format!("accept: {task_name}"));
         player.tick().expect("accept tick");
     }
     assert_eq!(task_status(&hub, "at"), Status::Accepted);
@@ -1595,10 +1595,10 @@ fn a_re_pin_keeps_the_workers_uncommitted_work() {
 // `dashboard trim` (spec §6.5)
 // --------------------------------------------------------------------------
 
-/// A tested task `slug` on module `a`: its post declares `<slug>-check` and
+/// A tested task `task name` on module `a`: its post declares `<task>-check` and
 /// `tr_one` / `tr_two`, which share `a/tests/shared.sh`; its worker adds
 /// `wk_own` (file `a/tests/t.sh`) in its worker file.
-fn tested_for_trim(slug: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
+fn tested_for_trim(task_name: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
     let repo = director_repo();
     write_lean_arch(repo.path(), &format!("{LEAN_AB_MANIFEST}{APP_ROOT}"), &[("ab", LEAN_AB_IDL)], &[("Tests", AB_SUITE)]);
     for (f, t) in [("a/lib.rs", "pub fn f() {}\n"), ("b/lib.rs", "pub fn g() {}\n"), ("api/.keep", ""), ("stories/s.sh", "true\n")] {
@@ -1607,43 +1607,43 @@ fn tested_for_trim(slug: &str) -> (DirectorRepo, TempDir, Home, Player<NullSessi
     commit(repo.path(), "modules a and b");
     let (home_dir, home) = init_hub(&repo);
     let mut player = open_player(&home);
-    plan(&repo, &mut player, slug, &format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"a\"]\n"));
-    checkout_branch(repo.path(), &format!("task/{slug}"));
-    write_file(repo.path(), &format!("tasks/{slug}/prompt.md"), "do the thing\n");
+    plan(&repo, &mut player, task_name, &format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"a\"]\n"));
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
+    write_file(repo.path(), &format!("tasks/{task_name}/prompt.md"), "do the thing\n");
     let tests = format!(
         "{}\n-- Scaffolding: the first step.\n{}  files = [\"a/tests/one.sh\", \"a/tests/shared.sh\"]\n\n{}  files = [\"a/tests/two.sh\", \"a/tests/shared.sh\"]\n",
-        lean_task_tests(&format!("{slug}-check"), "test -f a/feature.txt", "[a]"),
+        lean_task_tests(&format!("{task_name}-check"), "test -f a/feature.txt", "[a]"),
         lean_check("tr_one", "sh a/tests/one.sh", "[a]"),
         lean_check("tr_two", "sh a/tests/two.sh", "[a]"),
     );
-    write_file(repo.path(), &tests_file(slug), &tests);
+    write_file(repo.path(), &tests_file(task_name), &tests);
     write_file(repo.path(), "a/tests/one.sh", "sh a/tests/shared.sh\n");
     write_file(repo.path(), "a/tests/two.sh", "sh a/tests/shared.sh\n");
     write_file(repo.path(), "a/tests/shared.sh", "test -f a/feature.txt\n");
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick");
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
-    finish_with_own_check(&repo, slug, "[a]");
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
+    finish_with_own_check(&repo, task_name, "[a]");
     let report = player.tick().expect("finish tick");
     assert!(report.rejected.is_empty(), "{report}");
     (repo, home_dir, home, player)
 }
 
-fn trim(repo: &DirectorRepo, home: &Home, slug: &str, names: &[&str]) -> Result<dashboard::trim::Outcome, String> {
+fn trim(repo: &DirectorRepo, home: &Home, task_name: &str, names: &[&str]) -> Result<dashboard::trim::Outcome, String> {
     let scratch = TempDir::new().unwrap();
     let exporter = dashboard::lean::Exporter::new(scratch.path().to_path_buf(), dashboard::sandbox::Sandbox::off());
     let names: Vec<String> = names.iter().map(|s| s.to_string()).collect();
-    dashboard::trim::run(&Git::new(home.hub()), &repo.git(), slug, &names, &exporter)
+    dashboard::trim::run(&Git::new(home.hub()), &repo.git(), task_name, &names, &exporter)
 }
 
 /// The player imports `out`'s commit as a trim and the task stays tested.
-fn assert_trim_imported(player: &mut Player<NullSessions>, hub: &Git, slug: &str, out: &dashboard::trim::Outcome) {
+fn assert_trim_imported(player: &mut Player<NullSessions>, hub: &Git, task_name: &str, out: &dashboard::trim::Outcome) {
     let report = player.tick().expect("trim tick");
     assert!(report.rejected.is_empty(), "{report}");
     assert_eq!(report.imported.len(), 1, "{report}");
     assert_eq!(report.imported[0].2, Transition::Trim, "{report}");
-    assert_eq!(hub.rev_parse(&format!("refs/heads/task/{slug}")).as_deref(), Some(out.commit.as_str()));
-    assert_eq!(task_status(hub, slug), Status::Tested);
+    assert_eq!(hub.rev_parse(&format!("refs/heads/task/{task_name}")).as_deref(), Some(out.commit.as_str()));
+    assert_eq!(task_status(hub, task_name), Status::Tested);
 }
 
 #[test]
@@ -1722,9 +1722,9 @@ fn trim_drops_a_worker_check_and_its_whole_file() {
 // `dashboard accept | retire` (src/marker.rs)
 // --------------------------------------------------------------------------
 
-fn marker(repo: &DirectorRepo, home: &Home, m: dashboard::marker::Marker, slug: &str, why: Option<&str>) -> Result<dashboard::marker::Outcome, String> {
+fn marker(repo: &DirectorRepo, home: &Home, m: dashboard::marker::Marker, task_name: &str, why: Option<&str>) -> Result<dashboard::marker::Outcome, String> {
     let args = dashboard::marker::Args { answer: None, why: why.map(String::from) };
-    dashboard::marker::run(&Git::new(home.hub()), &repo.git(), m, slug, &args)
+    dashboard::marker::run(&Git::new(home.hub()), &repo.git(), m, task_name, &args)
 }
 
 #[test]

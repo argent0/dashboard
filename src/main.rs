@@ -137,8 +137,8 @@ enum Command {
     /// escalates instead, and `--reset` resumes it once the operator has
     /// fixed the cause.
     Relaunch {
-        /// The task's slug.
-        slug: String,
+        /// The task's task name.
+        task_name: String,
         /// Restart the task's foreman (spec.md §17) instead of its worker.
         #[arg(long)]
         foreman: bool,
@@ -152,14 +152,14 @@ enum Command {
     /// Paste a question from the director into a foreman's session
     /// (spec.md §17); its answer arrives as an `foreman_report` event.
     Ask {
-        /// The task's slug.
-        slug: String,
+        /// The task's task name.
+        task_name: String,
         /// The question.
         #[arg(required = true, num_args = 1..)]
         question: Vec<String>,
     },
     /// From a foreman's worktree: report to the director on the step the
-    /// player waits on (spec.md §17). The player fills in slug, step and
+    /// player waits on (spec.md §17). The player fills in task name, step and
     /// commit. A review closes with accept (with --suite) or unsure, a
     /// question with answer or unsure, a post or contest with unsure; a
     /// step closed by a commit (post, send-back, contest reply) takes its verdict from the player's import, so leave it out then.
@@ -183,49 +183,49 @@ enum Command {
         concerns: Option<String>,
     },
     /// From the director clone: trim a tested task before its accept
-    /// (spec.md §6.5). Fetches the hub and commits on task/<slug>, on top
+    /// (spec.md §6.5). Fetches the hub and commits on task/<task>, on top
     /// of the hub's tip, the removal of the named checks from
-    /// architecture/Tests/<slug>.lean and <slug>.worker.lean (a file left
+    /// architecture/Tests/<task>.lean and <task>.worker.lean (a file left
     /// with none goes whole) and the deletion of the test files only they
     /// own; a file another check also lists, under test_paths or already
     /// on main stays, named with its reason. The player imports it on its
     /// next tick and runs the run set.
     Trim {
-        /// The task's slug.
-        slug: String,
+        /// The task's task name.
+        task_name: String,
         /// The checks to drop, each declared in the task's own Lean files.
         #[arg(required = true, num_args = 1..)]
         checks: Vec<String>,
     },
     /// From the director clone: release a ready task (spec.md §17): its
-    /// foreman launches. Fetches the hub and commits `stage: <slug>` on
-    /// task/<slug>, on top of the hub's tip, once the player would take it.
+    /// foreman launches. Fetches the hub and commits `stage: <task>` on
+    /// task/<task>, on top of the hub's tip, once the player would take it.
     Stage {
-        slug: String,
+        task_name: String,
         /// Why now, as the marker's body.
         #[arg(long)]
         why: Option<String>,
     },
     /// From the director clone: put a staged task back to ready while no
-    /// foreman exists (`unstage: <slug>`).
+    /// foreman exists (`unstage: <task>`).
     Unstage {
-        slug: String,
+        task_name: String,
         #[arg(long)]
         why: Option<String>,
     },
     /// From the director clone: accept a tested task (spec.md §9, §11);
-    /// the player lands it. Commits `accept: <slug>` with the why as its
+    /// the player lands it. Commits `accept: <task>` with the why as its
     /// body; by default the foreman's latest accept report's why.
     Accept {
-        slug: String,
+        task_name: String,
         #[arg(long)]
         why: Option<String>,
     },
     /// From the director clone: retire a task (spec.md §9). Commits
-    /// `retire: <slug>` with the post-mortem as its body, the only record
+    /// `retire: <task>` with the post-mortem as its body, the only record
     /// of why it died.
     Retire {
-        slug: String,
+        task_name: String,
         /// The post-mortem.
         #[arg(long)]
         why: String,
@@ -234,7 +234,7 @@ enum Command {
     /// Commits `conclude: <answer>`, the answer the player verified (a
     /// given one must be it, and one the question allows).
     Conclude {
-        slug: String,
+        task_name: String,
         answer: Option<String>,
         /// Why the answer stands, as agreed with the operator.
         #[arg(long)]
@@ -242,11 +242,11 @@ enum Command {
     },
     /// From the director clone, on main at the hub's tip: commit the
     /// budget edits in the working tree as a raise (architect-v3.md,
-    /// "Budget increase path"): `raise(<slug>): <reason>`, judged first as
+    /// "Budget increase path"): `raise(<task>): <reason>`, judged first as
     /// the player will (only budget fields, within the step cap).
     Raise {
         /// The task that hit the budget.
-        slug: Option<String>,
+        task_name: Option<String>,
         /// The measured overage, discussed with the operator.
         #[arg(long)]
         reason: String,
@@ -315,23 +315,23 @@ fn main() {
             run_watch(args.home, args.no_color, args.width, interval)
         }
         Some(Command::Player { once, interval }) => run_player(args.home, once, interval),
-        Some(Command::Relaunch { slug, foreman, reset }) => {
-            run_relaunch(args.home, &slug, foreman, reset)
+        Some(Command::Relaunch { task_name, foreman, reset }) => {
+            run_relaunch(args.home, &task_name, foreman, reset)
         }
-        Some(Command::Ask { slug, question }) => run_ask(args.home, &slug, &question.join(" ")),
+        Some(Command::Ask { task_name, question }) => run_ask(args.home, &task_name, &question.join(" ")),
         Some(Command::Report { verdict, why, check, suite, concerns }) => run_report(
             args.home,
             dashboard::report::Draft { verdict, why, check, suite, concerns },
         ),
-        Some(Command::Trim { slug, checks }) => run_trim(args.home, &slug, &checks),
-        Some(Command::Stage { slug, why }) => run_marker(args.home, Marker::Stage, &slug, MarkerArgs { answer: None, why }),
-        Some(Command::Unstage { slug, why }) => run_marker(args.home, Marker::Unstage, &slug, MarkerArgs { answer: None, why }),
-        Some(Command::Accept { slug, why }) => run_marker(args.home, Marker::Accept, &slug, MarkerArgs { answer: None, why }),
-        Some(Command::Retire { slug, why }) => run_marker(args.home, Marker::Retire, &slug, MarkerArgs { answer: None, why: Some(why) }),
-        Some(Command::Conclude { slug, answer, why }) => {
-            run_marker(args.home, Marker::Conclude, &slug, MarkerArgs { answer, why: Some(why) })
+        Some(Command::Trim { task_name, checks }) => run_trim(args.home, &task_name, &checks),
+        Some(Command::Stage { task_name, why }) => run_marker(args.home, Marker::Stage, &task_name, MarkerArgs { answer: None, why }),
+        Some(Command::Unstage { task_name, why }) => run_marker(args.home, Marker::Unstage, &task_name, MarkerArgs { answer: None, why }),
+        Some(Command::Accept { task_name, why }) => run_marker(args.home, Marker::Accept, &task_name, MarkerArgs { answer: None, why }),
+        Some(Command::Retire { task_name, why }) => run_marker(args.home, Marker::Retire, &task_name, MarkerArgs { answer: None, why: Some(why) }),
+        Some(Command::Conclude { task_name, answer, why }) => {
+            run_marker(args.home, Marker::Conclude, &task_name, MarkerArgs { answer, why: Some(why) })
         }
-        Some(Command::Raise { slug, reason }) => run_raise(args.home, slug.as_deref(), &reason),
+        Some(Command::Raise { task_name, reason }) => run_raise(args.home, task_name.as_deref(), &reason),
         Some(Command::Scope) => run_scope(args.home),
         Some(Command::Test { checks, no_wait, timeout }) => run_test(args.home, &checks, no_wait, timeout),
         Some(Command::Build { nodes }) => run_build(args.home, &nodes),
@@ -413,8 +413,8 @@ fn render_status(home: Option<PathBuf>, color: bool, width: Option<u32>) -> Resu
     let project = hub
         .config_get("dashboard.project")
         .ok_or("hub is missing dashboard.project — run `dashboard init`")?;
-    let hub_state = state::derive(&hub, &|slug| {
-        state::tmux_alive(&state::tmux_session_name(&project, slug))
+    let hub_state = state::derive(&hub, &|task_name| {
+        state::tmux_alive(&state::tmux_session_name(&project, task_name))
     })
     .map_err(|e| format!("{e} — run `dashboard init`"))?;
     let events = events::read_all(&home);
@@ -690,23 +690,23 @@ fn run_player(home: Option<PathBuf>, once: bool, interval: u64) {
 // dashboard relaunch
 // --------------------------------------------------------------------------
 
-fn run_relaunch(home: Option<PathBuf>, slug: &str, foreman: bool, reset: bool) {
+fn run_relaunch(home: Option<PathBuf>, task_name: &str, foreman: bool, reset: bool) {
     let mut player = open_player(home);
     let result = if reset {
-        player.reset_relaunch(slug, foreman)
+        player.reset_relaunch(task_name, foreman)
     } else if foreman {
-        player.relaunch_foreman(slug)
+        player.relaunch_foreman(task_name)
     } else {
-        player.relaunch(slug)
+        player.relaunch(task_name)
     };
     let cleared = if reset {
-        format!("cleared task/{slug}'s relaunch-limit escalation and ")
+        format!("cleared task/{task_name}'s relaunch-limit escalation and ")
     } else {
         String::new()
     };
     match result {
-        Ok(()) if foreman => println!("{cleared}relaunched task/{slug}'s foreman"),
-        Ok(()) => println!("{cleared}relaunched task/{slug}"),
+        Ok(()) if foreman => println!("{cleared}relaunched task/{task_name}'s foreman"),
+        Ok(()) => println!("{cleared}relaunched task/{task_name}"),
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);
@@ -718,11 +718,11 @@ fn run_relaunch(home: Option<PathBuf>, slug: &str, foreman: bool, reset: bool) {
 // dashboard ask
 // --------------------------------------------------------------------------
 
-fn run_ask(home: Option<PathBuf>, slug: &str, question: &str) {
+fn run_ask(home: Option<PathBuf>, task_name: &str, question: &str) {
     let mut player = open_player(home);
-    match player.ask(slug, question) {
+    match player.ask(task_name, question) {
         Ok(()) => println!(
-            "asked task/{slug}'s foreman; its answer arrives as a foreman_report event (dashboard wait)"
+            "asked task/{task_name}'s foreman; its answer arrives as a foreman_report event (dashboard wait)"
         ),
         Err(e) => {
             eprintln!("error: {e}");
@@ -738,7 +738,7 @@ fn run_ask(home: Option<PathBuf>, slug: &str, question: &str) {
 fn run_report(home: Option<PathBuf>, draft: dashboard::report::Draft) {
     let c = task_clone(home);
     if !c.foreman {
-        fail("dashboard report runs in a foreman's worktree (branch foreman/<slug>)".into());
+        fail("dashboard report runs in a foreman's worktree (branch foreman/<task>)".into());
     }
     let git_dir = c
         .worktree
@@ -779,14 +779,14 @@ fn director_clone(home: Option<PathBuf>, cmd: &str) -> (Home, git::Git, git::Git
     (home, hub, git::Git::new(&director))
 }
 
-fn run_trim(home: Option<PathBuf>, slug: &str, checks: &[String]) {
+fn run_trim(home: Option<PathBuf>, task_name: &str, checks: &[String]) {
     let (home, hub, director) = director_clone(home, "trim");
     let runner = cli_runner(&home, &hub_roadmap(&hub));
-    let out = dashboard::trim::run(&hub, &director, slug, checks, runner.exporter())
+    let out = dashboard::trim::run(&hub, &director, task_name, checks, runner.exporter())
         .unwrap_or_else(|e| fail(e));
     let plan = &out.plan;
     println!(
-        "trim {} on task/{slug}: dropped {}",
+        "trim {} on task/{task_name}: dropped {}",
         &out.commit[..out.commit.len().min(12)],
         plan.dropped.join(", ")
     );
@@ -799,28 +799,28 @@ fn run_trim(home: Option<PathBuf>, slug: &str, checks: &[String]) {
     for (path, why) in &plan.kept {
         println!("  kept    {path} ({why})");
     }
-    println!("the player imports it on its next tick and runs the run set; then `dashboard accept {slug}`");
+    println!("the player imports it on its next tick and runs the run set; then `dashboard accept {task_name}`");
 }
 
 // --------------------------------------------------------------------------
 // dashboard stage | unstage | accept | retire | conclude | raise
 // --------------------------------------------------------------------------
 
-fn run_marker(home: Option<PathBuf>, m: Marker, slug: &str, args: MarkerArgs) {
+fn run_marker(home: Option<PathBuf>, m: Marker, task_name: &str, args: MarkerArgs) {
     let (_, hub, director) = director_clone(home, m.name());
-    let out = dashboard::marker::run(&hub, &director, m, slug, &args).unwrap_or_else(|e| fail(e));
+    let out = dashboard::marker::run(&hub, &director, m, task_name, &args).unwrap_or_else(|e| fail(e));
     let subject = out.message.lines().next().unwrap_or_default();
-    println!("{subject} on task/{slug} in {}", &out.commit[..out.commit.len().min(12)]);
+    println!("{subject} on task/{task_name} in {}", &out.commit[..out.commit.len().min(12)]);
     for line in out.message.lines().skip(2) {
         println!("  {line}");
     }
     println!("the player imports it on its next tick");
 }
 
-fn run_raise(home: Option<PathBuf>, slug: Option<&str>, reason: &str) {
+fn run_raise(home: Option<PathBuf>, task_name: Option<&str>, reason: &str) {
     let (home, hub, director) = director_clone(home, "raise");
     let runner = cli_runner(&home, &hub_roadmap(&hub));
-    let out = dashboard::marker::raise(&hub, &director, slug, reason, runner.exporter()).unwrap_or_else(|e| fail(e));
+    let out = dashboard::marker::raise(&hub, &director, task_name, reason, runner.exporter()).unwrap_or_else(|e| fail(e));
     println!("raise on main in {}", &out.commit[..out.commit.len().min(12)]);
     for r in &out.raises {
         println!("  {}: {} -> {}", r.budget, r.old, r.new);
@@ -830,11 +830,11 @@ fn run_raise(home: Option<PathBuf>, slug: Option<&str>, reason: &str) {
 
 /// `dashboard test`: see `queue.rs`.
 /// What `dashboard scope` and `dashboard test` start from: the home, the
-/// worktree they run in, its task's slug and whether it's a foreman's.
+/// worktree they run in, its task's task name and whether it's a foreman's.
 struct TaskClone {
     home: Home,
     worktree: git::Git,
-    slug: String,
+    task_name: String,
     foreman: bool,
 }
 
@@ -850,10 +850,10 @@ fn task_clone(home: Option<PathBuf>) -> TaskClone {
     let branch = worktree
         .run(&["symbolic-ref", "--short", "HEAD"])
         .unwrap_or_else(|e| fail(e.to_string()));
-    let slug = queue::slug_of_branch(&branch)
-        .unwrap_or_else(|| fail(format!("branch {branch} is not a task/<slug> or foreman/<slug> branch")))
+    let task_name = queue::task_name_of_branch(&branch)
+        .unwrap_or_else(|| fail(format!("branch {branch} is not a task/<task> or foreman/<task> branch")))
         .to_string();
-    TaskClone { home, worktree, slug, foreman: branch.starts_with("foreman/"), }
+    TaskClone { home, worktree, task_name, foreman: branch.starts_with("foreman/"), }
 }
 
 /// The roadmap on the hub's main.
@@ -877,18 +877,18 @@ fn run_scope(home: Option<PathBuf>) {
     let c = task_clone(home);
     let hub = git::Git::new(c.home.hub());
     let runner = cli_runner(&c.home, &hub_roadmap(&hub));
-    let slug = c.slug.as_str();
+    let task_name = c.task_name.as_str();
     let tip = hub
-        .rev_parse(&format!("refs/heads/task/{slug}"))
-        .unwrap_or_else(|| fail(format!("the hub has no task/{slug}")));
+        .rev_parse(&format!("refs/heads/task/{task_name}"))
+        .unwrap_or_else(|| fail(format!("the hub has no task/{task_name}")));
     let ex = Some(runner.exporter());
-    let workspace = dashboard::records::workspace_at(&hub, slug, &tip, ex).unwrap_or_else(|e| fail(e));
+    let workspace = dashboard::records::workspace_at(&hub, task_name, &tip, ex).unwrap_or_else(|e| fail(e));
     let scope = &workspace.scope;
     let suite = dashboard::records::suite_at(&hub, &tip, ex).unwrap_or_else(|e| fail(e));
-    println!("task/{slug}  modules: {}", scope.modules.join(", "));
+    println!("task/{task_name}  modules: {}", scope.modules.join(", "));
     println!("writable:");
     if c.foreman {
-        for p in dashboard::records::foreman_scope_at(&hub, slug, &tip, ex) {
+        for p in dashboard::records::foreman_scope_at(&hub, task_name, &tip, ex) {
             println!("  {p}");
         }
     } else {
@@ -929,9 +929,9 @@ fn run_scope(home: Option<PathBuf>) {
 /// run sees the files the worker already wrote there. The caller deletes
 /// the ref once done with the commit.
 fn snapshot_for_run(c: &TaskClone, hub: &git::Git, runner: &dashboard::checks::Runner) -> (String, String) {
-    let local = format!("refs/dashboard/test/{:016}-{}", now_millis(), c.slug);
+    let local = format!("refs/dashboard/test/{:016}-{}", now_millis(), c.task_name);
     let commit = fetch_snapshot(c, hub, &local);
-    let opened = dashboard::records::widen(hub, &c.worktree, &c.slug, &commit, Some(runner.exporter()))
+    let opened = dashboard::records::widen(hub, &c.worktree, &c.task_name, &commit, Some(runner.exporter()))
         .unwrap_or_else(|e| {
             let _ = hub.delete_ref(&local);
             fail(e)
@@ -964,12 +964,12 @@ fn now_millis() -> u128 {
         .unwrap_or(0)
 }
 
-/// The task's modules at the hub tip of `task/<slug>`, with that tip.
-fn task_modules(hub: &git::Git, slug: &str) -> (Option<String>, Vec<String>) {
-    let tip = hub.rev_parse(&format!("refs/heads/task/{slug}"));
+/// The task's modules at the hub tip of `task/<task>`, with that tip.
+fn task_modules(hub: &git::Git, task_name: &str) -> (Option<String>, Vec<String>) {
+    let tip = hub.rev_parse(&format!("refs/heads/task/{task_name}"));
     let modules = tip
         .as_deref()
-        .and_then(|t| dashboard::records::task_config_at(hub, t, slug))
+        .and_then(|t| dashboard::records::task_config_at(hub, t, task_name))
         .map(|cfg| cfg.modules)
         .unwrap_or_default();
     (tip, modules)
@@ -981,7 +981,7 @@ fn run_test(home: Option<PathBuf>, checks: &[String], no_wait: bool, timeout: Op
     let roadmap = hub_roadmap(&hub);
     let runner = cli_runner(&c.home, &roadmap);
     let (commit, local) = snapshot_for_run(&c, &hub, &runner);
-    let (tip, modules) = task_modules(&hub, &c.slug);
+    let (tip, modules) = task_modules(&hub, &c.task_name);
     let queued = roadmap.player.runs == config::Runs::Queued;
     // The run set at the snapshot, so the worker's own checks count. The
     // queued path computes it only to check the names.
@@ -1007,7 +1007,7 @@ fn run_test(home: Option<PathBuf>, checks: &[String], no_wait: bool, timeout: Op
         std::process::exit(if suite.pass { 0 } else { 1 });
     }
     let _ = hub.delete_ref(&local);
-    let req = queue::enqueue(&c.home, &c.worktree, &c.slug, &commit, checks, now_millis()).unwrap_or_else(|e| fail(e));
+    let req = queue::enqueue(&c.home, &c.worktree, &c.task_name, &commit, checks, now_millis()).unwrap_or_else(|e| fail(e));
     let result = queue::result_path(&c.home, &req.id);
     if no_wait {
         println!("{}", result.display());
@@ -1032,7 +1032,7 @@ fn run_build(home: Option<PathBuf>, nodes: &[String]) {
     let hub = git::Git::new(c.home.hub());
     let runner = cli_runner(&c.home, &hub_roadmap(&hub));
     let (commit, local) = snapshot_for_run(&c, &hub, &runner);
-    let (_, modules) = task_modules(&hub, &c.slug);
+    let (_, modules) = task_modules(&hub, &c.task_name);
     let built = runner.build(&commit, &modules, nodes);
     let _ = hub.delete_ref(&local);
     built.unwrap_or_else(|e| fail(e));

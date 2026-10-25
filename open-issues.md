@@ -100,7 +100,7 @@ Add to `arch::lint` (findings in `src/lint.rs`), run by `dashboard arch check`:
 
 ### 11. Cleanup plan kind
 
-`dashboard draft dedup [<slug>] [--phase <id>]` in a new `src/draft.rs`: read issue 10's
+`dashboard draft dedup [<task>] [--phase <id>]` in a new `src/draft.rs`: read issue 10's
 findings on `main`, plan a hygiene task whose post moves the copies into a fixture, with a
 brief "helpers first, keep assertions as strong". Add a `worker.dedup` prompt, spec §15.2,
 and a skill line under "Special task kinds".

@@ -1,8 +1,8 @@
-// `dashboard trim <slug> <check>…` (spec §6.5): the director's trim, built
+// `dashboard trim <task> <check>…` (spec §6.5): the director's trim, built
 // mechanically in the director clone. Given the names of checks a `tested`
-// task added, it writes ONE commit on top of the hub's `task/<slug>` that
-// removes their `check` blocks from `architecture/Tests/<slug>.lean` and
-// `<slug>.worker.lean` (a file left with no check goes whole) and deletes
+// task added, it writes ONE commit on top of the hub's `task/<task>` that
+// removes their `check` blocks from `architecture/Tests/<task>.lean` and
+// `<task>.worker.lean` (a file left with no check goes whole) and deletes
 // the test files only those checks own. The player imports it like any
 // director commit and validates it as a trim (`player::try_trim`).
 //
@@ -24,9 +24,9 @@ pub struct Outcome {
 }
 
 /// Fetches the hub into `director` (its `hub` remote) and commits the trim
-/// of `names` on `task/<slug>` there (`plan`, `commit`, `verify`,
+/// of `names` on `task/<task>` there (`plan`, `commit`, `verify`,
 /// `advance`). The task must be `tested` on the hub.
-pub fn run(hub: &Git, director: &Git, slug: &str, names: &[String], exporter: &Exporter) -> Result<Outcome, String> {
+pub fn run(hub: &Git, director: &Git, task_name: &str, names: &[String], exporter: &Exporter) -> Result<Outcome, String> {
     director
         .run(&["fetch", "--quiet", "hub"])
         .map_err(|e| format!("fetching the hub: {e}"))?;
@@ -34,11 +34,11 @@ pub fn run(hub: &Git, director: &Git, slug: &str, names: &[String], exporter: &E
     let task = hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .ok_or_else(|| format!("the hub has no task/{slug}"))?;
+        .find(|t| t.task_name == task_name)
+        .ok_or_else(|| format!("the hub has no task/{task_name}"))?;
     if task.status != Status::Tested {
         return Err(format!(
-            "task/{slug} is {}: a trim goes on a tested task, before its accept",
+            "task/{task_name} is {}: a trim goes on a tested task, before its accept",
             task.status.as_str()
         ));
     }
@@ -47,8 +47,8 @@ pub fn run(hub: &Git, director: &Git, slug: &str, names: &[String], exporter: &E
         .rev_parse("refs/heads/main")
         .ok_or("the hub has no main")?;
     let suite = crate::records::suite_at(hub, &tip, Some(exporter))?;
-    let plan = plan(hub, slug, &tip, &main, &suite, names)?;
-    let commit = commit(director, &tip, &plan, &message(slug, &plan))?;
+    let plan = plan(hub, task_name, &tip, &main, &suite, names)?;
+    let commit = commit(director, &tip, &plan, &message(task_name, &plan))?;
     let tree = director
         .rev_parse(&format!("{commit}:{}", config::ARCH_DIR))
         .ok_or_else(|| format!("{}: no tree at the trim", config::ARCH_DIR))?;
@@ -57,7 +57,7 @@ pub fn run(hub: &Git, director: &Git, slug: &str, names: &[String], exporter: &E
         .map_err(|e| format!("the trimmed suite: {e}"))?
         .suite;
     verify(&suite, &after, &plan.dropped)?;
-    director.advance_branch(&format!("task/{slug}"), &tip, &commit, "trim")?;
+    director.advance_branch(&format!("task/{task_name}"), &tip, &commit, "trim")?;
     Ok(Outcome { commit, plan })
 }
 
@@ -172,11 +172,11 @@ fn under(path: &str, entry: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}/"))
 }
 
-/// The trim of `names` on `task/<slug>` at `tip` (spec §6.5). `suite` is the
+/// The trim of `names` on `task/<task>` at `tip` (spec §6.5). `suite` is the
 /// suite at `tip`; `main` is the hub's main. Refuses an unknown name and a
 /// check declared anywhere but the task's two Lean files.
-pub fn plan(git: &Git, slug: &str, tip: &str, main: &str, suite: &Suite, names: &[String]) -> Result<Plan, String> {
-    let own = [config::tests_file(slug), config::worker_tests_file(slug)];
+pub fn plan(git: &Git, task_name: &str, tip: &str, main: &str, suite: &Suite, names: &[String]) -> Result<Plan, String> {
+    let own = [config::tests_file(task_name), config::worker_tests_file(task_name)];
     let ours: Vec<&str> = suite
         .checks
         .iter()
@@ -191,14 +191,14 @@ pub fn plan(git: &Git, slug: &str, tip: &str, main: &str, suite: &Suite, names: 
         match suite.check(name) {
             None => {
                 return Err(format!(
-                    "no check {name:?} in the suite at task/{slug}; its own checks: {}",
+                    "no check {name:?} in the suite at task/{task_name}; its own checks: {}",
                     if ours.is_empty() { "none".to_string() } else { ours.join(", ") }
                 ));
             }
             Some(c) if !ours.contains(&c.name.as_str()) => {
                 let from = c.source.as_deref().unwrap_or("the suite");
                 return Err(format!(
-                    "check {name:?} is declared in {from}; a trim drops only checks task/{slug} added, in {} or {}",
+                    "check {name:?} is declared in {from}; a trim drops only checks task/{task_name} added, in {} or {}",
                     own[0], own[1]
                 ));
             }
@@ -218,7 +218,7 @@ pub fn plan(git: &Git, slug: &str, tip: &str, main: &str, suite: &Suite, names: 
         }
         let text = git
             .show_file(tip, file)
-            .ok_or_else(|| format!("{file} is missing at task/{slug}"))?;
+            .ok_or_else(|| format!("{file} is missing at task/{task_name}"))?;
         let (edited, removed) = remove_checks(&text, &mine);
         if let Some(missing) = mine.iter().find(|n| !removed.iter().any(|r| r == *n)) {
             return Err(format!("{file}: no `check {missing} where` block to remove"));
@@ -328,8 +328,8 @@ pub fn commit(git: &Git, tip: &str, plan: &Plan, message: &str) -> Result<String
 }
 
 /// The commit message of `plan`: the dropped checks, and the kept files.
-pub fn message(slug: &str, plan: &Plan) -> String {
-    let mut msg = format!("trim: {slug}: drop {}", plan.dropped.join(", "));
+pub fn message(task_name: &str, plan: &Plan) -> String {
+    let mut msg = format!("trim: {task_name}: drop {}", plan.dropped.join(", "));
     if !plan.kept.is_empty() {
         msg.push_str("\n\nKept:\n");
         for (path, why) in &plan.kept {

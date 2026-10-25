@@ -1,6 +1,6 @@
 // Integration tests for foremen (spec.md §17): the player launches one
 // per foreman-managed task once it's ready, imports its post and send-backs
-// from its own clone (`paths::foreman_clone`, branch `foreman/<slug>`) under the
+// from its own clone (`paths::foreman_clone`, branch `foreman/<task>`) under the
 // rules a foreman works by, asks it to review every tested tip, and turns
 // the report it leaves into a note and an `foreman_report` event. Every test
 // drives `Player::tick` with `NullSessions` and plays the foreman and the
@@ -62,13 +62,13 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task(hub: &Git, slug: &str) -> state::TaskState {
+fn task(hub: &Git, task_name: &str) -> state::TaskState {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .into_iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
 }
 
 fn ensure_identity(dir: &Path) {
@@ -195,7 +195,7 @@ fn a_ready_task_launches_its_foreman_with_the_post_step() {
         .sessions()
         .launched
         .iter()
-        .find(|c| c.slug == "s_foreman")
+        .find(|c| c.task_name == "s_foreman")
         .expect("a launch for the foreman")
         .clone();
     assert_eq!(call.agent_cmd, "fake-foreman");
@@ -718,7 +718,7 @@ fn a_report_becomes_a_note_and_an_foreman_report_event() {
     assert_eq!(report.foreman_reports[0].1.verdict, "accept");
     let text = &report.foreman_reports[0].1.text;
     assert!(
-        text.starts_with("slug: s\nstep: review r1\ncommit: none\ncheck: src/feature.txt exists\nverdict: accept\nwhy: it does it.\nsuite: s-check: keep\nconcerns: none"),
+        text.starts_with("task_name: s\nstep: review r1\ncommit: none\ncheck: src/feature.txt exists\nverdict: accept\nwhy: it does it.\nsuite: s-check: keep\nconcerns: none"),
         "{text}"
     );
     let err = file_report(&repo, Some("unsure"), "again").expect_err("closed");
@@ -797,7 +797,7 @@ fn ask_relaunch_and_death_of_a_foreman() {
         .sessions()
         .launched
         .iter()
-        .rfind(|c| c.slug == "s_foreman")
+        .rfind(|c| c.task_name == "s_foreman")
         .unwrap()
         .clone();
     let prompt = std::fs::read_to_string(&call.prompt_file).unwrap();

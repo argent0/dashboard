@@ -162,10 +162,10 @@ and topical.
 
 The director's markers (`stage:`, `unstage:`, `accept:`, `retire:` on a
 task, `conclude:` on a spike) are built by `dashboard stage|unstage|accept|
-retire|conclude <slug>`, run in the director clone: it fetches the hub,
+retire|conclude <task>`, run in the director clone: it fetches the hub,
 asks the player's own gate (`marker::gate`, from §9's table) whether the
 task's status takes that marker, and commits it on top of the hub's tip of
-`task/<slug>` with the subject the player reads (`<marker>: <slug>`,
+`task/<task>` with the subject the player reads (`<marker>: <task>`,
 `conclude: <answer>`). An ill-timed marker is refused there with the
 player's reason and nothing is committed. The local branch moves like a
 trim's (§6.5). `--why` is the body: `accept` defaults it to the task
@@ -174,7 +174,7 @@ agent's latest accept report's why (§17); `retire` (the post-mortem) and
 (§14), and a given answer must be that one.
 
 **Rejection.** The player leaves the hub branch untouched, stores the
-offending commit under `refs/rejected/<slug>/<n>` as evidence, records the
+offending commit under `refs/rejected/<task>/<n>` as evidence, records the
 reason so `dashboard` shows it, and relays it to the worker's tmux session
 when the worker is the author. The agent recovers in its own clone with a
 fixing commit on top for content violations (e.g. restoring a pinned file).
@@ -186,7 +186,7 @@ counter (§10).
 **Tree sync.** In an agent's clone the player writes a worker's sparse
 patterns (§21) and syncs the tree at step boundaries: right before it
 pastes a message that starts the agent's next step from the hub's
-`task/<slug>`, it brings the clone there itself, so the message says the
+`task/<task>`, it brings the clone there itself, so the message says the
 tree is already at that tip.
 
 | Message | Sync |
@@ -250,9 +250,9 @@ in three kinds of file:
 - `architecture/Tests.lean` (director-owned): the project's checks, plus
   `test_paths`, the setup every view holds (a root `conftest.py`, test
   config), and `list_cmd` (§15).
-- `architecture/Tests/<slug>.lean`: the checks a task's post adds (§6.3),
+- `architecture/Tests/<task>.lean`: the checks a task's post adds (§6.3),
   written by the director or its task agent.
-- `architecture/Tests/<slug>.worker.lean`: the checks the task's worker
+- `architecture/Tests/<task>.worker.lean`: the checks the task's worker
   adds (§6.6).
 
 Per-task files keep parallel tasks (§4) apart: each writes its own, and two
@@ -331,7 +331,7 @@ build: a Cargo workspace lists its members with a glob
 
 The task check is the thing that must fail at post and is the task's reason
 to exist. The post commit declares it, once, in
-`architecture/Tests/<slug>.lean`: the checks of that file are the task check,
+`architecture/Tests/<task>.lean`: the checks of that file are the task check,
 so while the task runs it is part of the suite. The player reads it from
 there wherever it needs it: at post at least one of them must fail, and at
 launch the task is held while all of them pass. `task.toml` stays the
@@ -370,13 +370,13 @@ keep or drop for each check the task added, by name, the worker's included
 
 - deletes or edits the `files` of the dropped checks (absent on `main`),
   and
-- removes their entries from `architecture/Tests/<slug>.lean` and
-  `architecture/Tests/<slug>.worker.lean` (or a whole file).
+- removes their entries from `architecture/Tests/<task>.lean` and
+  `architecture/Tests/<task>.worker.lean` (or a whole file).
 
-`dashboard trim <slug> <check>…`, run in the director clone, builds it:
+`dashboard trim <task> <check>…`, run in the director clone, builds it:
 it fetches the hub, takes a `tested` task and names of checks declared in
 the task's two files (anything else it refuses), and commits on
-`task/<slug>`, on top of the hub's tip, one commit that removes each named
+`task/<task>`, on top of the hub's tip, one commit that removes each named
 `check` block (with the comment lines right above it; a file left with no
 check goes whole) and deletes the files only those checks own. A file
 another remaining check also lists, one under `test_paths` and one already
@@ -387,7 +387,7 @@ imports the commit like any director commit. A trim that edits a test file
 (drops one case of a shared file) is a hand-written commit of the same
 shape.
 
-Everything else stays: tests already on `main`, `tasks/<slug>/task.toml`,
+Everything else stays: tests already on `main`, `tasks/<task>/task.toml`,
 and the dropped tests themselves (with the post's task check, the record of
 what the task asked) in the branch's history. The run set must still
 pass at the trim. The task stays `tested`, re-pinned at the trim; accept
@@ -419,7 +419,7 @@ A task runs only the checks that can see its change.
   commit is rejected (`post`, or `review` for a reply). The worker reads a
   fixture pinned and contests (§18) when one is at fault.
 - **Worker checks.** The worker may add tests wherever the project keeps
-  them, declared in `architecture/Tests/<slug>.worker.lean` with `covers`
+  them, declared in `architecture/Tests/<task>.worker.lean` with `covers`
   within `modules`. Their `files` and that file stay the worker's to edit
   until the trim. A worker check joins the run set as soon as it is declared.
 - **Where run sets apply.** Every task-level judgement uses the task's run
@@ -469,11 +469,11 @@ Work in progress stays uncommitted in the worker's clone.
 
 ### 8.1 Branches and names
 
-One branch per task, `task/<slug>`, where `<slug>` is a human-chosen,
+One branch per task, `task/<task>`, where `<task>` is a human-chosen,
 stable name fixed at branch creation. Future tasks are branches too: the
 director creates a task's branch as soon as it plans the task, so the whole
 roadmap — not just in-flight work — is visible in the hub. A retired task's
-branch moves to `refs/retired/<slug>`; its slug is never reused.
+branch moves to `refs/retired/<task>`; its name is never reused.
 
 ### 8.2 Files
 
@@ -482,14 +482,14 @@ roadmap.toml                   on main: title, phases (id, title, goal, hidden),
                                docs_paths, [limits] (§10)
 prompts.kdl                    on main: every prompt the player sends (§19)
 architecture/Tests.lean        project suite: checks, test_paths, list_cmd (§6.2)
-architecture/Tests/<slug>.lean the checks a task's post adds: its task check (§6.3)
-architecture/Tests/<slug>.worker.lean   the checks the task's worker adds
-tasks/<slug>/task.toml         title, phase, milestone, depends_on, modules, brief (a flaky-test-fix adds its [check], §15)
-tasks/<slug>/prompt.md         director → worker instructions
-tasks/<slug>/reviews/r<N>.md   director's send-back notes, round N
+architecture/Tests/<task>.lean the checks a task's post adds: its task check (§6.3)
+architecture/Tests/<task>.worker.lean   the checks the task's worker adds
+tasks/<task>/task.toml         title, phase, milestone, depends_on, modules, brief (a flaky-test-fix adds its [check], §15)
+tasks/<task>/prompt.md         director → worker instructions
+tasks/<task>/reviews/r<N>.md   director's send-back notes, round N
 ```
 
-When a task is accepted, `tasks/<slug>/` lands on `main` and stays there as
+When a task is accepted, `tasks/<task>/` lands on `main` and stays there as
 a permanent, immutable record of what the task asked for and how it was
 reviewed. Blocks, acceptances and retirements are marker commits (§5), not
 files.
@@ -504,13 +504,13 @@ The player records git's blob hash (`git rev-parse <tip>:<file>`) of every
 file that exists at that moment under:
 
 - `architecture/` (the manifest, the APIs and every suite file), except the
-  task's own `Tests/<slug>.worker.lean`,
+  task's own `Tests/<task>.worker.lean`,
 - every frame's generated skeleton (`<src>/frame/`, `architect-v3.md`
   "Frames"): the worker writes the holes beside it,
 - the `files` of every check other than the worker's own, `test_paths` and
   every fixture (the whole test tree; a test-speedup unpins the last two,
   and a flaky-test-fix the test files new to its branch),
-- `tasks/<slug>/`.
+- `tasks/<task>/`.
 
 Every worker commit must leave each pinned file present and byte-identical
 — mechanically checked, no trust involved.
@@ -520,7 +520,7 @@ task's `modules` (§6.6) at the hub tip, so a commit can't widen its own:
 
 - the paths of the task's modules and roots (an API's `impl` files lie
   there), and `shared`,
-- `architecture/Tests/<slug>.worker.lean` and the `files` its checks
+- `architecture/Tests/<task>.worker.lean` and the `files` its checks
   declare, new or existing, anywhere the project keeps tests.
 
 A pinned file changed is a `pins` strike; any other path outside scope, or
@@ -540,18 +540,18 @@ failed validation is a rejection with the listed reason (§10).
 
 | Transition | Commit (author) | Player checks | Rejection reason |
 |---|---|---|---|
-| **plan** | new branch `task/<slug>` from `main`, adding `tasks/<slug>/task.toml` (director) | slug unused (incl. retired); `depends_on` slugs exist and aren't retired; no cycles; `modules` non-empty for an ordinary task, each a module or root of `main`'s architecture (§6.6) | `plan` |
-| **replan** | edits `tasks/<slug>/task.toml` on a not-yet-posted branch (director) | same as plan | `plan` |
-| **post** | adds `prompt.md`, the test files, `architecture/Tests/<slug>.lean` holding the task check (§6.3), stale-test updates (director, or its task agent §17) | all `depends_on` accepted and merged into the branch (§11); `Tests/<slug>.lean` has at least one check, each with `covers` within `modules`; task check **fails** (one of its checks fails) | `post` |
+| **plan** | new branch `task/<task>` from `main`, adding `tasks/<task>/task.toml` (director) | task name unused (incl. retired); `depends_on` task names exist and aren't retired; no cycles; `modules` non-empty for an ordinary task, each a module or root of `main`'s architecture (§6.6) | `plan` |
+| **replan** | edits `tasks/<task>/task.toml` on a not-yet-posted branch (director) | same as plan | `plan` |
+| **post** | adds `prompt.md`, the test files, `architecture/Tests/<task>.lean` holding the task check (§6.3), stale-test updates (director, or its task agent §17) | all `depends_on` accepted and merged into the branch (§11); `Tests/<task>.lean` has at least one check, each with `covers` within `modules`; task check **fails** (one of its checks fails) | `post` |
 | **launch** | — (player) | task check still **fails** at the tip (one of its checks fails); records pins; starts `tmux` session running `claude` in a fresh worker clone with `prompt.md` | — |
 | **finish** | code, optionally new tests (worker) | pins unchanged; inside scope (§8.3); run set (§6.6) **passes** | `pins`, `scope`, `suite` |
 | **block** | `block:` marker (worker) | — | — (escalates) |
 | **contest** / **reply** | `contest:` marker (worker); the reply (task agent or director) | §18 | §18 |
 | **send back** | adds `reviews/r<N>.md` + new/updated tests (director, or its task agent §17) | task is `tested`; run set now **fails**; re-pins; relays the note | `review` |
-| **trim** | deletes/edits the `files` of checks the task added, removes their entries from `architecture/Tests/<slug>.lean` and `<slug>.worker.lean`; leaves `tasks/<slug>/` alone (director: `dashboard trim`) | task is `tested`; touches nothing else; both files only lose entries; run set **passes**; re-pins; stays `tested` (§6.5) | `accept` |
+| **trim** | deletes/edits the `files` of checks the task added, removes their entries from `architecture/Tests/<task>.lean` and `<task>.worker.lean`; leaves `tasks/<task>/` alone (director: `dashboard trim`) | task is `tested`; touches nothing else; both files only lose entries; run set **passes**; re-pins; stays `tested` (§6.5) | `accept` |
 | **accept** | `accept:` marker (director: `dashboard accept`) | task is `tested`; the player lands it (§11), merging `main` in first if it moved: a conflict leaves it `conflicted`, a suite failure caused by the merge sends it back to the worker | `accept` |
 | **resolve** | merge of the recorded `main` commit into the task tip (director) | task is `conflicted`; merges exactly the `main` commit the conflict was recorded against; differs from git's own merge only on the recorded paths; re-pins; the player then lands the accept (§11) | `history`, `ownership` |
-| **retire** | `retire:` marker, body = post-mortem (director: `dashboard retire`) | task is not posted or in flight, or is conflicted, contested or escalated; player moves the branch to `refs/retired/<slug>` and ends the worker session | `retire` |
+| **retire** | `retire:` marker, body = post-mortem (director: `dashboard retire`) | task is not posted or in flight, or is conflicted, contested or escalated; player moves the branch to `refs/retired/<task>` and ends the worker session | `retire` |
 
 Any agent commit that breaks the history rules (§5) is rejected with reason
 `history`, whatever transition it was meant to be; a director commit that
@@ -588,7 +588,7 @@ its own limit in `roadmap.toml` under `[limits.strikes]`:
 | `pins` | worker | finish claim modified or deleted a pinned file | 2 |
 | `scope` | worker | finish claim touching a path outside the task's scope, or declaring a check that covers a module outside `modules` (§8.3) | 2 |
 | `suite` | worker | finish claim where the task's run set fails | 2 |
-| `plan` | director | invalid plan/replan (bad slug, bad dependency, cycle) | 2 |
+| `plan` | director | invalid plan/replan (bad task name, bad dependency, cycle) | 2 |
 | `post` | director, task agent | post whose task check passes, or whose dependencies aren't met | 2 |
 | `review` | director, task agent | send-back where the run set still passes — an objection without evidence | 2 |
 | `accept` | director | accept while the task isn't `tested` | 2 |
@@ -617,7 +617,7 @@ the director as ordinary commits:
 - optionally record the lesson in the project docs (a `docs_paths` commit
   on `main`), so the dead end informs future work.
 
-A new task may point its prompt at `refs/retired/<slug>` to salvage code or
+A new task may point its prompt at `refs/retired/<task>` to salvage code or
 context from a dead end; the worker copies what it needs into ordinary
 commits.
 
@@ -625,20 +625,20 @@ commits.
 
 - **Unblocking a pending task.** When every `depends_on` of a pending task
   is accepted (trivially, when it has none), the player merges `main` into
-  `task/<slug>` so the director's post commit builds on the dependencies'
+  `task/<task>` so the director's post commit builds on the dependencies'
   code — and keeps doing so every time `main` moves, until the task is
   posted, so the post can update any pinned test that landed on `main`
   after the task first became ready. A pending branch only contains
-  `tasks/<slug>/`, so this never conflicts.
+  `tasks/<task>/`, so this never conflicts.
 - **Acceptance.** The director's `accept:` asks the player to land the
   task; the player does every merge itself:
   1. If `main` moved since the branch last saw it (other tasks were
-     accepted, §4), the player merges `main` into `task/<slug>` (a *sync*
+     accepted, §4), the player merges `main` into `task/<task>` (a *sync*
      commit). On a textual conflict it stops: the task is `conflicted`, and
      the player records, on the branch tip, the exact `main` commit it
      tried and the conflicted paths. This is no strike, and the director is
      notified (a `conflict` event).
-  2. It merges the branch into `main` with `--no-ff` and a `Task: <slug>`
+  2. It merges the branch into `main` with `--no-ff` and a `Task: <task>`
      trailer, after running the landing run set (§6.6: the task's modules
      plus those `main` changed since the branch last saw it) on the merge
      result. If it fails because of what the merge brought in (a semantic
@@ -677,9 +677,9 @@ commits.
 | `contested` | latest worker commit is a `contest:` marker: the task agent (or director) must reply (§18) |
 | `conflicted` | landing an accept couldn't merge `main` in; the tip carries the conflict (the `main` commit and paths) for the director to resolve (§11) |
 | `escalated` | a strike limit reached, review rounds exceeded, or a `block:` marker; shown with its cause |
-| `accepted` | `Task: <slug>` merge commit on `main` |
-| `explored` | a concluded spike: branch lives under `refs/explored/<slug>` (§14) |
-| `retired` | branch lives under `refs/retired/<slug>`; shown with its post-mortem |
+| `accepted` | `Task: <task>` merge commit on `main` |
+| `explored` | a concluded spike: branch lives under `refs/explored/<task>` (§14) |
+| `retired` | branch lives under `refs/retired/<task>`; shown with its post-mortem |
 
 The dashboard renders these from the hub: progress bar (over live tasks;
 retired ones counted separately), per-phase breakdown (from
@@ -696,7 +696,7 @@ Decided by the implementation plan (see CLAUDE.md's "Decisions on the
 spec's parking lot" for the detail behind each pointer):
 
 - **CLI shape**: `dashboard init` / `status` (default) / `player [--once]`
-  / `relaunch <slug>` / `wait` — CLAUDE.md's CLI section.
+  / `relaunch <task>` / `wait` — CLAUDE.md's CLI section.
 - **Hub/clone locations on disk, and how the hub is initialised**: XDG
   (`$XDG_DATA_HOME/dashboard/<project>/`), created by `dashboard init` —
   CLAUDE.md's On-disk layout section.
@@ -704,7 +704,7 @@ spec's parking lot" for the detail behind each pointer):
   append-only event log until the player has something director-relevant
   to say — CLAUDE.md's Decisions section.
 - **Auto-relaunch**: deferred. A dead worker session is shown and emitted
-  as an event, never restarted automatically; `dashboard relaunch <slug>`
+  as an event, never restarted automatically; `dashboard relaunch <task>`
   is the manual trigger — CLAUDE.md's Decisions section.
 - **Scope and suite subsetting**: a task declares `modules`; the worker
   stays inside them (§8.3) and every judgement runs only the checks that
@@ -767,11 +767,11 @@ nothing to merge, it never conflicts.
 question and each send-back opens the next. Nothing is overwritten.
 
 ```
-tasks/<slug>/task.toml, prompt.md   director, pinned at launch
-tasks/<slug>/questions/<n>.toml     director, one per round, append-only
-tasks/<slug>/baseline/<n>.toml      director's baseline claims for round n
-tasks/<slug>/claims/<n>.toml        worker: answer + claims for round n
-tasks/<slug>/findings/<n>.md        worker: free-form findings, round n
+tasks/<task>/task.toml, prompt.md   director, pinned at launch
+tasks/<task>/questions/<n>.toml     director, one per round, append-only
+tasks/<task>/baseline/<n>.toml      director's baseline claims for round n
+tasks/<task>/claims/<n>.toml        worker: answer + claims for round n
+tasks/<task>/findings/<n>.md        worker: free-form findings, round n
 ```
 
 `questions/<n>.toml` has `question`, `why` (prose), `answers` (the allowed
@@ -788,26 +788,26 @@ result. Two kinds:
 - *baseline*: describes the code as it is now. The director supplies them in
   `baseline/<n>.toml` (pinned, verified to pass at post/send-back time); the
   worker may add its own. Run against the **base commit** with
-  `tasks/<slug>/` overlaid, they must pass.
+  `tasks/<task>/` overlaid, they must pass.
 - *spike*: describes what the exploration achieved. Only the worker writes
   them, with `supports = "<answer>"`. They must pass on the branch tip and
   **fail** on the base-with-overlay. A claim that passes without the spike
   (`cmd = "true"`) is rejected.
 
 The **base commit** is the tip at launch (the code of `main` plus the
-director's post), recorded once in `refs/dashboard/base/<slug>`; the overlay
-copies `tasks/<slug>/` from the candidate onto it, so claim scripts under
-`tasks/<slug>/` exist there but the spike's code doesn't.
+director's post), recorded once in `refs/dashboard/base/<task>`; the overlay
+copies `tasks/<task>/` from the candidate onto it, so claim scripts under
+`tasks/<task>/` exist there but the spike's code doesn't.
 
 **Transitions** (additions to §9):
 
 | Transition | Commit | Player checks | Reason |
 |---|---|---|---|
-| **post** | director adds `prompt.md`, `questions/1.toml`, optional `baseline/1.toml` (+scripts); only under `tasks/<slug>/`, nothing in `claims/` or `findings/` | spike is `ready`, question valid, baseline claims pass | `post` |
-| **launch** | — | baseline claims still pass; pins only `tasks/<slug>/` (the project's tests are the worker's to change); sets the base | — |
-| **finish** | worker: code, `findings/<n>.md`, `claims/<n>.toml` | pins; only `claims/`/`findings/` of this round under `tasks/<slug>/`; findings non-empty; `answer` allowed; every claim runs and passes as above; a non-`inconclusive` answer has a passing spike claim with `supports` equal to it. Any failing claim rejects the whole finish | `pins`, `claims` |
+| **post** | director adds `prompt.md`, `questions/1.toml`, optional `baseline/1.toml` (+scripts); only under `tasks/<task>/`, nothing in `claims/` or `findings/` | spike is `ready`, question valid, baseline claims pass | `post` |
+| **launch** | — | baseline claims still pass; pins only `tasks/<task>/` (the project's tests are the worker's to change); sets the base | — |
+| **finish** | worker: code, `findings/<n>.md`, `claims/<n>.toml` | pins; only `claims/`/`findings/` of this round under `tasks/<task>/`; findings non-empty; `answer` allowed; every claim runs and passes as above; a non-`inconclusive` answer has a passing spike claim with `supports` equal to it. Any failing claim rejects the whole finish | `pins`, `claims` |
 | **send back** | director adds `questions/<n+1>.toml` (+ optional baseline); operator approves | adds nothing else; `refines` in range; baseline claims pass on the base; within `max_review_rounds`. No failing test needed. Re-pins | `ownership`, `review` |
-| **conclude** | `conclude:` marker (director: `dashboard conclude`), spike is `tested` | moves the branch to `refs/explored/<slug>` (like retire), ends the session | `accept`, `ownership` |
+| **conclude** | `conclude:` marker (director: `dashboard conclude`), spike is `tested` | moves the branch to `refs/explored/<task>` (like retire), ends the session | `accept`, `ownership` |
 
 `accept:` on a spike is rejected (`accept`); `retire:` is also allowed on a
 `tested` spike. A `block:` escalates it as usual. The player reads
@@ -817,7 +817,7 @@ the question was answered rather than sidestepped.
 
 **Where the answer lives.** In notes, not a commit message: the player never
 writes commits on a spike branch. Every validated finish gets a
-`refs/notes/dashboard-explorations` note `{slug, round, question, answer,
+`refs/notes/dashboard-explorations` note `{task_name, round, question, answer,
 claims: {name: {kind, passed, metrics}}}`; the `conclude:` commit gets the
 final `{concluded: true, round, answer}`. `status` reads these, so the answer
 shows next to the spike (`explored: yes (round 2)`) without parsing markdown.
@@ -841,14 +841,14 @@ proves the replacement stable. `architecture/Tests.lean` needs `list_cmd`, print
 test per line.
 
 - *Pins*: only `fix_paths` and the test files new to the branch (absent at
-  its merge base with `main`) are unpinned; `tasks/<slug>/` stays pinned.
+  its merge base with `main`) are unpinned; `tasks/<task>/` stays pinned.
 - *Post*: the §6.3 rules, except the `[check]` must not be in the suite (no
-  `architecture/Tests/<slug>.lean`; a stress check would slow every later suite). The evidence must reproduce
+  `architecture/Tests/<task>.lean`; a stress check would slow every later suite). The evidence must reproduce
   the flake, else the post is an `evidence` rejection.
 - *No repro*: `evidence` has a strike limit of 1. The player retires the task
   itself (§9 allows no other retirer): it moves the branch to
-  `refs/retired/<slug>` under a marker commit whose body is `evidence did not
-  reproduce (k/N)`. Results are cached by commit, so a retry is a new slug
+  `refs/retired/<task>` under a marker commit whose body is `evidence did not
+  reproduce (k/N)`. Results are cached by commit, so a retry is a new task name
   with a larger `runs`. The evidence is re-run at launch.
 - *Scope*: a finish may change only `fix_paths` and test files new to the
   branch, so a file added in one round stays the worker's in the next.
@@ -862,11 +862,11 @@ test per line.
 - *Not enforced*: weakened assertions or a helper that neuters other tests;
   the task agent's review reads the diff for that.
 
-**Drafting the plan.** `dashboard draft flaky <check> [<slug>] [--phase
+**Drafting the plan.** `dashboard draft flaky <check> [<task>] [--phase
 <id>]`, run in the director clone, writes the plan from the flake ledger
-(§16): it fetches the hub and creates `task/<slug>` (default
+(§16): it fetches the hub and creates `task/<task>` (default
 `fix-flaky-<check>`) on the hub's `main` with one plan commit adding
-`tasks/<slug>/task.toml`, which the player imports like any plan. It
+`tasks/<task>/task.toml`, which the player imports like any plan. It
 derives `[[replace]]` from the tests of the inventory (`list_cmd`, run on
 `main`) that the check's failing outputs name, as whole words (`new` is
 `<name>_stable`); `fix_paths` from the check's `files` (or else the
@@ -921,13 +921,13 @@ the slow checks, `[[slow]] check = "<suite check name>"`, and has no `[check]`
   (`refs/notes/dashboard-speedups`), where the task agent's review prompt
   reads it; the director decides at `accept`.
 - **The task agent** posts `prompt.md` alone, as for a flaky-test-fix.
-- **Drafting the plan.** `dashboard draft speedup [<slug>] [--phase <id>]`,
+- **Drafting the plan.** `dashboard draft speedup [<task>] [--phase <id>]`,
   run in the director clone, plans it from `main`'s cached suite run under
   the current `[budget]` and `[sandbox]` (the one `main_over_budget`
   reports), never re-measured: one `[[slow]]` per check slow there by the
   post's rule (every killed one, then each at 10% of `suite_fail` or more,
   slowest first), no `modules`, no `[check]`, and a `brief` with main's
-  overrun and the timings. It creates `task/<slug>` (default
+  overrun and the timings. It creates `task/<task>` (default
   `test-speedup`, then `test-speedup-<n>`) as for a flaky-test-fix (§15),
   and refuses while `main` has no recorded over-budget run, when no check
   is slow by that rule, and without `list_cmd`.
@@ -972,22 +972,22 @@ with the operator.
 **Lifecycle.**
 
 - *Launch*: a `ready` task never starts on its own. The director releases
-  it with an empty `stage: <slug>` commit on its branch (`dashboard
-  stage <slug> [--why …]`); when an
+  it with an empty `stage: <task>` commit on its branch (`dashboard
+  stage <task> [--why …]`); when an
   agent-managed task is `staged` the player
   creates the task agent's clone and starts its session with the post step;
   a task found `tested` with no task agent gets one with the review step.
-  Launched once, recorded in `refs/dashboard/agent/<slug>`; like a worker,
+  Launched once, recorded in `refs/dashboard/agent/<task>`; like a worker,
   a dead task agent is reported (`agent_died`), never restarted
-  automatically: `dashboard relaunch <slug> --agent` restarts it in the same
+  automatically: `dashboard relaunch <task> --agent` restarts it in the same
   clone, with a fresh prompt for where the task is now. Only a `ready`
   non-spike task can be staged and only a `staged` one unstaged (back to
   `ready`, and only while no task agent exists); anything else is a `plan`
   rejection, and a task agent's marker is `ownership`.
 - *Review*: each time the task becomes `tested` at a new tip, the player
   pastes a review request for the next round into the task agent's session
-  (once per tip, recorded in `refs/dashboard/agent-asked/<slug>`).
-- *Questions*: `dashboard ask <slug> "<question>"` pastes the director's
+  (once per tip, recorded in `refs/dashboard/agent-asked/<task>`).
+- *Questions*: `dashboard ask <task> "<question>"` pastes the director's
   question into the session and notes it as waiting for an answer; the
   answer comes back as a report.
 - *End*: the session is killed and the clone removed when the task is
@@ -995,10 +995,10 @@ with the operator.
   so the director can ask it what went wrong.
 
 **Clone.** Another worktree of the workers' shared workspace (CLAUDE.md),
-at `<director>/.dashboard/agents/<slug>/`, with a full working tree (§21),
+at `<director>/.dashboard/agents/<task>/`, with a full working tree (§21),
 on the local branch
-`agent/<slug>` (the worker's worktree has `task/<slug>`). The player
-fetches `agent/<slug>` into `refs/incoming/agent/<slug>`; provenance by fetch
+`agent/<task>` (the worker's worktree has `task/<task>`). The player
+fetches `agent/<task>` into `refs/incoming/agent/<task>`; provenance by fetch
 source (§4) makes its commits the task agent's (`actor: task_agent`).
 
 **Prompt.** The player writes it from `prompts.kdl` (§19): the task agent's role and rules, the task
@@ -1023,16 +1023,16 @@ fetch is validated, as one cumulative change from the hub tip:
 
 | Task status | Commit | Validated as | Rejection reason |
 |---|---|---|---|
-| `ready` | adds `prompt.md`, the test files, `architecture/Tests/<slug>.lean` (the task check) | the post row of §9 | `post`, `evidence` |
+| `ready` | adds `prompt.md`, the test files, `architecture/Tests/<task>.lean` (the task check) | the post row of §9 | `post`, `evidence` |
 | `tested` | adds `reviews/r<N>.md` + new/updated tests | the send-back row of §9 | `review` |
 | `contested` | adds `contests/c<N>.md` + optionally fixed tests | the reply row of §18 | `ownership` |
-| any | touches a path outside its scope: `architecture/Tests/<slug>.lean`, the `files` of checks in the task's run set, the APIs whose both ends are in `modules`, the frames of `modules` (Lean file, skeleton and the starters of new holes), the fixtures one of `modules` uses, the hub's `test_paths`, `[player] lock_files` and `tasks/<slug>/`; changes `task.toml` (the director's plan); any other status | — | `ownership` |
+| any | touches a path outside its scope: `architecture/Tests/<task>.lean`, the `files` of checks in the task's run set, the APIs whose both ends are in `modules`, the frames of `modules` (Lean file, skeleton and the starters of new holes), the fixtures one of `modules` uses, the hub's `test_paths`, `[player] lock_files` and `tasks/<task>/`; changes `task.toml` (the director's plan); any other status | — | `ownership` |
 | any | an empty (marker) commit | — | `ownership` |
 | any | merge commit, or rewrites a commit imported from it | — | `history` |
 
 Scope is read at the hub tip, so a commit can't widen its own, with one
 exception: the commit may add new files under the `files` it declares in
-`architecture/Tests/<slug>.lean`, so a test can live inside a module's paths
+`architecture/Tests/<task>.lean`, so a test can live inside a module's paths
 (a Rust crate's `tests/`) and stay in the module's view. Existing files there
 stay the worker's. Those `files` never overlap a fixture (§6.2), so the
 exception never reaches into one.
@@ -1071,14 +1071,14 @@ Any other verdict, an empty `--why`, `accept` without `--suite` (each check
 the task added, by name, keep or drop, §6.5) or `--suite` on another verdict exits 1
 naming what waits. The command writes `dashboard-report.json` atomically;
 the player takes it, closes the step it names, and renders the block the
-director reads (`slug`, `step`, `commit`, `check`, `verdict`, `why`,
-`suite`, `concerns`) with slug, step and commit from its own note. A report
+director reads (`task_name`, `step`, `commit`, `check`, `verdict`, `why`,
+`suite`, `concerns`) with task name, step and commit from its own note. A report
 no waiting step allows (written by hand, or overtaken by a new step) is
 dropped and the agent told. The player notes the block on the task tip
 (`refs/notes/dashboard-agent-reports`, a list) and emits an `agent_report`
 event carrying it. `status` shows each task agent's session, liveness and
 latest verdict. The director drops what it marks drop (`dashboard trim`, §6.5) and accepts on an
-`accept` verdict (`dashboard accept <slug>`, whose body defaults to that
+`accept` verdict (`dashboard accept <task>`, whose body defaults to that
 report's why), asks (`dashboard ask`) or takes an `unsure` to the
 operator; the decision stays the director's.
 
@@ -1099,7 +1099,7 @@ instead.
 | Transition | Commit (author) | Player checks | Rejection reason |
 |---|---|---|---|
 | **contest** | `contest:` marker naming the test, body = why it's wrong (worker) | a clean marker on the hub tip (as `block:`); not a spike; within `max_contest_rounds`, else the task escalates and the marker isn't imported | `history`, `suite` |
-| **reply** | adds `tasks/<slug>/contests/c<N>.md` and optionally fixed tests (task agent; the director when task agents are off) | task is `contested`; only the reply and the task agent's scope (§17); re-pins; relays the reply to the worker | `ownership` |
+| **reply** | adds `tasks/<task>/contests/c<N>.md` and optionally fixed tests (task agent; the director when task agents are off) | task is `contested`; only the reply and the task agent's scope (§17); re-pins; relays the reply to the worker | `ownership` |
 
 - While `contested` (§12) the worker waits; the player fetches nothing from
   it. The task agent is asked to reply (once per contest), still without
@@ -1127,7 +1127,7 @@ diagnostics; only the text around them is a template.
 
 - Each template is a named string under its section (`worker`, `spike`,
   `task-agent`) with `{name}` placeholders, each template allowing only its
-  own set. What fills them is the hub's: the slug, the pinned files,
+  own set. What fills them is the hub's: the task name, the pinned files,
   prompt.md, a review, a check summary.
 - `max-bytes` caps the static text of every prompt the player delivers:
   the templates that make it up (a task agent's launch is its preamble,
@@ -1243,17 +1243,17 @@ still reads for those.
 A worker's working tree holds its task's files and the files its checks
 read; everything else is absent. Git's sparse checkout keeps it so in the
 worker's worktree. The clone's objects hold the whole history
-(`git show origin/task/<slug>:<path>` reads any file), so the working tree
+(`git show origin/task/<task>:<path>` reads any file), so the working tree
 is the boundary, and the boundary is what the worker's tools see.
 
 **Contents**, computed at the hub tip the pins are taken at (§8.3):
 
 - *Writable*, the scope of §8.3: the paths of the task's `modules` and
   roots (inline tests included), `shared`,
-  `architecture/Tests/<slug>.worker.lean` and the `files` its checks
+  `architecture/Tests/<task>.worker.lean` and the `files` its checks
   declare.
 - *Read-only*, pinned: `architecture/` whole, so the worker's tools read
-  the same Lean package the player reads; `tasks/<slug>/`; the files of
+  the same Lean package the player reads; `tasks/<task>/`; the files of
   the APIs of each of `modules` (generated or consumed, every API they
   ref, with their `impl` files); the `files` of the checks in the task's
   run set; the fixtures of `modules` and of those checks' covers;
@@ -1273,7 +1273,7 @@ clone (§5).
 
 **Declaring a check opens its files.** `git add -A` in a sparse tree
 stages only paths inside the patterns. `dashboard build` and
-`dashboard test` read `architecture/Tests/<slug>.worker.lean` from the
+`dashboard test` read `architecture/Tests/<task>.worker.lean` from the
 working tree and add the `files` of its checks to the patterns before they
 run, so a new test file is in the worker's next commit. The worker prompt
 says: declare the check, then write its files; within one `dashboard test`

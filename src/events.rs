@@ -104,23 +104,23 @@ pub struct Event {
     pub seq: u64,
     pub at: u64,
     pub kind: EventKind,
-    pub slug: Option<String>,
+    pub task_name: Option<String>,
     pub message: String,
 }
 
 impl Event {
     /// A one- or two-line human form for `dashboard wait`: `#<seq> <kind>
-    /// <slug> — <message>`, plus a per-kind actionable hint (appended inline
+    /// <task> — <message>`, plus a per-kind actionable hint (appended inline
     /// when it's short, on its own line when the message itself already
     /// spans more than one line — e.g. a block's explanation, or a
     /// multi-line rejection message).
     pub fn human(&self) -> String {
-        let slug = self.slug.as_deref().unwrap_or("_main");
+        let task_name = self.task_name.as_deref().unwrap_or("_main");
         let header = format!(
             "#{} {}  {} — {}",
             self.seq,
             self.kind.as_str(),
-            slug,
+            task_name,
             self.message
         );
         match self.hint() {
@@ -132,10 +132,10 @@ impl Event {
 
     fn hint(&self) -> Option<String> {
         const RELAUNCH_CAP: &str = " (relaunches are capped at [limits] max_relaunches since its last progress; one more escalates the task)";
-        let slug = self.slug.as_deref().unwrap_or("<slug>");
+        let task_name = self.task_name.as_deref().unwrap_or("<task>");
         match self.kind {
             EventKind::Tested => Some(format!(
-                "review it: git fetch hub && git log hub/task/{slug}, then send back, or `dashboard accept {slug} --why \"...\"` (a spike: `dashboard conclude {slug} --why \"...\"`)"
+                "review it: git fetch hub && git log hub/task/{task_name}, then send back, or `dashboard accept {task_name} --why \"...\"` (a spike: `dashboard conclude {task_name} --why \"...\"`)"
             )),
             EventKind::Escalated if self.message.starts_with("relaunch limit (") => {
                 let flag = if self.message.contains("the foreman was relaunched") {
@@ -144,21 +144,21 @@ impl Event {
                     ""
                 };
                 Some(format!(
-                    "take it to the operator: once they've fixed what keeps killing it (agent_cmd, login, a dialog, a usage limit), dashboard relaunch {slug}{flag} --reset resumes the task; else `dashboard retire {slug} --why \"<post-mortem>\"` and replan"
+                    "take it to the operator: once they've fixed what keeps killing it (agent_cmd, login, a dialog, a usage limit), dashboard relaunch {task_name}{flag} --reset resumes the task; else `dashboard retire {task_name} --why \"<post-mortem>\"` and replan"
                 ))
             }
             EventKind::Escalated => {
-                Some(format!("discuss with the operator, then `dashboard retire {slug} --why \"<post-mortem>\"` and replan"))
+                Some(format!("discuss with the operator, then `dashboard retire {task_name} --why \"<post-mortem>\"` and replan"))
             }
             EventKind::Resumed => None, // informational: back in flight
             EventKind::Conflict => Some(format!(
-                "git fetch hub && git checkout task/{slug} && git merge --ff-only hub/task/{slug}, then git merge <that main commit>, resolve only those paths, commit"
+                "git fetch hub && git checkout task/{task_name} && git merge --ff-only hub/task/{task_name}, then git merge <that main commit>, resolve only those paths, commit"
             )),
             EventKind::MergeFailed => Some(format!(
-                "the worker fixes it; wait for tested, then review and `dashboard accept {slug}` again"
+                "the worker fixes it; wait for tested, then review and `dashboard accept {task_name}` again"
             )),
             EventKind::Contested => Some(format!(
-                "reply on task/{slug} in one commit adding tasks/{slug}/contests/c<N>.md (plus fixed tests if it's right), or `dashboard retire {slug} --why \"...\"`"
+                "reply on task/{task_name} in one commit adding tasks/{task_name}/contests/c<N>.md (plus fixed tests if it's right), or `dashboard retire {task_name} --why \"...\"`"
             )),
             EventKind::MainImpure => Some(
                 "plan a task that makes these checks leave their worktree clean; until it lands, work failing only on them is held".to_string(),
@@ -173,7 +173,7 @@ impl Event {
                 "nothing to do on this task: it's re-judged once main's failing, impure or late checks are fixed".to_string(),
             ),
             EventKind::Ready => Some(format!(
-                "with foremen on, start it with `dashboard stage {slug}`; else post it: git fetch hub && git merge (or checkout) hub/task/{slug}"
+                "with foremen on, start it with `dashboard stage {task_name}`; else post it: git fetch hub && git merge (or checkout) hub/task/{task_name}"
             )),
             EventKind::DirectorRejected => {
                 Some("fetch hub and fix with a new commit / reset".to_string())
@@ -184,20 +184,20 @@ impl Event {
             EventKind::Explored => None, // informational: the spike is concluded
             EventKind::Retired => None,  // informational
             EventKind::SessionDied => Some(format!(
-                "diagnose from the exit status and last screen before relaunching: a usage/rate limit or API error: wait for the reset, then dashboard relaunch {slug}; auth failure, command not found, a trust/permission dialog or a crash at startup: take it to the operator (a relaunch dies the same way); a one-off crash mid-work: dashboard relaunch {slug}{RELAUNCH_CAP}"
+                "diagnose from the exit status and last screen before relaunching: a usage/rate limit or API error: wait for the reset, then dashboard relaunch {task_name}; auth failure, command not found, a trust/permission dialog or a crash at startup: take it to the operator (a relaunch dies the same way); a one-off crash mid-work: dashboard relaunch {task_name}{RELAUNCH_CAP}"
             )),
             EventKind::ForemanLaunched => None, // informational: the foreman posts or reviews it
             EventKind::ForemanReport => Some(format!(
-                "accept: drop the checks its suite line marks drop with `dashboard trim {slug} <check>…`, then `dashboard accept {slug}` (its why becomes the body); unsure: `dashboard ask {slug} \"...\"` or take it to the operator; posted, sent-back, replied, answer: nothing to do"
+                "accept: drop the checks its suite line marks drop with `dashboard trim {task_name} <check>…`, then `dashboard accept {task_name}` (its why becomes the body); unsure: `dashboard ask {task_name} \"...\"` or take it to the operator; posted, sent-back, replied, answer: nothing to do"
             )),
             EventKind::ForemanDied => Some(format!(
-                "diagnose from the exit status and last screen before relaunching: a usage/rate limit or API error: wait for the reset, then dashboard relaunch {slug} --foreman; auth failure, command not found, a trust/permission dialog or a crash at startup: take it to the operator (a relaunch dies the same way); a one-off crash mid-work: dashboard relaunch {slug} --foreman{RELAUNCH_CAP}"
+                "diagnose from the exit status and last screen before relaunching: a usage/rate limit or API error: wait for the reset, then dashboard relaunch {task_name} --foreman; auth failure, command not found, a trust/permission dialog or a crash at startup: take it to the operator (a relaunch dies the same way); a one-off crash mid-work: dashboard relaunch {task_name} --foreman{RELAUNCH_CAP}"
             )),
             EventKind::SessionIdle => Some(format!(
-                "diagnose from the last screen, don't just relaunch: a usage/rate limit or API error: wait for the reset, then the operator nudges it or you kill and relaunch it; a question or confusion: nothing you commit reaches a worker mid-work, so pass it to its foreman (dashboard ask {slug} \"...\") if the brief or tests are wrong, and to the operator to answer in the session; a dialog or auth failure: the operator; an unexplained hang: tmux kill-session -t <that session>, then dashboard relaunch {slug}{RELAUNCH_CAP}"
+                "diagnose from the last screen, don't just relaunch: a usage/rate limit or API error: wait for the reset, then the operator nudges it or you kill and relaunch it; a question or confusion: nothing you commit reaches a worker mid-work, so pass it to its foreman (dashboard ask {task_name} \"...\") if the brief or tests are wrong, and to the operator to answer in the session; a dialog or auth failure: the operator; an unexplained hang: tmux kill-session -t <that session>, then dashboard relaunch {task_name}{RELAUNCH_CAP}"
             )),
             EventKind::ForemanIdle => Some(format!(
-                "diagnose from the last screen, don't just relaunch: a usage/rate limit or API error: wait for the reset, then nudge it (dashboard ask {slug} \"...\"); a question or confusion: answer it with dashboard ask {slug} \"...\"; a dialog or auth failure: the operator; an unexplained hang: tmux kill-session -t <that session>, then dashboard relaunch {slug} --foreman{RELAUNCH_CAP}"
+                "diagnose from the last screen, don't just relaunch: a usage/rate limit or API error: wait for the reset, then nudge it (dashboard ask {task_name} \"...\"); a question or confusion: answer it with dashboard ask {task_name} \"...\"; a dialog or auth failure: the operator; an unexplained hang: tmux kill-session -t <that session>, then dashboard relaunch {task_name} --foreman{RELAUNCH_CAP}"
             )),
             EventKind::PlayerError => None, // the message is the whole story
         }
@@ -215,7 +215,7 @@ impl Event {
 pub fn append(
     home: &Home,
     kind: EventKind,
-    slug: Option<&str>,
+    task_name: Option<&str>,
     message: &str,
 ) -> Result<Event, String> {
     let seq = read_all(home).last().map(|e| e.seq).unwrap_or(0) + 1;
@@ -223,7 +223,7 @@ pub fn append(
         seq,
         at: now_unix(),
         kind,
-        slug: slug.map(|s| s.to_string()),
+        task_name: task_name.map(|s| s.to_string()),
         message: message.to_string(),
     };
     let json = serde_json::to_string(&event).map_err(|e| e.to_string())?;
@@ -334,7 +334,7 @@ mod tests {
         let all = read_all(&home);
         assert_eq!(all.len(), 3);
         assert_eq!(all[0].message, "one");
-        assert_eq!(all[2].slug, None);
+        assert_eq!(all[2].task_name, None);
     }
 
     #[test]
@@ -380,12 +380,12 @@ mod tests {
     }
 
     #[test]
-    fn human_form_includes_seq_kind_slug_message_and_hint() {
+    fn human_form_includes_seq_kind_task_name_message_and_hint() {
         let e = Event {
             seq: 12,
             at: 1,
             kind: EventKind::Tested,
-            slug: Some("add-login".to_string()),
+            task_name: Some("add-login".to_string()),
             message: "finish accepted".to_string(),
         };
         let human = e.human();
@@ -399,7 +399,7 @@ mod tests {
             seq: 1,
             at: 1,
             kind: EventKind::Retired,
-            slug: Some("dead".to_string()),
+            task_name: Some("dead".to_string()),
             message: "didn't pan out".to_string(),
         };
         assert_eq!(retired.human(), "#1 retired  dead — didn't pan out");
@@ -417,7 +417,7 @@ mod tests {
                 seq: 1,
                 at: 1,
                 kind,
-                slug: Some("s".to_string()),
+                task_name: Some("s".to_string()),
                 message: "task/s's session died\nlast screen:\n  boom".to_string(),
             };
             let hint = e.hint().expect("a session-health event has a hint");
@@ -438,7 +438,7 @@ mod tests {
             seq: 1,
             at: 1,
             kind: EventKind::Escalated,
-            slug: Some("s".to_string()),
+            task_name: Some("s".to_string()),
             message: message.to_string(),
         };
         let hint = escalated("relaunch limit (2) reached: the foreman was relaunched 2 times since its last progress and died again").hint().unwrap();

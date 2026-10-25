@@ -25,9 +25,9 @@ use crate::state::Status;
 /// is not here: it needs no branch (`Ctx` has none), see `may_plan`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Move {
-    /// Adds `tasks/<slug>/prompt.md` and the task's check.
+    /// Adds `tasks/<task>/prompt.md` and the task's check.
     Post,
-    /// Changes only `tasks/<slug>/task.toml`.
+    /// Changes only `tasks/<task>/task.toml`.
     Replan,
     SendBack,
     /// Removes tests the task added, before accept: the director keeps in
@@ -96,7 +96,7 @@ pub struct Ctx {
     /// posts, send-backs and contest replies are theirs, not the director's.
     pub managed: bool,
     pub spike: bool,
-    /// A foreman was launched for it (`refs/dashboard/foreman-tip/<slug>`).
+    /// A foreman was launched for it (`refs/dashboard/foreman-tip/<task>`).
     pub foreman: bool,
 }
 
@@ -116,10 +116,10 @@ pub enum Verdict {
 }
 
 impl Ctx {
-    /// `slug`'s situation in `hub_state`, or none for a task the hub
+    /// `task name`'s situation in `hub_state`, or none for a task the hub
     /// doesn't know.
-    pub fn of(hub_state: &crate::state::HubState, slug: &str) -> Option<Ctx> {
-        let task = hub_state.tasks.iter().find(|t| t.slug == slug)?;
+    pub fn of(hub_state: &crate::state::HubState, task_name: &str) -> Option<Ctx> {
+        let task = hub_state.tasks.iter().find(|t| t.task_name == task_name)?;
         Some(Ctx {
             status: task.status,
             managed: crate::state::foreman_managed(&hub_state.roadmap, &task.config),

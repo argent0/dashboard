@@ -114,7 +114,7 @@ const IMPORTS_NOTES_REF: &str = "refs/notes/dashboard-imports";
 pub struct ImportNote {
     pub actor: Actor,
     pub transition: Transition,
-    pub slug: Option<String>,
+    pub task_name: Option<String>,
     pub at: u64,
 }
 
@@ -125,12 +125,12 @@ pub fn record_import(
     commit: &str,
     actor: Actor,
     transition: Transition,
-    slug: Option<&str>,
+    task_name: Option<&str>,
 ) -> Result<ImportNote, String> {
     let note = ImportNote {
         actor,
         transition,
-        slug: slug.map(|s| s.to_string()),
+        task_name: task_name.map(|s| s.to_string()),
         at: now_unix(),
     };
     let json = serde_json::to_string(&note).map_err(|e| e.to_string())?;
@@ -184,9 +184,9 @@ fn scope_rejection_ns(hub: &Git, scope: &str) -> Vec<u32> {
 }
 
 /// Stores `commit` under the next free `refs/rejected/<scope>/<n>` and notes
-/// the reason. `scope` is the task slug, or `_main` for a director commit to
+/// the reason. `scope` is the task task name, or `_main` for a director commit to
 /// `main` that isn't tied to a task (never counted as a strike — see
-/// `state::derive`, which only counts rejections whose scope is a task slug).
+/// `state::derive`, which only counts rejections whose scope is a task task name).
 pub fn record_rejection(
     hub: &Git,
     scope: &str,
@@ -286,7 +286,7 @@ fn read_impurity_note(hub: &Git, commit: &str) -> Vec<ImpurityRecord> {
 }
 
 /// Records that `result` (a check result at `commit`) is impure, under
-/// `scope` (a task slug, or `_main`). A no-op for a pure result, and for a
+/// `scope` (a task task name, or `_main`). A no-op for a pure result, and for a
 /// (scope, check, commit) already recorded: cached results are re-read
 /// every tick.
 pub fn record_impurity(
@@ -354,14 +354,14 @@ pub fn impurities(hub: &Git) -> Vec<ImpurityRecord> {
 }
 
 // --------------------------------------------------------------------------
-// Escalation records: refs/dashboard/escalated/<slug> (spec §10)
+// Escalation records: refs/dashboard/escalated/<task> (spec §10)
 // --------------------------------------------------------------------------
 
 const ESCALATIONS_NOTES_REF: &str = "refs/notes/dashboard-escalations";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EscalationRecord {
-    pub slug: String,
+    pub task_name: String,
     pub cause: String,
     pub at: u64,
     /// Set on a `[limits] max_relaunches` escalation: the session whose
@@ -397,36 +397,36 @@ pub fn session_name(foreman: bool) -> &'static str {
 /// branch.
 pub fn record_escalation(
     hub: &Git,
-    slug: &str,
+    task_name: &str,
     commit: &str,
     cause: &str,
 ) -> Result<EscalationRecord, String> {
-    write_escalation(hub, slug, commit, cause, None)
+    write_escalation(hub, task_name, commit, cause, None)
 }
 
 /// `record_escalation` for a session past `[limits] max_relaunches`: the
 /// one kind of escalation `clear_escalation` may undo.
 pub fn record_relaunch_escalation(
     hub: &Git,
-    slug: &str,
+    task_name: &str,
     commit: &str,
     cause: &str,
     foreman: bool,
 ) -> Result<EscalationRecord, String> {
-    write_escalation(hub, slug, commit, cause, Some(foreman))
+    write_escalation(hub, task_name, commit, cause, Some(foreman))
 }
 
 fn write_escalation(
     hub: &Git,
-    slug: &str,
+    task_name: &str,
     commit: &str,
     cause: &str,
     relaunch_foreman: Option<bool>,
 ) -> Result<EscalationRecord, String> {
-    hub.update_ref(&format!("refs/dashboard/escalated/{slug}"), commit)
+    hub.update_ref(&format!("refs/dashboard/escalated/{task_name}"), commit)
         .map_err(|e| e.to_string())?;
     let record = EscalationRecord {
-        slug: slug.to_string(),
+        task_name: task_name.to_string(),
         cause: cause.to_string(),
         at: now_unix(),
         relaunch_limit: relaunch_foreman.map(|a| session_name(a).to_string()),
@@ -437,29 +437,29 @@ fn write_escalation(
     Ok(record)
 }
 
-/// The escalation record for `slug`, if any.
-pub fn escalation(hub: &Git, slug: &str) -> Option<EscalationRecord> {
-    let sha = hub.rev_parse(&format!("refs/dashboard/escalated/{slug}"))?;
+/// The escalation record for `task name`, if any.
+pub fn escalation(hub: &Git, task_name: &str) -> Option<EscalationRecord> {
+    let sha = hub.rev_parse(&format!("refs/dashboard/escalated/{task_name}"))?;
     let text = hub.notes_show(ESCALATIONS_NOTES_REF, &sha)?;
     serde_json::from_str(&text).ok()
 }
 
 // --------------------------------------------------------------------------
-// Cleared escalations: refs/dashboard/escalation-cleared/<slug>/<n>
+// Cleared escalations: refs/dashboard/escalation-cleared/<task>/<n>
 // --------------------------------------------------------------------------
 
 const CLEARED_NOTES_REF: &str = "refs/notes/dashboard-escalations-cleared";
 
 /// An escalation the operator cleared (`dashboard relaunch --reset`), kept
 /// as evidence: the escalation ref moves to
-/// `refs/dashboard/escalation-cleared/<slug>/<n>`, and this record goes in a
+/// `refs/dashboard/escalation-cleared/<task>/<n>`, and this record goes in a
 /// list note on the commit it pointed at. A list, and its own notes ref,
 /// because the same tip may escalate again and overwrite its
 /// `dashboard-escalations` note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClearedEscalation {
-    pub slug: String,
-    /// Which `refs/dashboard/escalation-cleared/<slug>/<n>` this is.
+    pub task_name: String,
+    /// Which `refs/dashboard/escalation-cleared/<task>/<n>` this is.
     pub n: u32,
     pub cause: String,
     /// The session whose relaunch limit it was, `"worker"` or `"foreman"`.
@@ -470,28 +470,28 @@ pub struct ClearedEscalation {
     pub at: u64,
 }
 
-/// Clears `slug`'s escalation, which must be a relaunch-limit one for the
+/// Clears `task name`'s escalation, which must be a relaunch-limit one for the
 /// worker (or, with `foreman`, the foreman): the escalation ref moves to
-/// `refs/dashboard/escalation-cleared/<slug>/<n>` in one transaction with
+/// `refs/dashboard/escalation-cleared/<task>/<n>` in one transaction with
 /// old-value checks (so an escalation the player records meanwhile is never
 /// lost), then a `ClearedEscalation` is noted on its commit. The caller
 /// checks it's also the task's *current* cause (`state::escalation_cause`
 /// ranks strikes and `block:` above a record).
-pub fn clear_escalation(hub: &Git, slug: &str, foreman: bool) -> Result<ClearedEscalation, String> {
-    let escalated = format!("refs/dashboard/escalated/{slug}");
+pub fn clear_escalation(hub: &Git, task_name: &str, foreman: bool) -> Result<ClearedEscalation, String> {
+    let escalated = format!("refs/dashboard/escalated/{task_name}");
     let sha = hub
         .rev_parse(&escalated)
-        .ok_or_else(|| format!("task/{slug} has no escalation record"))?;
-    let rec = escalation(hub, slug)
-        .ok_or_else(|| format!("task/{slug}'s escalation record is unreadable"))?;
+        .ok_or_else(|| format!("task/{task_name} has no escalation record"))?;
+    let rec = escalation(hub, task_name)
+        .ok_or_else(|| format!("task/{task_name}'s escalation record is unreadable"))?;
     if rec.relaunch_session() != Some(foreman) {
         return Err(format!(
-            "task/{slug} is escalated for {}, not the {}'s relaunch limit",
+            "task/{task_name} is escalated for {}, not the {}'s relaunch limit",
             rec.cause,
             session_name(foreman)
         ));
     }
-    let n = cleared_refs(hub, slug)
+    let n = cleared_refs(hub, task_name)
         .iter()
         .map(|(n, _)| *n)
         .max()
@@ -499,12 +499,12 @@ pub fn clear_escalation(hub: &Git, slug: &str, foreman: bool) -> Result<ClearedE
         + 1;
     hub.move_ref_cas(
         &escalated,
-        &format!("refs/dashboard/escalation-cleared/{slug}/{n}"),
+        &format!("refs/dashboard/escalation-cleared/{task_name}/{n}"),
         &sha,
     )
-    .map_err(|e| format!("task/{slug}'s escalation changed meanwhile: {e}"))?;
+    .map_err(|e| format!("task/{task_name}'s escalation changed meanwhile: {e}"))?;
     let cleared = ClearedEscalation {
-        slug: slug.to_string(),
+        task_name: task_name.to_string(),
         n,
         cause: rec.cause,
         session: session_name(foreman).to_string(),
@@ -522,22 +522,22 @@ pub fn clear_escalation(hub: &Git, slug: &str, foreman: bool) -> Result<ClearedE
     Ok(cleared)
 }
 
-fn cleared_refs(hub: &Git, slug: &str) -> Vec<(u32, String)> {
-    let prefix = format!("refs/dashboard/escalation-cleared/{slug}/");
+fn cleared_refs(hub: &Git, task_name: &str) -> Vec<(u32, String)> {
+    let prefix = format!("refs/dashboard/escalation-cleared/{task_name}/");
     hub.for_each_ref(&format!("{prefix}*"))
         .into_iter()
         .filter_map(|(r, sha)| Some((r.strip_prefix(&prefix)?.parse().ok()?, sha)))
         .collect()
 }
 
-/// Every escalation of `slug` the operator cleared, oldest first.
-pub fn cleared_escalations(hub: &Git, slug: &str) -> Vec<ClearedEscalation> {
-    let mut out: Vec<ClearedEscalation> = cleared_refs(hub, slug)
+/// Every escalation of `task name` the operator cleared, oldest first.
+pub fn cleared_escalations(hub: &Git, task_name: &str) -> Vec<ClearedEscalation> {
+    let mut out: Vec<ClearedEscalation> = cleared_refs(hub, task_name)
         .into_iter()
         .filter_map(|(n, sha)| {
             let all: Vec<ClearedEscalation> =
                 serde_json::from_str(&hub.notes_show(CLEARED_NOTES_REF, &sha)?).ok()?;
-            all.into_iter().find(|c| c.slug == slug && c.n == n)
+            all.into_iter().find(|c| c.task_name == task_name && c.n == n)
         })
         .collect();
     out.sort_by_key(|c| c.n);
@@ -691,33 +691,33 @@ pub fn budget_raises(hub: &Git) -> Vec<Raise> {
 }
 
 // --------------------------------------------------------------------------
-// Foremen (spec §17): refs/dashboard/foreman-tip/<slug>,
-// refs/dashboard/foreman-asked/<slug>, refs/notes/dashboard-foreman-reports
+// Foremen (spec §17): refs/dashboard/foreman-tip/<task>,
+// refs/dashboard/foreman-asked/<task>, refs/notes/dashboard-foreman-reports
 // --------------------------------------------------------------------------
 
 const FOREMAN_REPORTS_NOTES_REF: &str = "refs/notes/dashboard-foreman-reports";
 
-/// Records that `slug`'s foreman was launched, at the task tip `commit`.
-pub fn set_foreman_launched(hub: &Git, slug: &str, commit: &str) -> Result<(), String> {
-    hub.update_ref(&format!("refs/dashboard/foreman-tip/{slug}"), commit)
+/// Records that `task name`'s foreman was launched, at the task tip `commit`.
+pub fn set_foreman_launched(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> {
+    hub.update_ref(&format!("refs/dashboard/foreman-tip/{task_name}"), commit)
         .map_err(|e| e.to_string())
 }
 
-/// Whether `slug`'s foreman was ever launched (it is launched at most once;
+/// Whether `task name`'s foreman was ever launched (it is launched at most once;
 /// `dashboard relaunch --foreman` restarts it by hand).
-pub fn foreman_launched(hub: &Git, slug: &str) -> bool {
-    hub.ref_exists(&format!("refs/dashboard/foreman-tip/{slug}"))
+pub fn foreman_launched(hub: &Git, task_name: &str) -> bool {
+    hub.ref_exists(&format!("refs/dashboard/foreman-tip/{task_name}"))
 }
 
 /// Records that the foreman was asked to review the tested tip `commit`.
-pub fn set_foreman_asked(hub: &Git, slug: &str, commit: &str) -> Result<(), String> {
-    hub.update_ref(&format!("refs/dashboard/foreman-asked/{slug}"), commit)
+pub fn set_foreman_asked(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> {
+    hub.update_ref(&format!("refs/dashboard/foreman-asked/{task_name}"), commit)
         .map_err(|e| e.to_string())
 }
 
 /// The tested tip the foreman was last asked to review.
-pub fn foreman_asked(hub: &Git, slug: &str) -> Option<String> {
-    hub.rev_parse(&format!("refs/dashboard/foreman-asked/{slug}"))
+pub fn foreman_asked(hub: &Git, task_name: &str) -> Option<String> {
+    hub.rev_parse(&format!("refs/dashboard/foreman-asked/{task_name}"))
 }
 
 /// One report a foreman filed with `dashboard report` (`report::take`
@@ -754,19 +754,19 @@ pub fn foreman_reports(hub: &Git, commit: &str) -> Vec<ForemanReport> {
 }
 
 // --------------------------------------------------------------------------
-// Pins: refs/dashboard/pins/<slug> (spec §8.3)
+// Pins: refs/dashboard/pins/<task> (spec §8.3)
 // --------------------------------------------------------------------------
 
-/// Records that `slug`'s pins are taken from `commit`.
-pub fn set_pins(hub: &Git, slug: &str, commit: &str) -> Result<(), String> {
-    hub.update_ref(&format!("refs/dashboard/pins/{slug}"), commit)
+/// Records that `task name`'s pins are taken from `commit`.
+pub fn set_pins(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> {
+    hub.update_ref(&format!("refs/dashboard/pins/{task_name}"), commit)
         .map_err(|e| e.to_string())
 }
 
-/// Whether `slug` has ever had pins recorded — the player's signal that a
+/// Whether `task name` has ever had pins recorded — the player's signal that a
 /// task was already launched (spec §9's launch row runs at most once).
-pub fn has_pins(hub: &Git, slug: &str) -> bool {
-    hub.ref_exists(&format!("refs/dashboard/pins/{slug}"))
+pub fn has_pins(hub: &Git, task_name: &str) -> bool {
+    hub.ref_exists(&format!("refs/dashboard/pins/{task_name}"))
 }
 
 /// Adds every file git resolves `path` to at `commit` (a single file, or
@@ -781,20 +781,20 @@ fn add_pinned_path(hub: &Git, commit: &str, path: &str, map: &mut BTreeMap<Strin
     }
 }
 
-/// The pinned path -> blob hash map for `slug`, computed fresh from the
+/// The pinned path -> blob hash map for `task name`, computed fresh from the
 /// commit `set_pins` last recorded (`None` if pins were never taken):
 /// the Lean package (`architecture/`, the suite files included), every
 /// `test_paths` entry of the suite and every fixture *at that commit*, and
-/// everything under `tasks/<slug>/`. A spike pins only
-/// `tasks/<slug>/` (spec §14): it never merges, so the project's tests are
+/// everything under `tasks/<task>/`. A spike pins only
+/// `tasks/<task>/` (spec §14): it never merges, so the project's tests are
 /// the worker's to change while exploring.
-pub fn pinned_files(hub: &Git, slug: &str) -> Option<BTreeMap<String, String>> {
-    let commit = hub.rev_parse(&format!("refs/dashboard/pins/{slug}"))?;
+pub fn pinned_files(hub: &Git, task_name: &str) -> Option<BTreeMap<String, String>> {
+    let commit = hub.rev_parse(&format!("refs/dashboard/pins/{task_name}"))?;
     let mut map = BTreeMap::new();
 
     // A spike pins no suite.
-    let worker_file = config::worker_tests_file(slug);
-    if !is_spike_at(hub, &commit, slug) {
+    let worker_file = config::worker_tests_file(task_name);
+    if !is_spike_at(hub, &commit, task_name) {
         if let Ok(suite) = suite_at(hub, &commit, None) {
             for test_path in &suite.test_paths {
                 add_pinned_path(hub, &commit, test_path, &mut map);
@@ -807,12 +807,12 @@ pub fn pinned_files(hub: &Git, slug: &str) -> Option<BTreeMap<String, String>> {
             }
         }
     }
-    add_pinned_path(hub, &commit, &format!("tasks/{slug}/"), &mut map);
+    add_pinned_path(hub, &commit, &format!("tasks/{task_name}/"), &mut map);
 
     // The architecture (architect-v3.md): the whole Lean package with its
     // suite files and every API's paths are the
     // director's and foreman's, never a worker's. A spike never merges.
-    if !is_spike_at(hub, &commit, slug) {
+    if !is_spike_at(hub, &commit, task_name) {
         add_pinned_path(hub, &commit, &format!("{}/", config::ARCH_DIR), &mut map);
         // The worker's own checks are its to write (spec §8.3).
         map.remove(&worker_file);
@@ -941,15 +941,15 @@ pub fn suite_at(hub: &Git, commit: &str, exporter: Option<&crate::lean::Exporter
         .ok_or_else(|| format!("no {} at {commit}", config::ARCH_LEAN_MANIFEST))
 }
 
-/// `tasks/<slug>/task.toml` at `commit`, if it exists and parses.
-pub fn task_config_at(hub: &Git, commit: &str, slug: &str) -> Option<config::TaskConfig> {
-    hub.show_file(commit, &format!("tasks/{slug}/task.toml"))
+/// `tasks/<task>/task.toml` at `commit`, if it exists and parses.
+pub fn task_config_at(hub: &Git, commit: &str, task_name: &str) -> Option<config::TaskConfig> {
+    hub.show_file(commit, &format!("tasks/{task_name}/task.toml"))
         .and_then(|text| config::task_config_from_str(&text).ok())
 }
 
-/// Whether `tasks/<slug>/task.toml` at `commit` declares `kind = "spike"`.
-pub fn is_spike_at(hub: &Git, commit: &str, slug: &str) -> bool {
-    hub.show_file(commit, &format!("tasks/{slug}/task.toml"))
+/// Whether `tasks/<task>/task.toml` at `commit` declares `kind = "spike"`.
+pub fn is_spike_at(hub: &Git, commit: &str, task_name: &str) -> bool {
+    hub.show_file(commit, &format!("tasks/{task_name}/task.toml"))
         .and_then(|text| config::task_config_from_str(&text).ok())
         .is_some_and(|cfg| cfg.kind == TaskKind::Spike)
 }
@@ -957,11 +957,11 @@ pub fn is_spike_at(hub: &Git, commit: &str, slug: &str) -> bool {
 
 
 /// Every pinned path that `candidate_commit` leaves missing or changed. A
-/// slug with no recorded pins has nothing to violate. A new file is never a
+/// task name with no recorded pins has nothing to violate. A new file is never a
 /// pins violation: whether the worker may add it is its scope's call
 /// (`scope_violations`, spec §8.3).
-pub fn check_pins(hub: &Git, slug: &str, candidate_commit: &str) -> Vec<String> {
-    let pinned = match pinned_files(hub, slug) {
+pub fn check_pins(hub: &Git, task_name: &str, candidate_commit: &str) -> Vec<String> {
+    let pinned = match pinned_files(hub, task_name) {
         Some(m) => m,
         None => return Vec::new(),
     };
@@ -996,11 +996,11 @@ pub struct Scope {
     pub run_set: Vec<String>,
 }
 
-/// The scope of `slug`'s worker at `tip`.
-pub fn scope_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Result<Scope, String> {
-    let cfg = task_config_at(hub, tip, slug).ok_or_else(|| format!("tasks/{slug}/task.toml missing or invalid at {tip}"))?;
+/// The scope of `task name`'s worker at `tip`.
+pub fn scope_at(hub: &Git, task_name: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Result<Scope, String> {
+    let cfg = task_config_at(hub, tip, task_name).ok_or_else(|| format!("tasks/{task_name}/task.toml missing or invalid at {tip}"))?;
     let e = exported_at(hub, tip, exporter)?.ok_or_else(|| format!("no {} at {tip}", config::ARCH_LEAN_MANIFEST))?;
-    let worker_file = config::worker_tests_file(slug);
+    let worker_file = config::worker_tests_file(task_name);
     let mut paths: Vec<String> = Vec::new();
     let mut why: Vec<String> = Vec::new();
     let mut add = |p: &String, w: &str| {
@@ -1034,7 +1034,7 @@ pub fn scope_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crate::lean:
 pub struct Workspace {
     pub scope: Scope,
     /// Read-only paths with why each is there, in order and deduplicated
-    /// against `scope.paths`: `architecture`, `tasks/<slug>`, `api <name>`
+    /// against `scope.paths`: `architecture`, `tasks/<task>`, `api <name>`
     /// (paths and impl files of every API a node in `modules` generates,
     /// consumes or refs), `files of <check>` for each run-set check,
     /// `fixture <name>` for each fixture a node of `modules` or a run-set
@@ -1043,10 +1043,10 @@ pub struct Workspace {
     pub readonly: Vec<(String, String)>,
 }
 
-/// The working tree of `slug`'s worker at `tip`: its scope plus what it
+/// The working tree of `task name`'s worker at `tip`: its scope plus what it
 /// reads (spec §21).
-pub fn workspace_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Result<Workspace, String> {
-    let scope = scope_at(hub, slug, tip, exporter)?;
+pub fn workspace_at(hub: &Git, task_name: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Result<Workspace, String> {
+    let scope = scope_at(hub, task_name, tip, exporter)?;
     let e = exported_at(hub, tip, exporter)?.ok_or_else(|| format!("no {} at {tip}", config::ARCH_LEAN_MANIFEST))?;
     let mut readonly: Vec<(String, String)> = Vec::new();
     let mut add = |p: &String, w: String| {
@@ -1055,7 +1055,7 @@ pub fn workspace_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crate::l
         }
     };
     add(&format!("{}/", config::ARCH_DIR), "architecture".into());
-    add(&format!("tasks/{slug}/"), format!("tasks/{slug}"));
+    add(&format!("tasks/{task_name}/"), format!("tasks/{task_name}"));
     for n in &scope.modules {
         for a in crate::arch::view_apis(&e.arch, &e.idls, n) {
             a.paths.iter().chain(&a.impls).for_each(|p| add(p, format!("api {}", a.name)));
@@ -1094,14 +1094,14 @@ impl Workspace {
     }
 }
 
-/// Opens the `files` of the checks `slug`'s worker declared, read from
+/// Opens the `files` of the checks `task name`'s worker declared, read from
 /// `snapshot` of its working tree (spec §21): each one no sparse pattern of
 /// `worktree` covers yet is added, so the worker's next `git add -A`
 /// stages it. Returns the paths opened; a full tree needs none.
 pub fn widen(
     hub: &Git,
     worktree: &Git,
-    slug: &str,
+    task_name: &str,
     snapshot: &str,
     exporter: Option<&crate::lean::Exporter>,
 ) -> Result<Vec<String>, String> {
@@ -1115,7 +1115,7 @@ pub fn widen(
         open.iter().any(|o| pat == *o || pat.starts_with(&format!("{o}/")))
     };
     let mut paths: Vec<String> = Vec::new();
-    for c in e.suite.from_file(&config::worker_tests_file(slug)) {
+    for c in e.suite.from_file(&config::worker_tests_file(task_name)) {
         for f in c.files.iter().filter(|f| !covered(f)) {
             if !paths.contains(f) {
                 paths.push(f.clone());
@@ -1141,17 +1141,17 @@ pub fn sparse_pattern(path: &str) -> String {
     out
 }
 
-/// Where `slug`'s foreman (or the director's send-back and contest
-/// reply) may write, read at `tip` (spec §17): its own `Tests/<slug>.lean`,
-/// `tasks/<slug>/`, the `files` of the checks in the task's run set, the
+/// Where `task name`'s foreman (or the director's send-back and contest
+/// reply) may write, read at `tip` (spec §17): its own `Tests/<task>.lean`,
+/// `tasks/<task>/`, the `files` of the checks in the task's run set, the
 /// APIs whose generator and consumer are both in its modules (their Lean
 /// file and paths), the frame of each of its modules (`Frames/<m>.lean`
 /// and its skeleton), every fixture one of its modules uses (every fixture
 /// with no modules), `test_paths` and the roadmap's `[player] lock_files`.
 /// Paths and directory prefixes.
-pub fn foreman_scope_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Vec<String> {
-    let mut out = vec![config::tests_file(slug), format!("tasks/{slug}/")];
-    let modules = task_config_at(hub, tip, slug).map(|c| c.modules).unwrap_or_default();
+pub fn foreman_scope_at(hub: &Git, task_name: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Vec<String> {
+    let mut out = vec![config::tests_file(task_name), format!("tasks/{task_name}/")];
+    let modules = task_config_at(hub, tip, task_name).map(|c| c.modules).unwrap_or_default();
     if let Ok(Some(e)) = exported_at(hub, tip, exporter) {
         let names: Vec<String> = if modules.is_empty() {
             e.suite.checks.iter().map(|c| c.name.clone()).collect()
@@ -1187,18 +1187,18 @@ pub fn foreman_scope_at(hub: &Git, slug: &str, tip: &str, exporter: Option<&crat
     out
 }
 
-/// What `candidate` (a worker's finish on `slug`) does beyond its scope at
+/// What `candidate` (a worker's finish on `task name`) does beyond its scope at
 /// `tip`: a check of its worker file that covers `all` or a node outside
 /// `modules`, then every changed path outside the scope (widened by the
 /// `files` of the candidate's own worker checks). Empty: within scope.
 pub fn scope_violations(
     hub: &Git,
-    slug: &str,
+    task_name: &str,
     tip: &str,
     candidate: &str,
     exporter: Option<&crate::lean::Exporter>,
 ) -> Vec<String> {
-    let scope = match scope_at(hub, slug, tip, exporter) {
+    let scope = match scope_at(hub, task_name, tip, exporter) {
         Ok(s) => s,
         Err(e) => return vec![e],
     };
@@ -1227,62 +1227,62 @@ pub fn scope_violations(
 }
 
 // --------------------------------------------------------------------------
-// Held finishes: refs/dashboard/held/<slug>, refs/dashboard/released/<slug>
+// Held finishes: refs/dashboard/held/<task>, refs/dashboard/released/<task>
 // (spec §20)
 // --------------------------------------------------------------------------
 
 /// Marks `commit`, a worker's finish failing only on checks impure on
 /// `main`, as held: neither imported nor rejected.
-pub fn set_held(hub: &Git, slug: &str, commit: &str) -> Result<(), String> {
-    hub.update_ref(&format!("refs/dashboard/held/{slug}"), commit)
+pub fn set_held(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> {
+    hub.update_ref(&format!("refs/dashboard/held/{task_name}"), commit)
         .map_err(|e| e.to_string())
 }
 
-pub fn held_commit(hub: &Git, slug: &str) -> Option<String> {
-    hub.rev_parse(&format!("refs/dashboard/held/{slug}"))
+pub fn held_commit(hub: &Git, task_name: &str) -> Option<String> {
+    hub.rev_parse(&format!("refs/dashboard/held/{task_name}"))
 }
 
-pub fn held_slugs(hub: &Git) -> Vec<String> {
+pub fn held_task_names(hub: &Git) -> Vec<String> {
     hub.for_each_ref("refs/dashboard/held/*")
         .into_iter()
         .filter_map(|(r, _)| r.strip_prefix("refs/dashboard/held/").map(str::to_string))
         .collect()
 }
 
-/// Releases `slug`'s hold. With `superseded`, the held commit is left
+/// Releases `task name`'s hold. With `superseded`, the held commit is left
 /// behind by a player merge of `main` into the branch: the worker rebases
 /// it, and until then that exact commit is ignored rather than rejected
 /// for diverging (`released_commit`).
-pub fn release_held(hub: &Git, slug: &str, superseded: bool) -> Result<(), String> {
-    if let Some(commit) = held_commit(hub, slug) {
+pub fn release_held(hub: &Git, task_name: &str, superseded: bool) -> Result<(), String> {
+    if let Some(commit) = held_commit(hub, task_name) {
         if superseded {
-            hub.update_ref(&format!("refs/dashboard/released/{slug}"), &commit)
+            hub.update_ref(&format!("refs/dashboard/released/{task_name}"), &commit)
                 .map_err(|e| e.to_string())?;
         }
-        hub.delete_ref(&format!("refs/dashboard/held/{slug}"))
+        hub.delete_ref(&format!("refs/dashboard/held/{task_name}"))
             .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-pub fn released_commit(hub: &Git, slug: &str) -> Option<String> {
-    hub.rev_parse(&format!("refs/dashboard/released/{slug}"))
+pub fn released_commit(hub: &Git, task_name: &str) -> Option<String> {
+    hub.rev_parse(&format!("refs/dashboard/released/{task_name}"))
 }
 
 // --------------------------------------------------------------------------
-// Spike base commit: refs/dashboard/base/<slug> (spec §14)
+// Spike base commit: refs/dashboard/base/<task> (spec §14)
 // --------------------------------------------------------------------------
 
 /// Records the commit a spike's claims are measured against: the tip at
 /// launch, which is `main`'s code plus the director's post. Set once and
 /// never moved, unlike pins, so every round compares against the same code.
-pub fn set_base(hub: &Git, slug: &str, commit: &str) -> Result<(), String> {
-    hub.update_ref(&format!("refs/dashboard/base/{slug}"), commit)
+pub fn set_base(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> {
+    hub.update_ref(&format!("refs/dashboard/base/{task_name}"), commit)
         .map_err(|e| e.to_string())
 }
 
-pub fn base_commit(hub: &Git, slug: &str) -> Option<String> {
-    hub.rev_parse(&format!("refs/dashboard/base/{slug}"))
+pub fn base_commit(hub: &Git, task_name: &str) -> Option<String> {
+    hub.rev_parse(&format!("refs/dashboard/base/{task_name}"))
 }
 
 // --------------------------------------------------------------------------
@@ -1306,7 +1306,7 @@ pub struct ClaimNote {
 /// copy `status` reads so it never parses markdown.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExplorationNote {
-    pub slug: String,
+    pub task_name: String,
     pub round: u32,
     pub question: String,
     pub answer: String,
@@ -1344,18 +1344,18 @@ pub fn latest_exploration(hub: &Git, tip: &str) -> Option<ExplorationNote> {
         .find_map(|c| exploration(hub, &c))
 }
 
-/// The newest round of `slug`'s spike at `commit`: the highest `<n>` among
-/// `tasks/<slug>/questions/<n>.toml` (0 before the post adds the first).
-pub fn spike_round(hub: &Git, commit: &str, slug: &str) -> u32 {
-    question_rounds(hub, commit, slug)
+/// The newest round of `task name`'s spike at `commit`: the highest `<n>` among
+/// `tasks/<task>/questions/<n>.toml` (0 before the post adds the first).
+pub fn spike_round(hub: &Git, commit: &str, task_name: &str) -> u32 {
+    question_rounds(hub, commit, task_name)
         .into_iter()
         .max()
         .unwrap_or(0)
 }
 
-/// Every `<n>` with a `tasks/<slug>/questions/<n>.toml` at `commit`.
-pub fn question_rounds(hub: &Git, commit: &str, slug: &str) -> Vec<u32> {
-    let prefix = format!("tasks/{slug}/questions/");
+/// Every `<n>` with a `tasks/<task>/questions/<n>.toml` at `commit`.
+pub fn question_rounds(hub: &Git, commit: &str, task_name: &str) -> Vec<u32> {
+    let prefix = format!("tasks/{task_name}/questions/");
     hub.ls_tree_files(commit, &prefix)
         .iter()
         .filter_map(|f| {
@@ -1368,11 +1368,11 @@ pub fn question_rounds(hub: &Git, commit: &str, slug: &str) -> Vec<u32> {
 }
 
 // --------------------------------------------------------------------------
-// Explored: refs/explored/<slug> (spec §14)
+// Explored: refs/explored/<task> (spec §14)
 // --------------------------------------------------------------------------
 
-/// Every slug currently explored (a concluded spike).
-pub fn explored_slugs(hub: &Git) -> Vec<String> {
+/// Every task name currently explored (a concluded spike).
+pub fn explored_task_names(hub: &Git) -> Vec<String> {
     hub.for_each_ref("refs/explored/*")
         .into_iter()
         .filter_map(|(refname, _)| {
@@ -1383,39 +1383,39 @@ pub fn explored_slugs(hub: &Git) -> Vec<String> {
         .collect()
 }
 
-pub fn is_explored(hub: &Git, slug: &str) -> bool {
-    hub.ref_exists(&format!("refs/explored/{slug}"))
+pub fn is_explored(hub: &Git, task_name: &str) -> bool {
+    hub.ref_exists(&format!("refs/explored/{task_name}"))
 }
 
 // --------------------------------------------------------------------------
-// Retired: refs/retired/<slug> (spec §8.1, §9)
+// Retired: refs/retired/<task> (spec §8.1, §9)
 // --------------------------------------------------------------------------
 
-/// Every slug currently retired.
-pub fn retired_slugs(hub: &Git) -> Vec<String> {
+/// Every task name currently retired.
+pub fn retired_task_names(hub: &Git) -> Vec<String> {
     hub.for_each_ref("refs/retired/*")
         .into_iter()
         .filter_map(|(refname, _)| refname.strip_prefix("refs/retired/").map(|s| s.to_string()))
         .collect()
 }
 
-pub fn is_retired(hub: &Git, slug: &str) -> bool {
-    hub.ref_exists(&format!("refs/retired/{slug}"))
+pub fn is_retired(hub: &Git, task_name: &str) -> bool {
+    hub.ref_exists(&format!("refs/retired/{task_name}"))
 }
 
-/// The retire marker commit's body (the post-mortem), if `slug` is retired.
-pub fn post_mortem(hub: &Git, slug: &str) -> Option<String> {
-    let sha = hub.rev_parse(&format!("refs/retired/{slug}"))?;
+/// The retire marker commit's body (the post-mortem), if `task name` is retired.
+pub fn post_mortem(hub: &Git, task_name: &str) -> Option<String> {
+    let sha = hub.rev_parse(&format!("refs/retired/{task_name}"))?;
     hub.commit_body(&sha)
 }
 
 // --------------------------------------------------------------------------
-// Accepted: `Task: <slug>` merges on main (spec §9, §11, §12)
+// Accepted: `Task: <task>` merges on main (spec §9, §11, §12)
 // --------------------------------------------------------------------------
 
 /// Walks `main_tip`'s first-parent history for merge commits with a
-/// `Task: <slug>` trailer line, returning slug -> merge commit sha. Only the
-/// first (most recent) merge found for a slug is kept — a slug is merged at
+/// `Task: <task>` trailer line, returning task name -> merge commit sha. Only the
+/// first (most recent) merge found for a task name is kept — a task name is merged at
 /// most once.
 pub fn accepted_tasks(hub: &Git, main_tip: &str) -> BTreeMap<String, String> {
     // %x01 separates the hash from the body; %x02 separates commits. Both are
@@ -1433,20 +1433,20 @@ pub fn accepted_tasks(hub: &Git, main_tip: &str) -> BTreeMap<String, String> {
             _ => continue,
         };
         let body = parts.next().unwrap_or("");
-        if let Some(slug) = task_trailer(body) {
-            map.entry(slug).or_insert_with(|| sha.to_string());
+        if let Some(task_name) = task_trailer(body) {
+            map.entry(task_name).or_insert_with(|| sha.to_string());
         }
     }
     map
 }
 
-/// The `Task: <slug>` trailer value from a commit body, if present.
+/// The `Task: <task>` trailer value from a commit body, if present.
 fn task_trailer(body: &str) -> Option<String> {
     for line in body.lines() {
         if let Some(rest) = line.strip_prefix("Task:") {
-            let slug = rest.trim();
-            if !slug.is_empty() {
-                return Some(slug.to_string());
+            let task_name = rest.trim();
+            if !task_name.is_empty() {
+                return Some(task_name.to_string());
             }
         }
     }
@@ -1465,15 +1465,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn task_trailer_extracts_slug() {
+    fn task_trailer_extracts_task_name() {
         assert_eq!(
             task_trailer("Merge task/foo\n\nTask: foo\n"),
             Some("foo".to_string())
         );
         assert_eq!(task_trailer("no trailer here"), None);
         assert_eq!(
-            task_trailer("Task:    padded-slug  \n"),
-            Some("padded-slug".to_string())
+            task_trailer("Task:    padded-task_name  \n"),
+            Some("padded-task_name".to_string())
         );
         assert_eq!(task_trailer("Task: \n"), None);
     }

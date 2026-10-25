@@ -36,7 +36,7 @@ open Kernel
 -- ===========================================================================
 
 /-- A ref name the player reads as a task, with a name outside the grammar
-(spec §8.1; the bad-slug row of spec §9 `plan`). -/
+(spec §8.1; the bad-name row of spec §9 `plan`). -/
 inductive Misnamed
   /-- The task name breaks the grammar of spec §8.1. -/
   | taskName (name : String)

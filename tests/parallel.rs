@@ -37,73 +37,73 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task(hub: &Git, slug: &str) -> TaskState {
+fn task(hub: &Git, task_name: &str) -> TaskState {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .into_iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
-    task(hub, slug).status
+fn task_status(hub: &Git, task_name: &str) -> Status {
+    task(hub, task_name).status
 }
 
 fn transitions(report: &TickReport) -> Vec<Transition> {
     report.imported.iter().map(|i| i.2).collect()
 }
 
-/// Plans `slug` and posts it with the task check `cmd`, in its own
-/// `architecture/Tests/<slug>.lean`: parallel posts never touch the same suite file.
-fn plan_and_post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, cmd: &str) {
+/// Plans `task name` and posts it with the task check `cmd`, in its own
+/// `architecture/Tests/<task>.lean`: parallel posts never touch the same suite file.
+fn plan_and_post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, cmd: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
-        &format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
-        &format!("plan: {slug}"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
+        &format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick");
     assert!(report.rejected.is_empty(), "{report}");
 
-    write_file(repo.path(), &format!("tasks/{slug}/prompt.md"), "do it\n");
+    write_file(repo.path(), &format!("tasks/{task_name}/prompt.md"), "do it\n");
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"{cmd}\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"{cmd}\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick");
     assert!(
         report.rejected.is_empty(),
-        "post: {slug} rejected: {report}"
+        "post: {task_name} rejected: {report}"
     );
     assert!(transitions(&report).contains(&Transition::Post), "{report}");
 }
 
 /// A worker finish writing `files` (one commit each), the last recorded
 /// as validated by hand.
-fn finish(home: &Home, hub: &Git, slug: &str, files: &[(&str, &str)]) {
+fn finish(home: &Home, hub: &Git, task_name: &str, files: &[(&str, &str)]) {
     let mut sha = String::new();
     for (file, content) in files {
-        sha = worker_commit(&home.hub(), slug, file, content, "finish work");
+        sha = worker_commit(&home.hub(), task_name, file, content, "finish work");
     }
-    records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(slug))
+    records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(task_name))
         .expect("record finish");
-    assert_eq!(task_status(hub, slug), Status::Tested);
+    assert_eq!(task_status(hub, task_name), Status::Tested);
 }
 
-fn accept(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> TickReport {
-    director_pull_task_branch(repo.path(), slug);
-    commit_empty(repo.path(), &format!("accept: {slug}"));
+fn accept(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) -> TickReport {
+    director_pull_task_branch(repo.path(), task_name);
+    commit_empty(repo.path(), &format!("accept: {task_name}"));
     player.tick().expect("accept tick")
 }
 
@@ -182,7 +182,7 @@ fn two_tasks_can_be_in_flight_at_once() {
             .sessions()
             .launched
             .iter()
-            .map(|l| l.slug.as_str())
+            .map(|l| l.task_name.as_str())
             .collect::<Vec<_>>(),
         vec!["a", "b"]
     );

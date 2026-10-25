@@ -4,7 +4,7 @@
 // increase path"). The player reads a marker by its subject's prefix
 // (`Marker::of`) and gates it with `gate`; `dashboard stage|unstage|accept|
 // retire|conclude`, run in the director clone, builds the marker on top of
-// the hub's tip of `task/<slug>` after the same gate, so an ill-timed one is
+// the hub's tip of `task/<task>` after the same gate, so an ill-timed one is
 // refused there with the player's own reason. `dashboard raise` commits the
 // budget edits of the director clone's working tree on top of the hub's
 // `main` once `raise::judge` passes them.
@@ -86,9 +86,9 @@ pub enum Gate {
     Refuse(Reason, String),
 }
 
-/// The gate for the director's `m` on `slug` (`ctx`: its situation, none
+/// The gate for the director's `m` on `task name` (`ctx`: its situation, none
 /// for a task the hub doesn't know), from `fsm::decide`.
-pub fn gate(m: Marker, slug: &str, ctx: Option<Ctx>) -> Gate {
+pub fn gate(m: Marker, task_name: &str, ctx: Option<Ctx>) -> Gate {
     let reason = match ctx.map(|c| fsm::decide(Actor::Director, m.mv(), c)) {
         Some(Verdict::Allow) => return Gate::Allow,
         Some(Verdict::Ignore | Verdict::Hold) => return Gate::Skip,
@@ -102,33 +102,33 @@ pub fn gate(m: Marker, slug: &str, ctx: Option<Ctx>) -> Gate {
         Marker::Stage | Marker::Unstage => {
             let needs = if m == Marker::Stage { Status::Ready } else { Status::Staged };
             let msg = if status != Some(needs) {
-                format!("{name}: task/{slug} is {shown} — only a {} task can be {name}d", needs.as_str())
+                format!("{name}: task/{task_name} is {shown} — only a {} task can be {name}d", needs.as_str())
             } else if m == Marker::Stage {
-                format!("stage: task/{slug} is a spike — it has no foreman to start")
+                format!("stage: task/{task_name} is a spike — it has no foreman to start")
             } else {
-                format!("unstage: task/{slug}'s foreman is already running — retire the task to stop it")
+                format!("unstage: task/{task_name}'s foreman is already running — retire the task to stop it")
             };
             (Reason::Plan, msg)
         }
         Marker::Accept => {
             let msg = if reason.is_some() && status == Some(Status::Tested) {
-                format!("accept: task/{slug} is a spike: it never merges into main (finish it with `conclude:`)")
+                format!("accept: task/{task_name} is a spike: it never merges into main (finish it with `conclude:`)")
             } else {
-                format!("accept: task/{slug} is {shown} — it must be tested before it can be accepted")
+                format!("accept: task/{task_name} is {shown} — it must be tested before it can be accepted")
             };
             (Reason::Accept, msg)
         }
         Marker::Conclude => {
             let msg = if reason == Some(Reason::Ownership) {
-                format!("conclude: task/{slug} is not a spike — an ordinary task is finished with `accept:`")
+                format!("conclude: task/{task_name} is not a spike — an ordinary task is finished with `accept:`")
             } else {
-                format!("conclude: task/{slug} is {shown} — a spike needs a validated finish before it can be concluded")
+                format!("conclude: task/{task_name} is {shown} — a spike needs a validated finish before it can be concluded")
             };
             (Reason::Accept, msg)
         }
         Marker::Retire => {
             let msg = format!(
-                "retire: task/{slug} is {shown} — retire is only allowed while pending/ready/orphaned (not posted or in flight), conflicted, contested or escalated"
+                "retire: task/{task_name} is {shown} — retire is only allowed while pending/ready/orphaned (not posted or in flight), conflicted, contested or escalated"
             );
             return Gate::Refuse(Reason::Retire, msg);
         }
@@ -138,8 +138,8 @@ pub fn gate(m: Marker, slug: &str, ctx: Option<Ctx>) -> Gate {
 
 /// The player's rejection of a `conclude:` on a spike with no verified
 /// answer at its tip.
-pub fn no_answer(slug: &str) -> String {
-    format!("conclude: task/{slug} has no verified answer recorded at its tip")
+pub fn no_answer(task_name: &str) -> String {
+    format!("conclude: task/{task_name} has no verified answer recorded at its tip")
 }
 
 /// A marker committed in the director clone, for the player to import.
@@ -158,46 +158,46 @@ pub struct Args {
 }
 
 /// Fetches the hub into `director` (its `hub` remote) and commits marker
-/// `m` on `task/<slug>`, on top of the hub's tip, once the player's gate
+/// `m` on `task/<task>`, on top of the hub's tip, once the player's gate
 /// allows it there. The body is `args.why`; an accept without one takes
 /// the foreman's latest accept report's why, a retire and a conclude
 /// need one. A conclude's answer is the player's verified one; a given
 /// answer must be it.
-pub fn run(hub: &Git, director: &Git, m: Marker, slug: &str, args: &Args) -> Result<Outcome, String> {
+pub fn run(hub: &Git, director: &Git, m: Marker, task_name: &str, args: &Args) -> Result<Outcome, String> {
     director
         .run(&["fetch", "--quiet", "hub"])
         .map_err(|e| format!("fetching the hub: {e}"))?;
     let hub_state = state::derive(hub, &|_| false)?;
-    match gate(m, slug, Ctx::of(&hub_state, slug)) {
+    match gate(m, task_name, Ctx::of(&hub_state, task_name)) {
         Gate::Allow => {}
         Gate::Skip => {
-            let status = hub_state.tasks.iter().find(|t| t.slug == slug).map_or("unknown", |t| t.status.as_str());
-            return Err(format!("{}: task/{slug} is {status}: the player ignores markers on it", m.name()));
+            let status = hub_state.tasks.iter().find(|t| t.task_name == task_name).map_or("unknown", |t| t.status.as_str());
+            return Err(format!("{}: task/{task_name} is {status}: the player ignores markers on it", m.name()));
         }
         Gate::Refuse(_, msg) => return Err(msg),
     }
     let tip = hub
-        .rev_parse(&format!("refs/heads/task/{slug}"))
-        .ok_or_else(|| format!("the hub has no task/{slug}"))?;
+        .rev_parse(&format!("refs/heads/task/{task_name}"))
+        .ok_or_else(|| format!("the hub has no task/{task_name}"))?;
     let why = args.why.as_deref().map(str::trim).filter(|w| !w.is_empty());
     let (head, body) = match m {
-        Marker::Stage | Marker::Unstage => (slug.to_string(), why.unwrap_or_default().to_string()),
+        Marker::Stage | Marker::Unstage => (task_name.to_string(), why.unwrap_or_default().to_string()),
         Marker::Accept => {
             let body = match why {
                 Some(w) => w.to_string(),
                 None => accept_why(hub, &tip).ok_or_else(|| {
-                    format!("accept: no foreman's accept report on task/{slug} to take the why from: pass --why")
+                    format!("accept: no foreman's accept report on task/{task_name} to take the why from: pass --why")
                 })?,
             };
-            (slug.to_string(), body)
+            (task_name.to_string(), body)
         }
         Marker::Retire => {
             let body = why.ok_or("retire needs --why: the post-mortem, the only record of why the task died")?;
-            (slug.to_string(), body.to_string())
+            (task_name.to_string(), body.to_string())
         }
         Marker::Conclude => {
-            let note = records::exploration(hub, &tip).ok_or_else(|| no_answer(slug))?;
-            let question = spike::read_question(hub, &tip, slug, note.round)?;
+            let note = records::exploration(hub, &tip).ok_or_else(|| no_answer(task_name))?;
+            let question = spike::read_question(hub, &tip, task_name, note.round)?;
             if let Some(given) = args.answer.as_deref().map(str::trim) {
                 if !question.allows(given) {
                     let mut allowed = question.answers.clone();
@@ -223,7 +223,7 @@ pub fn run(hub: &Git, director: &Git, m: Marker, slug: &str, args: &Args) -> Res
     let commit = director
         .run(&["commit-tree", &format!("{tip}^{{tree}}"), "-p", &tip, "-m", &message])
         .map_err(|e| e.to_string())?;
-    director.advance_branch(&format!("task/{slug}"), &tip, &commit, m.name())?;
+    director.advance_branch(&format!("task/{task_name}"), &tip, &commit, m.name())?;
     Ok(Outcome { commit, message })
 }
 
@@ -239,12 +239,12 @@ pub fn accept_why(hub: &Git, tip: &str) -> Option<String> {
         .and_then(|r| report::why_of(&r.text).map(str::to_string))
 }
 
-/// The subject of a raise: `raise(<slug>): <first line>` or `raise: …`,
+/// The subject of a raise: `raise(<task>): <first line>` or `raise: …`,
 /// read back by `raise::parse_reason`.
-pub fn raise_message(slug: Option<&str>, reason: &str) -> String {
+pub fn raise_message(task_name: Option<&str>, reason: &str) -> String {
     let reason = reason.trim();
     let (first, rest) = reason.split_once('\n').unwrap_or((reason, ""));
-    let subject = match slug {
+    let subject = match task_name {
         Some(s) => format!("raise({s}): {}", first.trim()),
         None => format!("raise: {}", first.trim()),
     };
@@ -265,7 +265,7 @@ pub struct Raised {
 /// `main` checked out at the hub's `main`, as a budget raise on top of it,
 /// once `raise::judge` passes them as the player will. The index and the
 /// working tree end up at the new commit.
-pub fn raise(hub: &Git, director: &Git, slug: Option<&str>, reason: &str, exporter: &Exporter) -> Result<Raised, String> {
+pub fn raise(hub: &Git, director: &Git, task_name: Option<&str>, reason: &str, exporter: &Exporter) -> Result<Raised, String> {
     if reason.trim().is_empty() {
         return Err("raise needs --reason: the measured overage, discussed with the operator".to_string());
     }
@@ -289,7 +289,7 @@ pub fn raise(hub: &Git, director: &Git, slug: Option<&str>, reason: &str, export
     if files.is_empty() {
         return Err(format!("nothing to raise: edit the budget fields in {}/ first", config::ARCH_DIR));
     }
-    let message = raise_message(slug, reason);
+    let message = raise_message(task_name, reason);
     let commit = commit_worktree(director, &main, &files, &message)?;
     let tree = director
         .rev_parse(&format!("{commit}:{}", config::ARCH_DIR))

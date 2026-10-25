@@ -44,63 +44,63 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
+fn task_status(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
-fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, task_toml: &str) {
+fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, task_toml: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         task_toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick should succeed");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
-/// Posts `slug` (already planned and `ready`) with a task check that fails
-/// until `feature-<slug>.txt` shows up (slug-specific, since an accepted
+/// Posts `task name` (already planned and `ready`) with a task check that fails
+/// until `feature-<task>.txt` shows up (task name-specific, since an accepted
 /// task's files land on `main` and a later task's branch is cut from it —
 /// two tasks sharing one filename would make the second's check pass before
 /// any work happened), and ticks (which also launches the worker, per step
 /// 6).
-fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
-    let feature = format!("src/feature-{slug}.txt");
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
+    let feature = format!("src/feature-{task_name}.txt");
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "do the thing\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"test -f {feature}\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"test -f {feature}\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick should succeed");
     assert_eq!(
         report.imported.len(),
         1,
-        "post: {slug} not imported: {report}"
+        "post: {task_name} not imported: {report}"
     );
 }
 
@@ -114,8 +114,8 @@ fn ensure_identity(dir: &Path) {
         .expect("disable gpgsign");
 }
 
-fn commit_in_clone(repo: &DirectorRepo, slug: &str, rel: &str, content: &str, msg: &str) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn commit_in_clone(repo: &DirectorRepo, task_name: &str, rel: &str, content: &str, msg: &str) -> String {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     ensure_identity(&dir);
     write_file(&dir, rel, content);
     commit(&dir, msg)
@@ -135,16 +135,16 @@ fn director_pull_main(repo: &Path) {
         .expect("fast-forward local main onto hub's main");
 }
 
-fn block_in_clone(repo: &DirectorRepo, slug: &str, msg: &str) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn block_in_clone(repo: &DirectorRepo, task_name: &str, msg: &str) -> String {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     ensure_identity(&dir);
     commit_empty(&dir, msg)
 }
 
-fn events_for(home: &Home, slug: &str, kind: EventKind) -> Vec<events::Event> {
+fn events_for(home: &Home, task_name: &str, kind: EventKind) -> Vec<events::Event> {
     events::read_all(home)
         .into_iter()
-        .filter(|e| e.kind == kind && e.slug.as_deref() == Some(slug))
+        .filter(|e| e.kind == kind && e.task_name.as_deref() == Some(task_name))
         .collect()
 }
 
@@ -160,16 +160,16 @@ fn player_tick_emits_the_full_set_of_director_relevant_events() {
     let hub = Git::new(home.hub());
     let mut player = open_player(&home);
 
-    // ---- DirectorRejected: an invalid slug (spec §9's plan row) ----
+    // ---- DirectorRejected: an invalid task name (spec §9's plan row) ----
     director_commit_on_branch(
         repo.path(),
-        "task/Bad_Slug",
-        "tasks/Bad_Slug/task.toml",
+        "task/Bad_Name",
+        "tasks/Bad_Name/task.toml",
         "title = \"Bad\"\nphase = \"p1\"\nmodules = [\"app\"]\n",
-        "plan: Bad_Slug",
+        "plan: Bad_Name",
     );
     player.tick().expect("tick should succeed");
-    let rejected = events_for(&home, "Bad_Slug", EventKind::DirectorRejected);
+    let rejected = events_for(&home, "Bad_Name", EventKind::DirectorRejected);
     assert_eq!(rejected.len(), 1, "{:?}", events::read_all(&home));
     assert!(
         rejected[0].message.contains("plan"),
@@ -470,8 +470,8 @@ fn a_session_dead_before_any_tick_saw_it_is_reported_once_per_launch() {
 }
 
 /// Plays the worker's `Stop`/`StopFailure` hook: `line` is what it writes.
-fn worker_stops(repo: &DirectorRepo, slug: &str, line: &str) -> std::path::PathBuf {
-    let marker = player::stop_marker(&paths::worker_clone(&repo.director_path(), slug))
+fn worker_stops(repo: &DirectorRepo, task_name: &str, line: &str) -> std::path::PathBuf {
+    let marker = player::stop_marker(&paths::worker_clone(&repo.director_path(), task_name))
         .expect("stop marker path");
     std::fs::write(&marker, format!("{line}\n")).expect("write stop marker");
     marker

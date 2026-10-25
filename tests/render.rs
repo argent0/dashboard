@@ -40,54 +40,54 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-/// Plans `slug` on a fresh `task/<slug>` branch (no deps) and ticks.
-fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
+/// Plans `task name` on a fresh `task/<task>` branch (no deps) and ticks.
+fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
-        &format!("title = \"{slug} title\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
-        &format!("plan: {slug}"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
+        &format!("title = \"{task_name} title\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick should succeed");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
-/// Posts `slug` with a task check that fails until `src/feature.txt` exists, and
+/// Posts `task name` with a task check that fails until `src/feature.txt` exists, and
 /// ticks (which also launches the worker, via `NullSessions`).
-fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "do the thing\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug} title\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name} title\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick should succeed");
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
     assert!(report.errors.is_empty(), "{report}");
 }
 
 /// Simulates the worker's finish commit directly in the clone the player
 /// created (`paths::worker_clone`) — the player fetches from that clone
 /// itself (spec's "provenance by fetch source"), no push needed.
-fn finish(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn finish(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     let git = Git::new(&dir);
     git.run(&["config", "user.name", "Test Worker"])
         .expect("set user.name");

@@ -1059,11 +1059,11 @@ impl Runner {
 
 
 
-    /// The task check of `slug` at `commit` (spec §6.3), run once: every
-    /// check in `architecture/Tests/<slug>.lean`. Errors (not a
+    /// The task check of `task name` at `commit` (spec §6.3), run once: every
+    /// check in `architecture/Tests/<task>.lean`. Errors (not a
     /// `CheckResult`) when there's nothing to run.
-    pub fn run_task_check(&self, commit: &str, slug: &str) -> Result<Vec<CheckResult>, String> {
-        let tests_path = config::tests_file(slug);
+    pub fn run_task_check(&self, commit: &str, task_name: &str) -> Result<Vec<CheckResult>, String> {
+        let tests_path = config::tests_file(task_name);
         let suite = crate::records::suite_at(&self.hub, commit, Some(&self.exporter))?;
         let checks: Vec<Check> = suite.from_file(&tests_path).into_iter().cloned().collect();
         if checks.is_empty() {

@@ -61,13 +61,13 @@ fn director_repo_with_docs_paths() -> DirectorRepo {
     repo
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
+fn task_status(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
@@ -216,7 +216,7 @@ fn plan_happy_path() {
 }
 
 #[test]
-fn plan_rejects_bad_slug() {
+fn plan_rejects_bad_task_name() {
     let repo = director_repo();
     let (_home_dir, home) = init_hub(&repo);
     let hub = Git::new(home.hub());
@@ -224,16 +224,16 @@ fn plan_rejects_bad_slug() {
 
     director_commit_on_branch(
         repo.path(),
-        "task/Bad_Slug",
-        "tasks/Bad_Slug/task.toml",
+        "task/Bad_Name",
+        "tasks/Bad_Name/task.toml",
         "title = \"Bad\"\n",
-        "plan: bad slug",
+        "plan: bad name",
     );
 
     let report = player.tick().expect("tick should succeed");
     assert_eq!(report.rejected.len(), 1, "{report}");
     assert_eq!(report.rejected[0].reason, Reason::Plan);
-    assert!(!hub.ref_exists("refs/heads/task/Bad_Slug"));
+    assert!(!hub.ref_exists("refs/heads/task/Bad_Name"));
 }
 
 #[test]
@@ -864,7 +864,7 @@ fn dashboard_raise_commits_only_a_budget_raise_on_main() {
     let base = repo.git().rev_parse("HEAD").unwrap();
     let scratch = TempDir::new().unwrap();
     let exporter = dashboard::lean::Exporter::new(scratch.path().to_path_buf(), dashboard::sandbox::Sandbox::off());
-    let raise = |slug: Option<&str>, reason: &str| dashboard::marker::raise(&hub, &repo.git(), slug, reason, &exporter);
+    let raise = |task_name: Option<&str>, reason: &str| dashboard::marker::raise(&hub, &repo.git(), task_name, reason, &exporter);
     let arch = "architecture/Architecture.lean";
 
     let err = raise(None, "x").unwrap_err();

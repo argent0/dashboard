@@ -62,18 +62,18 @@ tasks and check retries.
    once. For hardware or host milestones (locked phone, dropped adb, GPU
    results the operator must produce) the run fails environmentally and a
    `block:` escalates the task, so the only exit was retire + replan + new
-   slug. Ask: `needs_operator = true` in `task.toml`; validated as usual but
-   no launch until `dashboard go <slug>`; status shows `posted (waiting for
+   task name. Ask: `needs_operator = true` in `task.toml`; validated as usual but
+   no launch until `dashboard go <task>`; status shows `posted (waiting for
    operator)`. The operator action is recorded, so no trust issue.
 2. **Resumable environmental block.** Escalated tasks are never resumed. A
    worker-marked `block(env):` could park the task as `paused` until
-   `dashboard resume <slug>`, capped (one resume per task, or only when the
+   `dashboard resume <task>`, capped (one resume per task, or only when the
    operator classifies it) so it can't resume a flailing worker. Also fits a
    disk-quota build failure a worker reported as `unsure`. (Only the
    relaunch-limit escalation is resettable today.)
 3. **Exit for a posted task whose session is dead.** `retire` is refused for
    posted tasks, so the only way out was `relaunch` (against real hardware)
-   then a hand-made `block:`. Ask for one of: `dashboard abandon <slug>`
+   then a hand-made `block:`. Ask for one of: `dashboard abandon <task>`
    (escalates with a recorded reason), auto-escalate after N minutes dead, or
    `relaunch --no-agent`.
 4. **Dry run for director commits.** The rules are learned by rejection (a
@@ -81,7 +81,7 @@ tasks and check retries.
    hardware run; `retire:` only on some states; `main` only takes
    `roadmap.toml` and `docs_paths`). Ask: `dashboard lint [<ref>]`, a pure read
    saying what the player would make of unimported commits. Could also flag
-   phase goals naming retired or unknown slugs.
+   phase goals naming retired or unknown task names.
 5. **Show import status.** Imports take 20-90 s; meanwhile `wait` replays old
    events and a not-yet-imported replan leaves the wrong task `ready` and
    postable. Ask: status shows "imported up to <sha>, N commits pending"
@@ -90,12 +90,12 @@ tasks and check retries.
    `wait --since <seq>` to avoid replayed history.
 6. **Evidence with a block.** Evidence the worker gathered (e.g. an
    accessibility-tree proof) is invisible to the hub; the workaround is the
-   empty `block:` commit body. Ask: a reserved `blocks/<slug>.md` imported on
+   empty `block:` commit body. Ask: a reserved `blocks/<task>.md` imported on
    a block without counting as a finish, or at least document the convention
    in the worker preamble.
 7. **Adopt operator work done outside the loop.** Landing a hand-written
    scraper took a "cherry-pick these commits" task plus the full cycle. Ask:
-   `dashboard adopt <slug> --from <ref>` treating a local branch as the finish
+   `dashboard adopt <task> --from <ref>` treating a local branch as the finish
    claim, still on a posted task whose check fails first and still gated by
    the suite, so it can't bypass checks.
 
@@ -105,8 +105,8 @@ tasks and check retries.
   inside `tick` still stops the heartbeat, so `wait`/`status` say "player
   doesn't seem to be running" past 30 s and every other import, retire and
   event waits. Write the heartbeat from a separate thread, or record "busy:
-  <check> on <slug> since <ts>" so `status`/`wait` show "running check X on
-  <slug> for 12 min". Show the player's pid and project too (two players ran
+  <check> on <task> since <ts>" so `status`/`wait` show "running check X on
+  <task> for 12 min". Show the player's pid and project too (two players ran
   on one machine; only `/proc/<pid>/cwd` told them apart).
 - **Concurrent checks.** Longer term: run checks for different tasks
   concurrently so one slow task doesn't stall imports for everyone.

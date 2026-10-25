@@ -123,8 +123,7 @@ Then:
   a marker whose body names the checks to drop (today a `dashboard-foreman-reports`
   note); a marker's text is its subject after `<marker>:`, a contest's why its body; a
   planner commit with the `continue` marker declares its task again.
-- Rust follows the git layer when items 3 and 4 touch those files: `slug` (1,341 uses in
-  `src/`) becomes `TaskName`; the player's identity, spelled `dashboard-player`
+- Rust follows the git layer when items 3 and 4 touch those files: the player's identity, spelled `dashboard-player`
   (`spike.rs:175`, `git.rs:448`, `player.rs` `TREE_IDENTITY`) and `dashboard`
   (`queue.rs:90`), follows `Author.encode`; the fetch refspecs (`Player::fetch`,
   `import_worker`, `import_foreman`) follow `Ref.encode`.

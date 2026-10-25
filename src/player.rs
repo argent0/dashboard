@@ -46,27 +46,27 @@ use std::process::{Command, Stdio};
 // --------------------------------------------------------------------------
 
 pub trait Sessions {
-    fn alive(&self, slug: &str) -> bool;
+    fn alive(&self, task_name: &str) -> bool;
     /// Starts the worker's session: `agent_cmd` run in `clone_dir` with
     /// `prompt_file`'s contents as its first message (spec §9's launch row).
     fn launch(
         &mut self,
-        slug: &str,
+        task_name: &str,
         clone_dir: &Path,
         agent_cmd: &str,
         prompt_file: &Path,
     ) -> Result<(), String>;
-    fn send(&mut self, slug: &str, message: &str);
-    fn kill(&mut self, slug: &str);
+    fn send(&mut self, task_name: &str, message: &str);
+    fn kill(&mut self, task_name: &str);
     /// The session's visible screen, or `None` when it can't be read (the
     /// session is gone): what pane-staleness idle detection hashes.
-    fn capture(&self, slug: &str) -> Option<String>;
+    fn capture(&self, task_name: &str) -> Option<String>;
     /// Clears away a dead session. A session's pane outlives its command
     /// (tmux's `remain-on-exit`), so a crash's last output survives until
     /// this reads it, with the exit status, and ends the session (freeing
     /// its name for a relaunch). `None` when there's nothing to reap: no
     /// such session, or a live one (never touched).
-    fn reap(&mut self, slug: &str) -> Option<Remains>;
+    fn reap(&mut self, task_name: &str) -> Option<Remains>;
 }
 
 /// What a dead session left behind (`Sessions::reap`).
@@ -83,13 +83,13 @@ pub struct Remains {
 /// A `Sessions` that records every `launch`/`send`/`kill` call so tests can
 /// assert on them instead of touching tmux, with a configurable `alive` set
 /// so a test can mark a session dead again (or never alive at all) to drive
-/// the relaunch/no-relaunch paths. `launch` inserts the slug into `alive`
+/// the relaunch/no-relaunch paths. `launch` inserts the task name into `alive`
 /// (unless it's in `stillborn`: a session that dies before any tick sees
 /// it); `kill` removes it — a test after that point can remove it directly
 /// too, to simulate a session dying on its own. `panes` is what `capture`
 /// returns per live session (a live one missing from it shows ""). A dead
 /// session whose pane lingers is one in `lingering` (and not in `alive`):
-/// what `reap` returns once, recording the slug in `reaped`. A launch or
+/// what `reap` returns once, recording the task name in `reaped`. A launch or
 /// kill clears it, as replacing or killing the tmux session would.
 #[derive(Debug, Default)]
 pub struct NullSessions {
@@ -105,59 +105,59 @@ pub struct NullSessions {
 
 #[derive(Debug, Clone)]
 pub struct LaunchCall {
-    pub slug: String,
+    pub task_name: String,
     pub clone_dir: PathBuf,
     pub agent_cmd: String,
     pub prompt_file: PathBuf,
 }
 
 impl Sessions for NullSessions {
-    fn alive(&self, slug: &str) -> bool {
-        self.alive.contains(slug)
+    fn alive(&self, task_name: &str) -> bool {
+        self.alive.contains(task_name)
     }
 
     fn launch(
         &mut self,
-        slug: &str,
+        task_name: &str,
         clone_dir: &Path,
         agent_cmd: &str,
         prompt_file: &Path,
     ) -> Result<(), String> {
         self.launched.push(LaunchCall {
-            slug: slug.to_string(),
+            task_name: task_name.to_string(),
             clone_dir: clone_dir.to_path_buf(),
             agent_cmd: agent_cmd.to_string(),
             prompt_file: prompt_file.to_path_buf(),
         });
-        self.lingering.remove(slug);
-        if !self.stillborn.contains(slug) {
-            self.alive.insert(slug.to_string());
+        self.lingering.remove(task_name);
+        if !self.stillborn.contains(task_name) {
+            self.alive.insert(task_name.to_string());
         }
         Ok(())
     }
 
-    fn send(&mut self, slug: &str, message: &str) {
-        self.sent.push((slug.to_string(), message.to_string()));
+    fn send(&mut self, task_name: &str, message: &str) {
+        self.sent.push((task_name.to_string(), message.to_string()));
     }
 
-    fn kill(&mut self, slug: &str) {
-        self.killed.push(slug.to_string());
-        self.alive.remove(slug);
-        self.lingering.remove(slug);
+    fn kill(&mut self, task_name: &str) {
+        self.killed.push(task_name.to_string());
+        self.alive.remove(task_name);
+        self.lingering.remove(task_name);
     }
 
-    fn capture(&self, slug: &str) -> Option<String> {
+    fn capture(&self, task_name: &str) -> Option<String> {
         self.alive
-            .contains(slug)
-            .then(|| self.panes.get(slug).cloned().unwrap_or_default())
+            .contains(task_name)
+            .then(|| self.panes.get(task_name).cloned().unwrap_or_default())
     }
 
-    fn reap(&mut self, slug: &str) -> Option<Remains> {
-        if self.alive.contains(slug) {
+    fn reap(&mut self, task_name: &str) -> Option<Remains> {
+        if self.alive.contains(task_name) {
             return None;
         }
-        let remains = self.lingering.remove(slug)?;
-        self.reaped.push(slug.to_string());
+        let remains = self.lingering.remove(task_name)?;
+        self.reaped.push(task_name.to_string());
         Some(remains)
     }
 }
@@ -179,8 +179,8 @@ impl TmuxSessions {
 }
 
 impl Sessions for TmuxSessions {
-    fn alive(&self, slug: &str) -> bool {
-        state::tmux_alive(&state::tmux_session_name(&self.project, slug))
+    fn alive(&self, task_name: &str) -> bool {
+        state::tmux_alive(&state::tmux_session_name(&self.project, task_name))
     }
 
     /// `tmux new-session -d -s <name> -c <clone_dir> sh -c '<agent_cmd>
@@ -194,12 +194,12 @@ impl Sessions for TmuxSessions {
     /// the name (a relaunch before the player reaped it) is killed first.
     fn launch(
         &mut self,
-        slug: &str,
+        task_name: &str,
         clone_dir: &Path,
         agent_cmd: &str,
         prompt_file: &Path,
     ) -> Result<(), String> {
-        let name = state::tmux_session_name(&self.project, slug);
+        let name = state::tmux_session_name(&self.project, task_name);
         let clone_str = clone_dir
             .to_str()
             .ok_or_else(|| format!("{} is not valid UTF-8", clone_dir.display()))?;
@@ -207,8 +207,8 @@ impl Sessions for TmuxSessions {
             .to_str()
             .ok_or_else(|| format!("{} is not valid UTF-8", prompt_file.display()))?;
         let inner = format!("{agent_cmd} \"$(cat {})\"", shell_quote(prompt_str));
-        if !self.alive(slug) {
-            self.kill(slug);
+        if !self.alive(task_name) {
+            self.kill(task_name);
         }
         let target = format!("={name}:");
         let status = Command::new("tmux")
@@ -246,8 +246,8 @@ impl Sessions for TmuxSessions {
     /// `send-keys Enter`. Errors (e.g. the session died) are logged to
     /// stderr and otherwise ignored — a relay to a dead session isn't a
     /// player-fatal error.
-    fn send(&mut self, slug: &str, message: &str) {
-        let name = state::tmux_session_name(&self.project, slug);
+    fn send(&mut self, task_name: &str, message: &str) {
+        let name = state::tmux_session_name(&self.project, task_name);
         let buf = format!("dash-{name}");
 
         let child = Command::new("tmux")
@@ -305,8 +305,8 @@ impl Sessions for TmuxSessions {
     /// `tmux kill-session`, ignoring "no such session" (and any other
     /// failure — a task being killed twice, or a session that already died
     /// on its own, are both fine outcomes here).
-    fn kill(&mut self, slug: &str) {
-        let name = state::tmux_session_name(&self.project, slug);
+    fn kill(&mut self, task_name: &str) {
+        let name = state::tmux_session_name(&self.project, task_name);
         let _ = Command::new("tmux")
             .args(["kill-session", "-t", &format!("={name}")])
             .output();
@@ -315,8 +315,8 @@ impl Sessions for TmuxSessions {
     /// `tmux capture-pane -p -t =<name>:` (like `send`, a pane target: a
     /// bare `=<name>` doesn't resolve to a pane here either). Only the
     /// visible screen, no scrollback, no escape sequences.
-    fn capture(&self, slug: &str) -> Option<String> {
-        let name = state::tmux_session_name(&self.project, slug);
+    fn capture(&self, task_name: &str) -> Option<String> {
+        let name = state::tmux_session_name(&self.project, task_name);
         let out = Command::new("tmux")
             .args(["capture-pane", "-p", "-t", &format!("={name}:")])
             .output()
@@ -331,8 +331,8 @@ impl Sessions for TmuxSessions {
     /// scrolled off the screen when tmux wrote its own "Pane is dead" line,
     /// which is dropped) and `#{pane_dead_status}`/`#{pane_dead_signal}`,
     /// then `kill-session`.
-    fn reap(&mut self, slug: &str) -> Option<Remains> {
-        let name = state::tmux_session_name(&self.project, slug);
+    fn reap(&mut self, task_name: &str) -> Option<Remains> {
+        let name = state::tmux_session_name(&self.project, task_name);
         let target = format!("={name}:");
         let out = Command::new("tmux")
             .args([
@@ -367,7 +367,7 @@ impl Sessions for TmuxSessions {
                 }
                 lines.join("\n")
             });
-        self.kill(slug);
+        self.kill(task_name);
         Some(Remains {
             screen,
             status,
@@ -577,10 +577,10 @@ fn hide_from_git(clone_dir: &Path) -> Result<(), String> {
 /// worker finish/block commits via `Transition::Finish`/`Block`). `merges`
 /// carries a short human line per unblock-merge attempt, success or failure
 /// (spec §11) — there's no reason to model it more richly than the CLI's
-/// report needs. `escalated` is `(slug, cause)` for a send-back that would
+/// report needs. `escalated` is `(task name, cause)` for a send-back that would
 /// exceed `max_review_rounds` (spec §10): the offending commit is
 /// deliberately not imported and not recorded as a rejection, so it needs
-/// its own place in the report. `launched` is every slug a worker session
+/// its own place in the report. `launched` is every task name a worker session
 /// was started for this tick (spec §9's launch row); `errors` is everything
 /// that went wrong outside the reject/relay machinery — a launch attempt
 /// whose task check now unexpectedly passes, a leftover clone directory, or
@@ -592,14 +592,14 @@ pub struct TickReport {
     pub rejected: Vec<RejectionRecord>,
     pub merges: Vec<String>,
     pub escalated: Vec<(String, String)>,
-    /// Accepts stopped at a merge conflict with `main`: (slug, message).
+    /// Accepts stopped at a merge conflict with `main`: (task name, message).
     pub conflicts: Vec<(String, String)>,
-    /// Accepts whose merge with `main` failed the suite: (slug, message).
+    /// Accepts whose merge with `main` failed the suite: (task name, message).
     pub merge_failed: Vec<(String, String)>,
     pub launched: Vec<String>,
     /// Foremen started this tick (spec §17).
     pub foremen_launched: Vec<String>,
-    /// Reports foremen handed the player this tick: (slug, report).
+    /// Reports foremen handed the player this tick: (task name, report).
     pub foreman_reports: Vec<(String, records::ForemanReport)>,
     /// `main`'s impure checks, when newly found (spec §20): one line each.
     pub main_impure: Vec<String>,
@@ -609,7 +609,7 @@ pub struct TickReport {
     /// `main`'s suite fails, when newly found on a tip: its summary.
     pub main_failing: Vec<String>,
     /// Finishes and accepts held because they fail only on checks already
-    /// impure or failing on `main`, or late while `main` is: (slug, message).
+    /// impure or failing on `main`, or late while `main` is: (task name, message).
     pub held: Vec<(String, String)>,
     pub errors: Vec<String>,
 }
@@ -650,23 +650,23 @@ impl fmt::Display for TickReport {
                 rej.message
             ));
         }
-        for (slug, cause) in &self.escalated {
-            lines.push(format!("escalated {slug}: {cause}"));
+        for (task_name, cause) in &self.escalated {
+            lines.push(format!("escalated {task_name}: {cause}"));
         }
-        for (slug, msg) in &self.conflicts {
-            lines.push(format!("conflict {slug}: {msg}"));
+        for (task_name, msg) in &self.conflicts {
+            lines.push(format!("conflict {task_name}: {msg}"));
         }
-        for (slug, msg) in &self.merge_failed {
-            lines.push(format!("merge failed {slug}: {}", first_line(msg)));
+        for (task_name, msg) in &self.merge_failed {
+            lines.push(format!("merge failed {task_name}: {}", first_line(msg)));
         }
-        for slug in &self.launched {
-            lines.push(format!("launched {slug}"));
+        for task_name in &self.launched {
+            lines.push(format!("launched {task_name}"));
         }
-        for slug in &self.foremen_launched {
-            lines.push(format!("launched foreman {slug}"));
+        for task_name in &self.foremen_launched {
+            lines.push(format!("launched foreman {task_name}"));
         }
-        for (slug, r) in &self.foreman_reports {
-            lines.push(format!("foreman {slug} reported: {}", r.verdict));
+        for (task_name, r) in &self.foreman_reports {
+            lines.push(format!("foreman {task_name} reported: {}", r.verdict));
         }
         for line in &self.main_impure {
             lines.push(format!("main impure: {line}"));
@@ -677,8 +677,8 @@ impl fmt::Display for TickReport {
         for line in &self.main_failing {
             lines.push(format!("main failing: {}", first_line(line)));
         }
-        for (slug, msg) in &self.held {
-            lines.push(format!("held {slug}: {msg}"));
+        for (task_name, msg) in &self.held {
+            lines.push(format!("held {task_name}: {msg}"));
         }
         lines.extend(self.merges.iter().cloned());
         for err in &self.errors {
@@ -697,7 +697,7 @@ fn short(sha: &str) -> &str {
 // boundary, just before it pastes the step (spec §5)
 // --------------------------------------------------------------------------
 
-/// How a foreman's tree reaches `origin/task/<slug>`.
+/// How a foreman's tree reaches `origin/task/<task>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TreeSync {
     /// A fast-forward: the hub built on what the foreman has.
@@ -710,8 +710,8 @@ enum TreeSync {
 
 impl TreeSync {
     /// The templates of `section` for this sync: the one saying the player
-    /// did it (`{slug}` `{tip}`), and the one handing it to the foreman
-    /// (`{slug}`).
+    /// did it (`{task_name}` `{tip}`), and the one handing it to the foreman
+    /// (`{task_name}`).
     fn templates(self, section: &str) -> (String, String) {
         let (done, todo) = match self {
             TreeSync::Forward => ("synced", "sync-forward"),
@@ -732,12 +732,12 @@ const TREE_IDENTITY: &[(&str, &str)] = &[
 ];
 
 /// Brings `dir`, a foreman's worktree on `branch`, to the hub's
-/// `task/<slug>` by `how`, and returns its new HEAD. It acts only on a
+/// `task/<task>` by `how`, and returns its new HEAD. It acts only on a
 /// clean tree (no change to a tracked file, no untracked file outside the
 /// ignored ones) still on `branch`, and only by a fast-forward, a rebase
 /// without conflicts or a reset; a rebase that conflicts is aborted, so the
 /// tree stays as the foreman left it. `None` leaves the sync to the foreman.
-fn sync_tree(dir: &Path, branch: &str, slug: &str, how: TreeSync) -> Option<String> {
+fn sync_tree(dir: &Path, branch: &str, task_name: &str, how: TreeSync) -> Option<String> {
     if !dir.exists() {
         return None;
     }
@@ -755,7 +755,7 @@ fn sync_tree(dir: &Path, branch: &str, slug: &str, how: TreeSync) -> Option<Stri
     if !status.is_empty() {
         return None;
     }
-    let target = format!("origin/task/{slug}");
+    let target = format!("origin/task/{task_name}");
     match how {
         TreeSync::Forward => run(&["merge", "--quiet", "--ff-only", &target]).ok()?,
         TreeSync::Rebase => {
@@ -784,7 +784,7 @@ pub struct Player<S: Sessions> {
     project: String,
     runner: checks::Runner,
     sessions: S,
-    /// Every slug's status as of the end of the last tick that ran
+    /// Every task name's status as of the end of the last tick that ran
     /// `emit_events`, persisted to `home.player_state()` so a restart
     /// doesn't re-emit events for statuses the director has already been
     /// told about (step 7).
@@ -813,7 +813,7 @@ pub struct Player<S: Sessions> {
     /// The last stale-base commit of each foreman the player told to
     /// rebase (`import_foreman`), so it says so once, not every tick.
     foreman_rebase_told: BTreeMap<String, String>,
-    /// The foreman commit last told it is held (`fsm::Verdict::Hold`), per slug.
+    /// The foreman commit last told it is held (`fsm::Verdict::Hold`), per task name.
     foreman_hold_told: BTreeMap<String, String>,
     /// The fingerprint of the last sandbox policy that passed its
     /// preflight, so a tick re-runs it only when `[sandbox]` changes.
@@ -837,7 +837,7 @@ pub struct Player<S: Sessions> {
     /// What `main`'s suite verdict was last reported for (tip, policy and
     /// impure checks), so it's reported once, not every tick.
     main_told: Option<String>,
-    /// Per slug, the (accept candidate, main tip) last held in `land`: the
+    /// Per task name, the (accept candidate, main tip) last held in `land`: the
     /// director hears about it once, and it isn't re-merged and re-run every
     /// tick while `main` stays the same. (Held finishes live in the hub:
     /// `records::held_commit`.)
@@ -988,22 +988,22 @@ impl<S: Sessions> Player<S> {
     /// tells the worker to rebase its finish onto it. A branch that already
     /// has `main` is just un-held: its finish is judged normally.
     fn release_held(&mut self, report: &mut TickReport) -> Result<(), String> {
-        for slug in records::held_slugs(&self.hub) {
-            let Some(candidate) = records::held_commit(&self.hub, &slug) else {
+        for task_name in records::held_task_names(&self.hub) {
+            let Some(candidate) = records::held_commit(&self.hub, &task_name) else {
                 continue;
             };
-            let tip = self.hub.rev_parse(&format!("refs/heads/task/{slug}"));
-            if self.held_reason(&self.run_task_set(&slug, &candidate, tip.as_deref())).is_some() {
+            let tip = self.hub.rev_parse(&format!("refs/heads/task/{task_name}"));
+            if self.held_reason(&self.run_task_set(&task_name, &candidate, tip.as_deref())).is_some() {
                 continue;
             }
-            let hub_ref = format!("refs/heads/task/{slug}");
+            let hub_ref = format!("refs/heads/task/{task_name}");
             let Some(tip) = self.hub.rev_parse(&hub_ref) else {
-                records::release_held(&self.hub, &slug, false)?;
+                records::release_held(&self.hub, &task_name, false)?;
                 continue;
             };
             let main_tip = self.main_verified.clone();
             if self.hub.is_ancestor(&main_tip, &tip) {
-                records::release_held(&self.hub, &slug, false)?;
+                records::release_held(&self.hub, &task_name, false)?;
                 continue;
             }
             let (tree, conflicts) = self
@@ -1013,9 +1013,9 @@ impl<S: Sessions> Player<S> {
             if !conflicts.is_empty() {
                 // Judged as it stands from the next tick on; the worker can
                 // contest what fails.
-                records::release_held(&self.hub, &slug, false)?;
+                records::release_held(&self.hub, &task_name, false)?;
                 report.errors.push(format!(
-                    "task/{slug}: main is clean again, but merging it in to release the held finish conflicts in {}",
+                    "task/{task_name}: main is clean again, but merging it in to release the held finish conflicts in {}",
                     conflicts.join(", ")
                 ));
                 continue;
@@ -1025,7 +1025,7 @@ impl<S: Sessions> Player<S> {
                 .commit_tree(
                     &tree,
                     &[&tip, &main_tip],
-                    &format!("Merge main into task/{slug}"),
+                    &format!("Merge main into task/{task_name}"),
                 )
                 .map_err(|e| e.to_string())?;
             self.hub
@@ -1036,21 +1036,21 @@ impl<S: Sessions> Player<S> {
                 &sync,
                 Actor::Player,
                 Transition::SyncRevision,
-                Some(&slug),
+                Some(&task_name),
             )?;
-            self.pin(&slug, &sync, report)?;
-            records::release_held(&self.hub, &slug, true)?;
+            self.pin(&task_name, &sync, report)?;
+            records::release_held(&self.hub, &task_name, true)?;
             report
                 .imported
                 .push((hub_ref, sync.clone(), Transition::SyncRevision));
             report.held.push((
-                slug.clone(),
-                format!("released: main is clean and merged into task/{slug}; the worker rebases its finish"),
+                task_name.clone(),
+                format!("released: main is clean and merged into task/{task_name}; the worker rebases its finish"),
             ));
             let prompts = self.prompts()?;
-            let sync = self.sync_text(&prompts, false, &slug, TreeSync::Rebase);
-            let text = prompts.render("worker.released", &[("slug", &slug), ("sync", &sync)]);
-            self.relay(&slug, &text);
+            let sync = self.sync_text(&prompts, false, &task_name, TreeSync::Rebase);
+            let text = prompts.render("worker.released", &[("task", &task_name), ("sync", &sync)]);
+            self.relay(&task_name, &text);
         }
         Ok(())
     }
@@ -1087,7 +1087,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Mutable access to the sessions backend. Only meant for tests that
-    /// need to simulate a session dying on its own — e.g. removing a slug
+    /// need to simulate a session dying on its own — e.g. removing a task name
     /// from `NullSessions::alive` directly, as opposed to going through
     /// `kill` (see `NullSessions`'s own doc comment).
     pub fn sessions_mut(&mut self) -> &mut S {
@@ -1165,8 +1165,8 @@ impl<S: Sessions> Player<S> {
         {
             Some(sha) => {
                 // The task's run set, against the hub tip it builds on.
-                let tip = self.hub.rev_parse(&format!("refs/heads/task/{}", req.slug));
-                match self.run_set_for(&req.slug, &sha, tip.as_deref()).and_then(|s| s.restrict(&req.checks)) {
+                let tip = self.hub.rev_parse(&format!("refs/heads/task/{}", req.task_name));
+                match self.run_set_for(&req.task_name, &sha, tip.as_deref()).and_then(|s| s.restrict(&req.checks)) {
                     Ok(set) => {
                         let suite = self.runner.run_set(&sha, &set);
                         (suite.pass, queue::render(Some(&set.why), &suite))
@@ -1200,12 +1200,12 @@ impl<S: Sessions> Player<S> {
 
         for rej in &report.rejected {
             if rej.actor == Actor::Director {
-                let slug = if rej.scope == "_main" {
+                let task_name = if rej.scope == "_main" {
                     None
                 } else {
                     Some(rej.scope.as_str())
                 };
-                events::append(&self.home, EventKind::DirectorRejected, slug, &rej.message)?;
+                events::append(&self.home, EventKind::DirectorRejected, task_name, &rej.message)?;
             }
         }
         for err in &report.errors {
@@ -1213,11 +1213,11 @@ impl<S: Sessions> Player<S> {
         }
         // From the report, not a status change: a resolution that runs into
         // a newer conflict stays `conflicted` but still needs the director.
-        for (slug, msg) in &report.conflicts {
-            events::append(&self.home, EventKind::Conflict, Some(slug), msg)?;
+        for (task_name, msg) in &report.conflicts {
+            events::append(&self.home, EventKind::Conflict, Some(task_name), msg)?;
         }
-        for (slug, msg) in &report.merge_failed {
-            events::append(&self.home, EventKind::MergeFailed, Some(slug), msg)?;
+        for (task_name, msg) in &report.merge_failed {
+            events::append(&self.home, EventKind::MergeFailed, Some(task_name), msg)?;
         }
         if !report.main_impure.is_empty() {
             events::append(
@@ -1233,27 +1233,27 @@ impl<S: Sessions> Player<S> {
         for line in &report.main_failing {
             events::append(&self.home, EventKind::MainFailing, None, line)?;
         }
-        for (slug, msg) in &report.held {
-            events::append(&self.home, EventKind::Held, Some(slug), msg)?;
+        for (task_name, msg) in &report.held {
+            events::append(&self.home, EventKind::Held, Some(task_name), msg)?;
         }
-        for slug in &report.foremen_launched {
-            let session = state::tmux_session_name(&self.project, &state::foreman_key(slug));
+        for task_name in &report.foremen_launched {
+            let session = state::tmux_session_name(&self.project, &state::foreman_key(task_name));
             events::append(
                 &self.home,
                 EventKind::ForemanLaunched,
-                Some(slug),
+                Some(task_name),
                 &format!("foreman launched; watch it: tmux attach -t {session}"),
             )?;
         }
-        for (slug, r) in &report.foreman_reports {
-            events::append(&self.home, EventKind::ForemanReport, Some(slug), &r.text)?;
+        for (task_name, r) in &report.foreman_reports {
+            events::append(&self.home, EventKind::ForemanReport, Some(task_name), &r.text)?;
         }
 
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let mut next: BTreeMap<String, Status> = BTreeMap::new();
         for task in &hub_state.tasks {
-            let prev = self.last.get(&task.slug).copied();
-            next.insert(task.slug.clone(), task.status);
+            let prev = self.last.get(&task.task_name).copied();
+            next.insert(task.task_name.clone(), task.status);
 
             // A foreman's liveness is tracked under its own key.
             let finished = matches!(
@@ -1262,12 +1262,12 @@ impl<S: Sessions> Player<S> {
             );
             if let Some(foreman) = &task.foreman {
                 self.report_death(
-                    &state::foreman_key(&task.slug),
+                    &state::foreman_key(&task.task_name),
                     foreman.alive,
                     !finished,
                     EventKind::ForemanDied,
-                    &task.slug,
-                    &format!("task/{}'s foreman session died", task.slug),
+                    &task.task_name,
+                    &format!("task/{}'s foreman session died", task.task_name),
                 )?;
             }
 
@@ -1277,12 +1277,12 @@ impl<S: Sessions> Player<S> {
                 Status::Posted | Status::InProgress | Status::InRevision | Status::Contested
             );
             self.report_death(
-                &task.slug,
-                self.sessions.alive(&task.slug),
-                still_in_flight && records::has_pins(&self.hub, &task.slug),
+                &task.task_name,
+                self.sessions.alive(&task.task_name),
+                still_in_flight && records::has_pins(&self.hub, &task.task_name),
                 EventKind::SessionDied,
-                &task.slug,
-                &format!("task/{}'s worker session died", task.slug),
+                &task.task_name,
+                &format!("task/{}'s worker session died", task.task_name),
             )?;
             let idle_after = hub_state.roadmap.player.idle_after;
             self.report_idle(task, false, idle_after)?;
@@ -1302,23 +1302,23 @@ impl<S: Sessions> Player<S> {
                 );
             if left_escalation {
                 // Only `dashboard relaunch --reset` takes a task back out.
-                let was = records::cleared_escalations(&self.hub, &task.slug)
+                let was = records::cleared_escalations(&self.hub, &task.task_name)
                     .pop()
                     .map(|c| format!(" (was: {})", c.cause))
                     .unwrap_or_default();
                 events::append(
                     &self.home,
                     EventKind::Resumed,
-                    Some(&task.slug),
+                    Some(&task.task_name),
                     &format!(
                         "escalation cleared by the operator{was}; task/{} is {} again",
-                        task.slug,
+                        task.task_name,
                         task.status.as_str()
                     ),
                 )?;
             } else if prev != Some(task.status) {
                 if let Some((kind, message)) = status_event(task, managed) {
-                    events::append(&self.home, kind, Some(&task.slug), &message)?;
+                    events::append(&self.home, kind, Some(&task.task_name), &message)?;
                 }
             }
         }
@@ -1350,7 +1350,7 @@ impl<S: Sessions> Player<S> {
         alive: bool,
         watched: bool,
         kind: EventKind,
-        slug: &str,
+        task_name: &str,
         message: &str,
     ) -> Result<(), String> {
         if alive {
@@ -1376,7 +1376,7 @@ impl<S: Sessions> Player<S> {
             events::append(
                 &self.home,
                 kind,
-                Some(slug),
+                Some(task_name),
                 &format!("{message}{exit}\n{tail}"),
             )?;
         }
@@ -1418,28 +1418,28 @@ impl<S: Sessions> Player<S> {
         self.sessions.send(key, text);
     }
 
-    /// Syncs `slug`'s worker tree (or, with `foreman`, its foreman's) by
+    /// Syncs `task name`'s worker tree (or, with `foreman`, its foreman's) by
     /// `how` (`sync_tree`) and renders what the message about to be pasted
     /// says of it: the tree is at its new tip, or the command to run.
     /// Called only at a step boundary, right before that message: the foreman
     /// sits waiting for it.
-    fn sync_text(&self, prompts: &Prompts, foreman: bool, slug: &str, how: TreeSync) -> String {
+    fn sync_text(&self, prompts: &Prompts, foreman: bool, task_name: &str, how: TreeSync) -> String {
         let (section, dir, branch) = if foreman {
-            ("foreman", paths::foreman_clone(&self.director, slug), format!("foreman/{slug}"))
+            ("foreman", paths::foreman_clone(&self.director, task_name), format!("foreman/{task_name}"))
         } else {
-            ("worker", paths::worker_clone(&self.director, slug), format!("task/{slug}"))
+            ("worker", paths::worker_clone(&self.director, task_name), format!("task/{task_name}"))
         };
         let (done, todo) = how.templates(section);
-        match sync_tree(&dir, &branch, slug, how) {
-            Some(tip) => prompts.render(&done, &[("slug", slug), ("tip", short(&tip))]),
-            None => prompts.render(&todo, &[("slug", slug)]),
+        match sync_tree(&dir, &branch, task_name, how) {
+            Some(tip) => prompts.render(&done, &[("task", task_name), ("tip", short(&tip))]),
+            None => prompts.render(&todo, &[("task", task_name)]),
         }
     }
 
     /// The git dir of session `key`'s worktree, if it has one.
     fn session_git_dir(&self, key: &str) -> Option<PathBuf> {
         let dir = match key.strip_suffix("_foreman") {
-            Some(slug) => paths::foreman_clone(&self.director, slug),
+            Some(task_name) => paths::foreman_clone(&self.director, task_name),
             None => paths::worker_clone(&self.director, key),
         };
         if !dir.exists() {
@@ -1471,8 +1471,8 @@ impl<S: Sessions> Player<S> {
             matches!(
                 task.status,
                 Status::Posted | Status::InProgress | Status::InRevision
-            ) && records::has_pins(&self.hub, &task.slug)
-                && records::held_commit(&self.hub, &task.slug).is_none()
+            ) && records::has_pins(&self.hub, &task.task_name)
+                && records::held_commit(&self.hub, &task.task_name).is_none()
         }
     }
 
@@ -1494,9 +1494,9 @@ impl<S: Sessions> Player<S> {
     ) -> Result<(), String> {
         let (key, alive) = if foreman {
             let alive = task.foreman.as_ref().is_some_and(|a| a.alive);
-            (state::foreman_key(&task.slug), alive)
+            (state::foreman_key(&task.task_name), alive)
         } else {
-            (task.slug.clone(), self.sessions.alive(&task.slug))
+            (task.task_name.clone(), self.sessions.alive(&task.task_name))
         };
         let Some(git_dir) = alive.then(|| self.session_git_dir(&key)).flatten() else {
             self.idle_told.remove(&key);
@@ -1566,9 +1566,9 @@ impl<S: Sessions> Player<S> {
             let tail = screen_tail(self.sessions.capture(&key).as_deref());
             let message = format!(
                 "task/{}'s {who} {why} (tmux session {session})\n{tail}",
-                task.slug
+                task.task_name
             );
-            events::append(&self.home, kind, Some(&task.slug), &message)?;
+            events::append(&self.home, kind, Some(&task.task_name), &message)?;
         }
         Ok(())
     }
@@ -1770,15 +1770,15 @@ impl<S: Sessions> Player<S> {
         records::suite_at(&self.hub, commit, Some(self.runner.exporter()))
     }
 
-    /// The run set of `slug` at `commit` (spec §6.6): the modules of its
+    /// The run set of `task name` at `commit` (spec §6.6): the modules of its
     /// plan (task.toml at the hub tip, pinned since the post), through
     /// `Runner::run_set_for`.
-    fn run_set_for(&self, slug: &str, commit: &str, diff_from: Option<&str>) -> Result<checks::RunSet, String> {
-        let tip = self.hub.rev_parse(&format!("refs/heads/task/{slug}")).unwrap_or_else(|| commit.to_string());
+    fn run_set_for(&self, task_name: &str, commit: &str, diff_from: Option<&str>) -> Result<checks::RunSet, String> {
+        let tip = self.hub.rev_parse(&format!("refs/heads/task/{task_name}")).unwrap_or_else(|| commit.to_string());
         // A branch with no plan (a queued run) runs the whole suite. A planned task always names its modules.
-        let modules = match records::task_config_at(&self.hub, &tip, slug) {
+        let modules = match records::task_config_at(&self.hub, &tip, task_name) {
             Some(cfg) if cfg.kind == TaskKind::Task && cfg.modules.is_empty() => {
-                return Err(format!("task/{slug}: a task with no modules (validation refuses this plan)"));
+                return Err(format!("task/{task_name}: a task with no modules (validation refuses this plan)"));
             }
             Some(cfg) => cfg.modules,
             None => Vec::new(),
@@ -1786,9 +1786,9 @@ impl<S: Sessions> Player<S> {
         self.runner.run_set_for(commit, &modules, diff_from)
     }
 
-    /// Runs `slug`'s run set at `commit`; a set that can't be built fails.
-    fn run_task_set(&self, slug: &str, commit: &str, diff_from: Option<&str>) -> checks::SuiteResult {
-        match self.run_set_for(slug, commit, diff_from) {
+    /// Runs `task name`'s run set at `commit`; a set that can't be built fails.
+    fn run_task_set(&self, task_name: &str, commit: &str, diff_from: Option<&str>) -> checks::SuiteResult {
+        match self.run_set_for(task_name, commit, diff_from) {
             Ok(set) => self.runner.run_set(commit, &set),
             Err(e) => checks::SuiteResult::failing(e),
         }
@@ -1871,7 +1871,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- director task/<slug> branches ----
+    // ---- director task/<task> branches ----
 
     fn import_task_branches(&mut self, report: &mut TickReport) -> Result<(), String> {
         let incoming: Vec<(String, String)> = self
@@ -1879,23 +1879,23 @@ impl<S: Sessions> Player<S> {
             .for_each_ref("refs/incoming/director/task/*")
             .into_iter()
             .filter_map(|(refname, sha)| {
-                let slug = refname.strip_prefix("refs/incoming/director/task/")?;
-                if slug.is_empty() {
+                let task_name = refname.strip_prefix("refs/incoming/director/task/")?;
+                if task_name.is_empty() {
                     None
                 } else {
-                    Some((slug.to_string(), sha))
+                    Some((task_name.to_string(), sha))
                 }
             })
             .collect();
 
-        for (slug, sha) in self.order_incoming_task_branches(incoming) {
-            self.import_task_branch(&slug, &sha, report)?;
+        for (task_name, sha) in self.order_incoming_task_branches(incoming) {
+            self.import_task_branch(&task_name, &sha, report)?;
         }
         Ok(())
     }
 
-    /// Orders one tick's batch of incoming task branches so a slug whose
-    /// plan depends on another slug arriving in the very same fetch is
+    /// Orders one tick's batch of incoming task branches so a task name whose
+    /// plan depends on another task name arriving in the very same fetch is
     /// processed after that dependency, not before. Without this,
     /// `for_each_ref`'s (alphabetical) order can make a perfectly valid
     /// plan look like it depends on an "unknown task" purely because its
@@ -1904,7 +1904,7 @@ impl<S: Sessions> Player<S> {
     /// artifact, not a real planning mistake.
     ///
     /// This is a best-effort scheduling hint, not a validation: it peeks at
-    /// each candidate's `depends_on` without rejecting anything, so a slug
+    /// each candidate's `depends_on` without rejecting anything, so a task name
     /// whose dependency truly doesn't exist (in this batch or the hub), or
     /// that's genuinely part of a cycle, is still rejected exactly as
     /// before by the real validator — just no longer position-dependent.
@@ -1912,11 +1912,11 @@ impl<S: Sessions> Player<S> {
         &self,
         incoming: Vec<(String, String)>,
     ) -> Vec<(String, String)> {
-        let slugs_in_batch: BTreeSet<String> = incoming.iter().map(|(s, _)| s.clone()).collect();
+        let task_names_in_batch: BTreeSet<String> = incoming.iter().map(|(s, _)| s.clone()).collect();
         let deps: BTreeMap<String, BTreeSet<String>> = incoming
             .iter()
-            .map(|(slug, sha)| {
-                let path = format!("tasks/{slug}/task.toml");
+            .map(|(task_name, sha)| {
+                let path = format!("tasks/{task_name}/task.toml");
                 let within_batch = self
                     .hub
                     .show_file(sha, &path)
@@ -1924,11 +1924,11 @@ impl<S: Sessions> Player<S> {
                     .map(|cfg| {
                         cfg.depends_on
                             .into_iter()
-                            .filter(|d| d != slug && slugs_in_batch.contains(d))
+                            .filter(|d| d != task_name && task_names_in_batch.contains(d))
                             .collect()
                     })
                     .unwrap_or_default();
-                (slug.clone(), within_batch)
+                (task_name.clone(), within_batch)
             })
             .collect();
 
@@ -1936,8 +1936,8 @@ impl<S: Sessions> Player<S> {
         let mut remaining = incoming;
         while !remaining.is_empty() {
             let placed: BTreeSet<&str> = ordered.iter().map(|(s, _)| s.as_str()).collect();
-            let ready = remaining.iter().position(|(slug, _)| {
-                deps.get(slug.as_str())
+            let ready = remaining.iter().position(|(task_name, _)| {
+                deps.get(task_name.as_str())
                     .is_none_or(|d| d.iter().all(|dep| placed.contains(dep.as_str())))
             });
             match ready {
@@ -1957,18 +1957,18 @@ impl<S: Sessions> Player<S> {
 
     fn import_task_branch(
         &mut self,
-        slug: &str,
+        task_name: &str,
         incoming: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        // A retired slug: the director's local branch is stale (they haven't
+        // A retired task name: the director's local branch is stale (they haven't
         // deleted it in their own clone yet). Ignore it entirely — not even
         // a rejection, since there's nothing to say.
-        if records::is_retired(&self.hub, slug) || records::is_explored(&self.hub, slug) {
+        if records::is_retired(&self.hub, task_name) || records::is_explored(&self.hub, task_name) {
             return Ok(());
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         let commits = match self.hub.rev_parse(&hub_ref) {
             Some(hub_tip) => {
                 if self.hub.is_ancestor(incoming, &hub_tip) {
@@ -1977,11 +1977,11 @@ impl<S: Sessions> Player<S> {
                 if !self.hub.is_ancestor(&hub_tip, incoming) {
                     if !records::is_rejected(&self.hub, incoming) {
                         let msg = format!(
-                            "history: task/{slug} diverged from hub; run `git reset --hard hub/task/{slug}` and redo your commit"
+                            "history: task/{task_name} diverged from hub; run `git reset --hard hub/task/{task_name}` and redo your commit"
                         );
                         let rec = records::record_rejection(
                             &self.hub,
-                            slug,
+                            task_name,
                             incoming,
                             Reason::History,
                             Actor::Director,
@@ -2026,11 +2026,11 @@ impl<S: Sessions> Player<S> {
                 if !base_ok {
                     if !records::is_rejected(&self.hub, incoming) {
                         let msg = format!(
-                            "history: task/{slug} diverged from hub; run `git reset --hard hub/main` and redo your commit"
+                            "history: task/{task_name} diverged from hub; run `git reset --hard hub/main` and redo your commit"
                         );
                         let rec = records::record_rejection(
                             &self.hub,
-                            slug,
+                            task_name,
                             incoming,
                             Reason::History,
                             Actor::Director,
@@ -2044,22 +2044,22 @@ impl<S: Sessions> Player<S> {
             }
         };
 
-        self.process_task_commits(slug, commits, report)
+        self.process_task_commits(task_name, commits, report)
     }
 
     /// Walks `commits` oldest-first, cumulatively. Each commit is dispatched
     /// to the plan path or the existing-branch path depending on whether
-    /// `refs/heads/task/<slug>` exists *right now* — which lets a plan commit
+    /// `refs/heads/task/<task>` exists *right now* — which lets a plan commit
     /// earlier in this same walk flip the mode for the commits after it,
     /// matching spec's "the remaining commits in the range are then
     /// processed as for an existing branch."
     fn process_task_commits(
         &mut self,
-        slug: &str,
+        task_name: &str,
         commits: Vec<String>,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         let mut rejected_ancestors: Vec<String> = Vec::new();
 
         for c in commits {
@@ -2077,7 +2077,7 @@ impl<S: Sessions> Player<S> {
                     .iter()
                     .any(|r| self.hub.is_ancestor(r, &c))
             {
-                self.try_resolve(slug, &parents[0], &parents[1], &c, report)?;
+                self.try_resolve(task_name, &parents[0], &parents[1], &c, report)?;
                 continue;
             }
             if parents.len() > 1
@@ -2085,17 +2085,17 @@ impl<S: Sessions> Player<S> {
                     .iter()
                     .any(|r| self.hub.is_ancestor(r, &c))
             {
-                // Rejection scope is the slug even before the branch exists
+                // Rejection scope is the task name even before the branch exists
                 // (a plan attempt that used a merge commit): these are
-                // strikes on the slug the moment it's later planned, since
+                // strikes on the task name the moment it's later planned, since
                 // strikes are just rejection records keyed by scope string.
                 let msg = format!(
-                    "history: task/{slug} commit {} is a merge commit; the only director merge is a conflict resolution, on the hub's task tip",
+                    "history: task/{task_name} commit {} is a merge commit; the only director merge is a conflict resolution, on the hub's task tip",
                     short(&c)
                 );
                 let rec = records::record_rejection(
                     &self.hub,
-                    slug,
+                    task_name,
                     &c,
                     Reason::History,
                     Actor::Director,
@@ -2107,8 +2107,8 @@ impl<S: Sessions> Player<S> {
             }
 
             match tip {
-                None => self.try_plan(slug, &c, report)?,
-                Some(tip) => self.try_existing(slug, &tip, &c, report)?,
+                None => self.try_plan(task_name, &c, report)?,
+                Some(tip) => self.try_existing(task_name, &tip, &c, report)?,
             }
         }
         Ok(())
@@ -2116,7 +2116,7 @@ impl<S: Sessions> Player<S> {
 
     fn try_plan(
         &mut self,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
@@ -2124,9 +2124,9 @@ impl<S: Sessions> Player<S> {
             .hub
             .rev_parse("refs/heads/main")
             .ok_or_else(|| "hub has no main".to_string())?;
-        match self.validate_plan(slug, &main_tip, candidate) {
+        match self.validate_plan(task_name, &main_tip, candidate) {
             Ok(()) => {
-                let hub_ref = format!("refs/heads/task/{slug}");
+                let hub_ref = format!("refs/heads/task/{task_name}");
                 self.hub
                     .update_ref_cas(&hub_ref, candidate, "")
                     .map_err(|e| e.to_string())?;
@@ -2135,7 +2135,7 @@ impl<S: Sessions> Player<S> {
                     candidate,
                     Actor::Director,
                     Transition::Plan,
-                    Some(slug),
+                    Some(task_name),
                 )?;
                 report
                     .imported
@@ -2144,7 +2144,7 @@ impl<S: Sessions> Player<S> {
             Err(msg) => {
                 let rec = records::record_rejection(
                     &self.hub,
-                    slug,
+                    task_name,
                     candidate,
                     Reason::Plan,
                     Actor::Director,
@@ -2156,36 +2156,36 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    /// slug unused (incl. retired); the cumulative diff from `main_tip` adds
-    /// only `tasks/<slug>/task.toml`; then the shared task.toml validation.
-    fn validate_plan(&self, slug: &str, main_tip: &str, candidate: &str) -> Result<(), String> {
-        if !valid_slug(slug) {
+    /// task name unused (incl. retired); the cumulative diff from `main_tip` adds
+    /// only `tasks/<task>/task.toml`; then the shared task.toml validation.
+    fn validate_plan(&self, task_name: &str, main_tip: &str, candidate: &str) -> Result<(), String> {
+        if !valid_task_name(task_name) {
             return Err(format!(
-                "plan: {slug:?} is not a valid slug (must match [a-z0-9][a-z0-9-]*)"
+                "plan: {task_name:?} is not a valid task name (must match [a-z0-9][a-z0-9-]*)"
             ));
         }
-        if self.hub.ref_exists(&format!("refs/retired/{slug}")) {
+        if self.hub.ref_exists(&format!("refs/retired/{task_name}")) {
             return Err(format!(
-                "plan: task/{slug} is retired; slugs are never reused"
+                "plan: task/{task_name} is retired; task_names are never reused"
             ));
         }
         let accepted = records::accepted_tasks(&self.hub, main_tip);
-        if accepted.contains_key(slug) {
+        if accepted.contains_key(task_name) {
             return Err(format!(
-                "plan: task/{slug} is already accepted; slugs are never reused"
+                "plan: task/{task_name} is already accepted; task_names are never reused"
             ));
         }
-        if records::is_explored(&self.hub, slug) {
+        if records::is_explored(&self.hub, task_name) {
             return Err(format!(
-                "plan: task/{slug} is an explored spike; slugs are never reused"
+                "plan: task/{task_name} is an explored spike; task_names are never reused"
             ));
         }
 
-        let expected_path = format!("tasks/{slug}/task.toml");
+        let expected_path = format!("tasks/{task_name}/task.toml");
         let diffs = self.hub.diff_names(main_tip, candidate);
         if diffs.len() != 1 || diffs[0].0 != 'A' || diffs[0].1 != expected_path {
             return Err(format!(
-                "plan: task/{slug}'s commits may only add {expected_path}"
+                "plan: task/{task_name}'s commits may only add {expected_path}"
             ));
         }
 
@@ -2195,11 +2195,11 @@ impl<S: Sessions> Player<S> {
             .ok_or_else(|| format!("plan: {expected_path} missing at {candidate}"))?;
         let cfg = config::task_config_from_str(&text)
             .map_err(|e| format!("plan: {expected_path}: {e}"))?;
-        self.validate_task_config(slug, main_tip, &cfg)
+        self.validate_task_config(task_name, main_tip, &cfg)
     }
 
     /// Dispatches a single cumulative candidate `C` on an existing
-    /// `task/<slug>` branch (tip `T` before this commit) to whichever
+    /// `task/<task>` branch (tip `T` before this commit) to whichever
     /// transition its shape matches (spec §9): an empty commit is a marker
     /// (`accept:`/`retire:`, or `ownership` for anything else empty, e.g. a
     /// director-authored `block:`); a non-empty commit is a `post` (adds
@@ -2209,7 +2209,7 @@ impl<S: Sessions> Player<S> {
     /// the director may not touch).
     fn try_existing(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
@@ -2218,31 +2218,31 @@ impl<S: Sessions> Player<S> {
         let status = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
+            .find(|t| t.task_name == task_name)
             .map(|t| t.status);
 
         let diffs = self.hub.diff_names(tip, candidate);
         let cumulative_empty = diffs.is_empty();
 
         if self.hub.is_empty_commit(candidate) {
-            return self.try_marker(slug, tip, candidate, cumulative_empty, report);
+            return self.try_marker(task_name, tip, candidate, cumulative_empty, report);
         }
 
-        let ctx = self.fsm_ctx(&hub_state, slug);
+        let ctx = self.fsm_ctx(&hub_state, task_name);
         let verdict = |mv: Move| ctx.map(|c| fsm::decide(Actor::Director, mv, c));
         match status {
             Some(Status::Pending | Status::Ready | Status::Staged | Status::Orphaned) => {
-                let prompt_path = format!("tasks/{slug}/prompt.md");
+                let prompt_path = format!("tasks/{task_name}/prompt.md");
                 let has_prompt = self.hub.blob_hash(candidate, &prompt_path).is_some();
                 if has_prompt && verdict(Move::Post) == Some(Verdict::Reject(Reason::Ownership)) {
                     let msg = format!(
-                        "task/{slug}'s post is its foreman's (spec §17), not the director's; with `[player] foreman_cmd = \"\"` the director posts itself"
+                        "task/{task_name}'s post is its foreman's (spec §17), not the director's; with `[player] foreman_cmd = \"\"` the director posts itself"
                     );
-                    return self.reject(slug, candidate, Reason::Ownership, msg, report);
+                    return self.reject(task_name, candidate, Reason::Ownership, msg, report);
                 }
                 if has_prompt {
                     return self.try_post(
-                        slug,
+                        task_name,
                         tip,
                         candidate,
                         status.unwrap(),
@@ -2251,27 +2251,27 @@ impl<S: Sessions> Player<S> {
                         report,
                     );
                 }
-                let task_toml_path = format!("tasks/{slug}/task.toml");
+                let task_toml_path = format!("tasks/{task_name}/task.toml");
                 if diffs.len() == 1 && diffs[0].1 == task_toml_path {
                     if let Some(Verdict::Reject(reason)) = verdict(Move::Replan) {
                         let msg = format!(
-                            "{}: task/{slug}'s foreman is already running on this plan (its prompt was written at launch): retire the task to change it",
+                            "{}: task/{task_name}'s foreman is already running on this plan (its prompt was written at launch): retire the task to change it",
                             reason.as_str()
                         );
-                        return self.reject(slug, candidate, reason, msg, report);
+                        return self.reject(task_name, candidate, reason, msg, report);
                     }
-                    return self.try_replan(slug, tip, candidate, report);
+                    return self.try_replan(task_name, tip, candidate, report);
                 }
                 let msg = format!(
-                    "task/{slug} is {}: this commit adds no prompt.md (not a post) and touches more than task.toml (not a replan)",
+                    "task/{task_name} is {}: this commit adds no prompt.md (not a post) and touches more than task.toml (not a replan)",
                     status.unwrap().as_str()
                 );
-                self.reject(slug, candidate, Reason::Ownership, msg, report)
+                self.reject(task_name, candidate, Reason::Ownership, msg, report)
             }
-            Some(Status::Tested) if ctx.is_some_and(|c| !c.spike) && is_trim(slug, &diffs) => {
+            Some(Status::Tested) if ctx.is_some_and(|c| !c.spike) && is_trim(task_name, &diffs) => {
                 match verdict(Move::Trim) {
                     Some(Verdict::Allow) => self.try_trim(
-                        slug,
+                        task_name,
                         tip,
                         candidate,
                         &diffs,
@@ -2279,18 +2279,18 @@ impl<S: Sessions> Player<S> {
                         report,
                     ),
                     Some(Verdict::Reject(reason)) => {
-                        let msg = format!("trim: task/{slug} must be tested to trim its tests");
-                        self.reject(slug, candidate, reason, msg, report)
+                        let msg = format!("trim: task/{task_name} must be tested to trim its tests");
+                        self.reject(task_name, candidate, reason, msg, report)
                     }
                     _ => Ok(()),
                 }
             }
             Some(Status::Tested) => match verdict(Move::SendBack) {
                 Some(Verdict::Allow) if ctx.is_some_and(|c| c.spike) => {
-                    self.try_spike_send_back(slug, tip, candidate, &diffs, &hub_state, report)
+                    self.try_spike_send_back(task_name, tip, candidate, &diffs, &hub_state, report)
                 }
                 Some(Verdict::Allow) => self.try_send_back(
-                    slug,
+                    task_name,
                     tip,
                     candidate,
                     &diffs,
@@ -2300,15 +2300,15 @@ impl<S: Sessions> Player<S> {
                 ),
                 Some(Verdict::Reject(reason)) => {
                     let msg = format!(
-                        "task/{slug}'s send-backs are its foreman's (spec §17), not the director's: accept, or ask it (`dashboard ask {slug}`)"
+                        "task/{task_name}'s send-backs are its foreman's (spec §17), not the director's: accept, or ask it (`dashboard ask {task_name}`)"
                     );
-                    self.reject(slug, candidate, reason, msg, report)
+                    self.reject(task_name, candidate, reason, msg, report)
                 }
                 _ => Ok(()),
             },
             Some(Status::Contested) => match verdict(Move::ContestReply) {
                 Some(Verdict::Allow) => self.try_contest_reply(
-                    slug,
+                    task_name,
                     tip,
                     candidate,
                     &diffs,
@@ -2318,9 +2318,9 @@ impl<S: Sessions> Player<S> {
                 ),
                 Some(Verdict::Reject(reason)) => {
                     let msg = format!(
-                        "task/{slug}'s contest is its foreman's to answer (spec §18), not the director's: ask it (`dashboard ask {slug}`)"
+                        "task/{task_name}'s contest is its foreman's to answer (spec §18), not the director's: ask it (`dashboard ask {task_name}`)"
                     );
-                    self.reject(slug, candidate, reason, msg, report)
+                    self.reject(task_name, candidate, reason, msg, report)
                 }
                 _ => Ok(()),
             },
@@ -2328,14 +2328,14 @@ impl<S: Sessions> Player<S> {
                 let main = hub_state
                     .tasks
                     .iter()
-                    .find(|t| t.slug == slug)
+                    .find(|t| t.task_name == task_name)
                     .and_then(|t| t.conflict.as_ref())
                     .map(|c| c.main.clone())
                     .unwrap_or_default();
                 let msg = format!(
-                    "task/{slug} is conflicted: resolve it with a merge of main {main} on the hub's task tip (or retire it)"
+                    "task/{task_name} is conflicted: resolve it with a merge of main {main} on the hub's task tip (or retire it)"
                 );
-                self.reject(slug, candidate, Reason::Ownership, msg, report)
+                self.reject(task_name, candidate, Reason::Ownership, msg, report)
             }
             Some(other) => {
                 let reason = match verdict(Move::Other) {
@@ -2344,15 +2344,15 @@ impl<S: Sessions> Player<S> {
                     _ => Reason::Ownership,
                 };
                 let msg = format!(
-                    "task/{slug} is {} — the director may not commit until the worker finishes",
+                    "task/{task_name} is {} — the director may not commit until the worker finishes",
                     other.as_str()
                 );
-                self.reject(slug, candidate, reason, msg, report)
+                self.reject(task_name, candidate, reason, msg, report)
             }
             None => {
                 let msg =
-                    format!("task/{slug} has no derivable status; refusing to guess a transition");
-                self.reject(slug, candidate, Reason::Ownership, msg, report)
+                    format!("task/{task_name} has no derivable status; refusing to guess a transition");
+                self.reject(task_name, candidate, Reason::Ownership, msg, report)
             }
         }
     }
@@ -2361,13 +2361,13 @@ impl<S: Sessions> Player<S> {
     /// the report. Shared by every `try_existing` sub-handler's error path.
     fn reject(
         &mut self,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         reason: Reason,
         msg: String,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        self.reject_by(Actor::Director, slug, candidate, reason, msg, report)
+        self.reject_by(Actor::Director, task_name, candidate, reason, msg, report)
     }
 
     /// `reject` for a commit by `actor`: a foreman's rejection is also
@@ -2376,22 +2376,22 @@ impl<S: Sessions> Player<S> {
     fn reject_by(
         &mut self,
         actor: Actor,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         reason: Reason,
         msg: String,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let rec = records::record_rejection(&self.hub, slug, candidate, reason, actor, &msg)?;
+        let rec = records::record_rejection(&self.hub, task_name, candidate, reason, actor, &msg)?;
         report.rejected.push(rec);
         if actor == Actor::Foreman {
             let prompts = self.prompts()?;
             let recovery = match reason {
-                Reason::History => self.sync_text(&prompts, true, slug, TreeSync::Reset),
-                _ => prompts.render("foreman.recovery-other", &[("slug", slug)]),
+                Reason::History => self.sync_text(&prompts, true, task_name, TreeSync::Reset),
+                _ => prompts.render("foreman.recovery-other", &[("task", task_name)]),
             };
             self.relay(
-                &state::foreman_key(slug),
+                &state::foreman_key(task_name),
                 &prompts.render(
                     "foreman.rejected",
                     &[("message", &msg), ("recovery", &recovery)],
@@ -2401,15 +2401,15 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    /// `fsm`'s view of `slug` in `hub_state`, or none for an unknown task.
-    fn fsm_ctx(&self, hub_state: &state::HubState, slug: &str) -> Option<fsm::Ctx> {
-        fsm::Ctx::of(hub_state, slug)
+    /// `fsm`'s view of `task name` in `hub_state`, or none for an unknown task.
+    fn fsm_ctx(&self, hub_state: &state::HubState, task_name: &str) -> Option<fsm::Ctx> {
+        fsm::Ctx::of(hub_state, task_name)
     }
 
-    /// The gate on the director's marker `m` on `slug`'s branch now.
-    fn marker_gate(&self, slug: &str, m: Marker) -> Result<Gate, String> {
+    /// The gate on the director's marker `m` on `task name`'s branch now.
+    fn marker_gate(&self, task_name: &str, m: Marker) -> Result<Gate, String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
-        Ok(marker::gate(m, slug, self.fsm_ctx(&hub_state, slug)))
+        Ok(marker::gate(m, task_name, self.fsm_ctx(&hub_state, task_name)))
     }
 
     /// An empty commit on an existing branch: a marker (spec §5, §9). Only
@@ -2420,7 +2420,7 @@ impl<S: Sessions> Player<S> {
     /// as a marker on old, already-rejected content.
     fn try_marker(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         cumulative_empty: bool,
@@ -2428,27 +2428,27 @@ impl<S: Sessions> Player<S> {
     ) -> Result<(), String> {
         if !cumulative_empty {
             let msg = format!(
-                "task/{slug} commit {} is an empty marker, but its content since {} isn't (a rejected non-empty commit sits between): fix that commit instead",
+                "task/{task_name} commit {} is an empty marker, but its content since {} isn't (a rejected non-empty commit sits between): fix that commit instead",
                 short(candidate),
                 short(tip)
             );
-            return self.reject(slug, candidate, Reason::Ownership, msg, report);
+            return self.reject(task_name, candidate, Reason::Ownership, msg, report);
         }
 
         let subject = self.hub.commit_subject(candidate).unwrap_or_default();
         match Marker::of(&subject) {
-            Some(Marker::Accept) => return self.try_accept(slug, tip, candidate, report),
-            Some(Marker::Retire) => return self.try_retire(slug, tip, candidate, report),
-            Some(Marker::Conclude) => return self.try_conclude(slug, tip, candidate, report),
-            Some(Marker::Stage) => return self.try_stage(slug, tip, candidate, true, report),
-            Some(Marker::Unstage) => return self.try_stage(slug, tip, candidate, false, report),
+            Some(Marker::Accept) => return self.try_accept(task_name, tip, candidate, report),
+            Some(Marker::Retire) => return self.try_retire(task_name, tip, candidate, report),
+            Some(Marker::Conclude) => return self.try_conclude(task_name, tip, candidate, report),
+            Some(Marker::Stage) => return self.try_stage(task_name, tip, candidate, true, report),
+            Some(Marker::Unstage) => return self.try_stage(task_name, tip, candidate, false, report),
             None => {}
         }
         let msg = format!(
-            "task/{slug} commit {} is an empty marker with subject {subject:?} — only `accept:`/`retire:`/`conclude:`/`stage:`/`unstage:` are the director's to make here",
+            "task/{task_name} commit {} is an empty marker with subject {subject:?} — only `accept:`/`retire:`/`conclude:`/`stage:`/`unstage:` are the director's to make here",
             short(candidate)
         );
-        self.reject(slug, candidate, Reason::Ownership, msg, report)
+        self.reject(task_name, candidate, Reason::Ownership, msg, report)
     }
 
     // ---- stage / unstage ----
@@ -2459,7 +2459,7 @@ impl<S: Sessions> Player<S> {
     /// the branch tip. A spike is never staged: it has no foreman.
     fn try_stage(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         stage: bool,
@@ -2470,12 +2470,12 @@ impl<S: Sessions> Player<S> {
         } else {
             (Marker::Unstage, Transition::Unstage)
         };
-        match self.marker_gate(slug, m)? {
+        match self.marker_gate(task_name, m)? {
             Gate::Allow => {}
             Gate::Skip => return Ok(()),
-            Gate::Refuse(reason, msg) => return self.reject(slug, candidate, reason, msg, report),
+            Gate::Refuse(reason, msg) => return self.reject(task_name, candidate, reason, msg, report),
         }
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, tip)
             .map_err(|e| e.to_string())?;
@@ -2484,7 +2484,7 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Director,
             transition,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
@@ -2496,7 +2496,7 @@ impl<S: Sessions> Player<S> {
 
     fn try_post(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         status: Status,
@@ -2504,19 +2504,19 @@ impl<S: Sessions> Player<S> {
         actor: Actor,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let validated = if records::is_spike_at(&self.hub, candidate, slug) {
-            self.validate_spike_post(slug, tip, candidate, status, actor, hub_state)
+        let validated = if records::is_spike_at(&self.hub, candidate, task_name) {
+            self.validate_spike_post(task_name, tip, candidate, status, actor, hub_state)
         } else {
-            self.validate_post(slug, candidate, status, actor, hub_state)
-                .and_then(|()| self.fixture_guard(slug, tip, candidate).map_err(|e| format!("post: {e}")))
+            self.validate_post(task_name, candidate, status, actor, hub_state)
+                .and_then(|()| self.fixture_guard(task_name, tip, candidate).map_err(|e| format!("post: {e}")))
         };
         match validated {
             Ok(()) => {
-                let hub_ref = format!("refs/heads/task/{slug}");
+                let hub_ref = format!("refs/heads/task/{task_name}");
                 self.hub
                     .update_ref_cas(&hub_ref, candidate, tip)
                     .map_err(|e| e.to_string())?;
-                records::record_import(&self.hub, candidate, actor, Transition::Post, Some(slug))?;
+                records::record_import(&self.hub, candidate, actor, Transition::Post, Some(task_name))?;
                 report
                     .imported
                     .push((hub_ref, candidate.to_string(), Transition::Post));
@@ -2526,7 +2526,7 @@ impl<S: Sessions> Player<S> {
                 // now is.
             }
             Err(msg) => {
-                self.reject_by(actor, slug, candidate, Reason::Post, msg, report)?;
+                self.reject_by(actor, task_name, candidate, Reason::Post, msg, report)?;
             }
         }
         Ok(())
@@ -2536,13 +2536,13 @@ impl<S: Sessions> Player<S> {
     /// flight: spec §4's parallel tasks); every accepted dependency's merge must already be an
     /// ancestor of `candidate` (else the branch hasn't been unblocked into
     /// yet); `task.toml` must parse; the whole suite must load and the
-    /// task's suite file `architecture/Tests/<slug>.lean` must carry at least
+    /// task's suite file `architecture/Tests/<task>.lean` must carry at least
     /// one check, each covering only the task's modules: together they are
     /// the task check (spec §6.3), and one must currently *fail* (spec
     /// §3.1's evidence requirement).
     fn validate_post(
         &self,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         status: Status,
         actor: Actor,
@@ -2551,15 +2551,15 @@ impl<S: Sessions> Player<S> {
         let task = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
-            .ok_or_else(|| format!("post: task/{slug}: no task state"))?;
+            .find(|t| t.task_name == task_name)
+            .ok_or_else(|| format!("post: task/{task_name}: no task state"))?;
 
         let may_post = self
-            .fsm_ctx(hub_state, slug)
+            .fsm_ctx(hub_state, task_name)
             .is_some_and(|c| fsm::decide(actor, Move::Post, c) == Verdict::Allow);
         if !may_post {
             if status == Status::Orphaned {
-                let retired = records::retired_slugs(&self.hub);
+                let retired = records::retired_task_names(&self.hub);
                 let retired_deps: Vec<&str> = task
                     .config
                     .depends_on
@@ -2568,7 +2568,7 @@ impl<S: Sessions> Player<S> {
                     .map(|s| s.as_str())
                     .collect();
                 return Err(format!(
-                    "post: task/{slug} is orphaned: depends on retired {}",
+                    "post: task/{task_name} is orphaned: depends on retired {}",
                     retired_deps.join(", ")
                 ));
             }
@@ -2581,7 +2581,7 @@ impl<S: Sessions> Player<S> {
                 .map(|s| s.as_str())
                 .collect();
             return Err(format!(
-                "post: task/{slug}: dependencies not accepted: {}",
+                "post: task/{task_name}: dependencies not accepted: {}",
                 unmet.join(", ")
             ));
         }
@@ -2591,52 +2591,52 @@ impl<S: Sessions> Player<S> {
             if let Some(merge_sha) = accepted.get(dep) {
                 if !self.hub.is_ancestor(merge_sha, candidate) {
                     return Err(format!(
-                        "post: task/{slug}: wait for the player to merge main into the branch, then fetch (missing {dep}'s acceptance merge)"
+                        "post: task/{task_name}: wait for the player to merge main into the branch, then fetch (missing {dep}'s acceptance merge)"
                     ));
                 }
             }
         }
 
-        let task_toml_path = format!("tasks/{slug}/task.toml");
+        let task_toml_path = format!("tasks/{task_name}/task.toml");
         let text = self
             .hub
             .show_file(candidate, &task_toml_path)
-            .ok_or_else(|| format!("post: task/{slug}: {task_toml_path} missing"))?;
+            .ok_or_else(|| format!("post: task/{task_name}: {task_toml_path} missing"))?;
         let cfg = config::task_config_from_str(&text)
-            .map_err(|e| format!("post: task/{slug}: {task_toml_path}: {e}"))?;
-        let suite = self.suite_at(candidate).map_err(|e| format!("post: task/{slug}: {e}"))?;
-        let tests_path = config::tests_file(slug);
+            .map_err(|e| format!("post: task/{task_name}: {task_toml_path}: {e}"))?;
+        let suite = self.suite_at(candidate).map_err(|e| format!("post: task/{task_name}: {e}"))?;
+        let tests_path = config::tests_file(task_name);
         let own = suite.from_file(&tests_path);
         // The task check is the checks of the task's own file, never
         // Tests.lean, so parallel posts never edit the same file.
         if own.is_empty() {
             return Err(format!(
-                "post: task/{slug}: {tests_path} has no check; the task check lives there"
+                "post: task/{task_name}: {tests_path} has no check; the task check lives there"
             ));
         }
         // A task's checks test what it changes: within its modules.
         for c in &own {
             if c.covers == config::Covers::All {
-                return Err(format!("post: task/{slug}: check {} in {tests_path} covers all; a task's checks cover its modules ({})", c.name, cfg.modules.join(", ")));
+                return Err(format!("post: task/{task_name}: check {} in {tests_path} covers all; a task's checks cover its modules ({})", c.name, cfg.modules.join(", ")));
             }
             if let Some(n) = c.covers.components().iter().find(|n| !cfg.modules.contains(n)) {
-                return Err(format!("post: task/{slug}: check {} in {tests_path} covers {n}, outside the task's modules ({})", c.name, cfg.modules.join(", ")));
+                return Err(format!("post: task/{task_name}: check {} in {tests_path} covers {n}, outside the task's modules ({})", c.name, cfg.modules.join(", ")));
             }
         }
 
         let results = self
             .runner
-            .run_task_check(candidate, slug)
-            .map_err(|e| format!("post: task/{slug}: {e}"))?;
+            .run_task_check(candidate, task_name)
+            .map_err(|e| format!("post: task/{task_name}: {e}"))?;
         for result in &results {
             if let Some(why) = result.impurity() {
-                let _ = records::record_impurity(&self.hub, slug, candidate, result);
-                return Err(format!("post: task/{slug}: {why}"));
+                let _ = records::record_impurity(&self.hub, task_name, candidate, result);
+                return Err(format!("post: task/{task_name}: {why}"));
             }
         }
         if results.iter().all(|r| r.pass) {
             return Err(format!(
-                "post: task/{slug}: task check already passes — it must fail at post"
+                "post: task/{task_name}: task check already passes — it must fail at post"
             ));
         }
 
@@ -2654,7 +2654,7 @@ impl<S: Sessions> Player<S> {
     /// relays the review note to the worker's session (spec §8.3).
     fn try_send_back(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         diffs: &[(char, String)],
@@ -2665,11 +2665,11 @@ impl<S: Sessions> Player<S> {
         let task = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
-            .ok_or_else(|| format!("send-back: task/{slug}: no task state"))?;
+            .find(|t| t.task_name == task_name)
+            .ok_or_else(|| format!("send-back: task/{task_name}: no task state"))?;
         let n = task.review_round;
-        let expected_path = format!("tasks/{slug}/reviews/r{}.md", n + 1);
-        let review_prefix = format!("tasks/{slug}/reviews/");
+        let expected_path = format!("tasks/{task_name}/reviews/r{}.md", n + 1);
+        let review_prefix = format!("tasks/{task_name}/reviews/");
 
         let added_a_review_file = diffs.iter().any(|(status, path)| {
             *status == 'A' && path.starts_with(&review_prefix) && is_review_filename(path)
@@ -2681,29 +2681,29 @@ impl<S: Sessions> Player<S> {
         if !added_expected_file {
             if !added_a_review_file {
                 let msg = format!(
-                    "task/{slug}'s commit doesn't add a review file (expected {expected_path})"
+                    "task/{task_name}'s commit doesn't add a review file (expected {expected_path})"
                 );
-                return self.reject_by(actor, slug, candidate, Reason::Ownership, msg, report);
+                return self.reject_by(actor, task_name, candidate, Reason::Ownership, msg, report);
             }
             let msg = format!(
-                "send-back: task/{slug}: expected review round {} to add {expected_path}",
+                "send-back: task/{task_name}: expected review round {} to add {expected_path}",
                 n + 1
             );
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
 
-        let scope = self.foreman_scope(slug, tip);
+        let scope = self.foreman_scope(task_name, tip);
         for (_, path) in diffs {
             if path_under_test_paths(path, &scope) {
                 continue;
             }
             let msg = format!(
-                "send-back: task/{slug}: a send-back may only add the review note and tests, not {path:?}"
+                "send-back: task/{task_name}: a send-back may only add the review note and tests, not {path:?}"
             );
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
-        if let Err(e) = self.fixture_guard(slug, tip, candidate) {
-            return self.reject_by(actor, slug, candidate, Reason::Review, format!("send-back: {e}"), report);
+        if let Err(e) = self.fixture_guard(task_name, tip, candidate) {
+            return self.reject_by(actor, task_name, candidate, Reason::Review, format!("send-back: {e}"), report);
         }
 
         let round = n + 1;
@@ -2712,40 +2712,40 @@ impl<S: Sessions> Player<S> {
                 "review rounds exceeded: {round} > {}",
                 hub_state.roadmap.limits.max_review_rounds
             );
-            records::record_escalation(&self.hub, slug, candidate, &cause)?;
-            report.escalated.push((slug.to_string(), cause));
+            records::record_escalation(&self.hub, task_name, candidate, &cause)?;
+            report.escalated.push((task_name.to_string(), cause));
             return Ok(());
         }
 
-        let suite = self.run_task_set(slug, candidate, Some(tip));
-        self.note_ledgers(slug, candidate, &suite);
+        let suite = self.run_task_set(task_name, candidate, Some(tip));
+        self.note_ledgers(task_name, candidate, &suite);
         if suite.pass {
             let msg = format!(
-                "send-back: task/{slug}: send-back without evidence: the task's run set still passes"
+                "send-back: task/{task_name}: send-back without evidence: the task's run set still passes"
             );
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
         // A late run has no passing, so it bears out no failure.
         if let Some(why) = suite.late_why() {
-            let msg = format!("send-back: task/{slug}: send-back without evidence: {why}");
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            let msg = format!("send-back: task/{task_name}: send-back without evidence: {why}");
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
         // Nor is one failing only where main already does.
         if let Some(names) = self.held_by_main(&suite) {
             let msg = format!(
-                "send-back: task/{slug}: send-back without evidence: the suite fails only on checks that already fail on main: {}",
+                "send-back: task/{task_name}: send-back without evidence: the suite fails only on checks that already fail on main: {}",
                 names.join(", ")
             );
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
         // A suite failing only because a test dirtied its worktree is no
         // evidence against the worker's code.
         if let Some(why) = suite.impurity() {
-            let msg = format!("send-back: task/{slug}: {why}");
-            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+            let msg = format!("send-back: task/{task_name}: {why}");
+            return self.reject_by(actor, task_name, candidate, Reason::Review, msg, report);
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, tip)
             .map_err(|e| e.to_string())?;
@@ -2754,19 +2754,19 @@ impl<S: Sessions> Player<S> {
             candidate,
             actor,
             Transition::SendBack,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::SendBack));
 
-        self.pin(slug, candidate, report)?;
+        self.pin(task_name, candidate, report)?;
         let review_body = self
             .hub
             .show_file(candidate, &expected_path)
             .unwrap_or_default();
         let prompts = self.prompts()?;
-        let sync = self.sync_text(&prompts, false, slug, TreeSync::Forward);
+        let sync = self.sync_text(&prompts, false, task_name, TreeSync::Forward);
         let text = prompts.render(
             "worker.review",
             &[
@@ -2775,7 +2775,7 @@ impl<S: Sessions> Player<S> {
                 ("review", &review_body),
             ],
         );
-        self.relay(slug, &text);
+        self.relay(task_name, &text);
         Ok(())
     }
 
@@ -2785,13 +2785,13 @@ impl<S: Sessions> Player<S> {
     /// from the suite (`dashboard trim` builds it, `crate::trim`): the
     /// director keeps only those that matter to the application.
     /// It may delete or edit test files the task added (absent on `main`)
-    /// and remove checks from `architecture/Tests/<slug>.lean` and
-    /// `<slug>.worker.lean` (with their `files`); the suite
+    /// and remove checks from `architecture/Tests/<task>.lean` and
+    /// `<task>.worker.lean` (with their `files`); the suite
     /// must still pass. The task stays `tested`, re-pinned at the trim, and
     /// its foreman is asked for no new review.
     fn try_trim(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         diffs: &[(char, String)],
@@ -2802,20 +2802,20 @@ impl<S: Sessions> Player<S> {
             .hub
             .rev_parse("refs/heads/main")
             .ok_or_else(|| "hub has no main".to_string())?;
-        let own = [config::tests_file(slug), config::worker_tests_file(slug)];
+        let own = [config::tests_file(task_name), config::worker_tests_file(task_name)];
         let (before, after) = match (self.suite_at(tip), self.suite_at(candidate)) {
             (Ok(b), Ok(a)) => (b, a),
             (_, Err(e)) | (Err(e), _) => {
-                let msg = format!("trim: task/{slug}: {e}");
-                return self.reject(slug, candidate, Reason::Accept, msg, report);
+                let msg = format!("trim: task/{task_name}: {e}");
+                return self.reject(task_name, candidate, Reason::Accept, msg, report);
             }
         };
         if let Some(extra) = crate::trim::additions(&before, &after, &own) {
             let msg = format!(
-                "trim: task/{slug}: {} and {} may only lose checks; {extra:?} is new or changed",
+                "trim: task/{task_name}: {} and {} may only lose checks; {extra:?} is new or changed",
                 own[0], own[1]
             );
-            return self.reject(slug, candidate, Reason::Accept, msg, report);
+            return self.reject(task_name, candidate, Reason::Accept, msg, report);
         }
         // The files of the checks the trim removed are its to delete too.
         let dropped: Vec<&str> = before
@@ -2837,39 +2837,39 @@ impl<S: Sessions> Player<S> {
                 continue;
             }
             let msg = format!(
-                "trim: task/{slug}: a trim only deletes or edits test files this task added and removes checks from {}, not {path:?} (a send-back adds tasks/{slug}/reviews/r<N>.md)",
+                "trim: task/{task_name}: a trim only deletes or edits test files this task added and removes checks from {}, not {path:?} (a send-back adds tasks/{task_name}/reviews/r<N>.md)",
                 own[0]
             );
-            return self.reject(slug, candidate, Reason::Accept, msg, report);
+            return self.reject(task_name, candidate, Reason::Accept, msg, report);
         }
 
-        let suite = self.run_task_set(slug, candidate, Some(tip));
-        self.note_ledgers(slug, candidate, &suite);
+        let suite = self.run_task_set(task_name, candidate, Some(tip));
+        self.note_ledgers(task_name, candidate, &suite);
         if !suite.pass {
             let msg = format!(
-                "trim: task/{slug}: the run set fails without the trimmed tests\n{}",
+                "trim: task/{task_name}: the run set fails without the trimmed tests\n{}",
                 suite.summary()
             );
-            return self.reject(slug, candidate, Reason::Accept, msg, report);
+            return self.reject(task_name, candidate, Reason::Accept, msg, report);
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, tip)
             .map_err(|e| e.to_string())?;
-        records::record_import(&self.hub, candidate, Actor::Director, Transition::Trim, Some(slug))?;
+        records::record_import(&self.hub, candidate, Actor::Director, Transition::Trim, Some(task_name))?;
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::Trim));
-        self.pin(slug, candidate, report)?;
+        self.pin(task_name, candidate, report)?;
         // Already reviewed: the trim is the review's outcome, not new work.
         let foreman = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
+            .find(|t| t.task_name == task_name)
             .is_some_and(|t| t.foreman.is_some());
-        if foreman && records::foreman_asked(&self.hub, slug).as_deref() == Some(tip) {
-            records::set_foreman_asked(&self.hub, slug, candidate)?;
+        if foreman && records::foreman_asked(&self.hub, task_name).as_deref() == Some(tip) {
+            records::set_foreman_asked(&self.hub, task_name, candidate)?;
         }
         Ok(())
     }
@@ -2883,28 +2883,28 @@ impl<S: Sessions> Player<S> {
     /// instead of importing, as a send-back beyond `max_review_rounds` does.
     fn try_contest(
         &mut self,
-        slug: &str,
+        task_name: &str,
         hub_tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
         if !self.hub.diff_names(hub_tip, candidate).is_empty() {
             let msg = format!(
-                "history: task/{slug}'s contest: commit isn't a clean reset to the hub tip — reset to hub, then contest"
+                "history: task/{task_name}'s contest: commit isn't a clean reset to the hub tip — reset to hub, then contest"
             );
-            return self.reject_and_relay(slug, candidate, Reason::History, msg, report);
+            return self.reject_and_relay(task_name, candidate, Reason::History, msg, report);
         }
-        if records::is_spike_at(&self.hub, hub_tip, slug) {
+        if records::is_spike_at(&self.hub, hub_tip, task_name) {
             let msg = format!(
-                "suite: task/{slug} is a spike: it has no director's test to contest (block: instead)"
+                "suite: task/{task_name} is a spike: it has no director's test to contest (block: instead)"
             );
-            return self.reject_and_relay(slug, candidate, Reason::Suite, msg, report);
+            return self.reject_and_relay(task_name, candidate, Reason::Suite, msg, report);
         }
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let n = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
+            .find(|t| t.task_name == task_name)
             .map(|t| t.contest_round)
             .unwrap_or(0)
             + 1;
@@ -2912,12 +2912,12 @@ impl<S: Sessions> Player<S> {
         if n > max {
             let subject = self.hub.commit_subject(candidate).unwrap_or_default();
             let cause = format!("contest rounds exceeded: {n} > {max} ({subject})");
-            records::record_escalation(&self.hub, slug, candidate, &cause)?;
-            report.escalated.push((slug.to_string(), cause));
+            records::record_escalation(&self.hub, task_name, candidate, &cause)?;
+            report.escalated.push((task_name.to_string(), cause));
             return Ok(());
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, hub_tip)
             .map_err(|e| e.to_string())?;
@@ -2926,7 +2926,7 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Worker,
             Transition::Contest,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
@@ -2934,18 +2934,18 @@ impl<S: Sessions> Player<S> {
         let text = self
             .prompts()?
             .render("worker.contest-recorded", &[("n", &n.to_string())]);
-        self.relay(slug, &text);
+        self.relay(task_name, &text);
         Ok(())
     }
 
     /// The reply to a contest, by the foreman or (foremen off) the
-    /// director: one commit adding `tasks/<slug>/contests/c<N>.md` and
+    /// director: one commit adding `tasks/<task>/contests/c<N>.md` and
     /// optionally fixed tests, nothing else. No suite requirement, and no
     /// review round spent: the reply may keep the test and explain it. The
     /// player re-pins and relays the reply to the worker.
     fn try_contest_reply(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         diffs: &[(char, String)],
@@ -2956,26 +2956,26 @@ impl<S: Sessions> Player<S> {
         let task = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
-            .ok_or_else(|| format!("contest: task/{slug}: no task state"))?;
+            .find(|t| t.task_name == task_name)
+            .ok_or_else(|| format!("contest: task/{task_name}: no task state"))?;
         let n = task.contest_round + 1;
-        let expected = format!("tasks/{slug}/contests/c{n}.md");
+        let expected = format!("tasks/{task_name}/contests/c{n}.md");
         if !diffs.iter().any(|(st, p)| *st == 'A' && *p == expected) {
-            let msg = format!("ownership: task/{slug} is contested: the reply must add {expected}");
-            return self.reject_by(actor, slug, candidate, Reason::Ownership, msg, report);
+            let msg = format!("ownership: task/{task_name} is contested: the reply must add {expected}");
+            return self.reject_by(actor, task_name, candidate, Reason::Ownership, msg, report);
         }
-        let scope = self.foreman_scope(slug, tip);
+        let scope = self.foreman_scope(task_name, tip);
         if let Some((_, path)) = diffs.iter().find(|(_, p)| !path_under_test_paths(p, &scope)) {
             let msg = format!(
-                "ownership: task/{slug}: a contest reply may only add the reply and fix tests, not {path:?}"
+                "ownership: task/{task_name}: a contest reply may only add the reply and fix tests, not {path:?}"
             );
-            return self.reject_by(actor, slug, candidate, Reason::Ownership, msg, report);
+            return self.reject_by(actor, task_name, candidate, Reason::Ownership, msg, report);
         }
-        if let Err(e) = self.fixture_guard(slug, tip, candidate) {
-            return self.reject_by(actor, slug, candidate, Reason::Review, format!("contest: {e}"), report);
+        if let Err(e) = self.fixture_guard(task_name, tip, candidate) {
+            return self.reject_by(actor, task_name, candidate, Reason::Review, format!("contest: {e}"), report);
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, tip)
             .map_err(|e| e.to_string())?;
@@ -2984,21 +2984,21 @@ impl<S: Sessions> Player<S> {
             candidate,
             actor,
             Transition::ContestReply,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::ContestReply));
 
-        self.pin(slug, candidate, report)?;
+        self.pin(task_name, candidate, report)?;
         let reply = self.hub.show_file(candidate, &expected).unwrap_or_default();
         let prompts = self.prompts()?;
-        let sync = self.sync_text(&prompts, false, slug, TreeSync::Forward);
+        let sync = self.sync_text(&prompts, false, task_name, TreeSync::Forward);
         let text = prompts.render(
             "worker.contest-reply",
             &[("n", &n.to_string()), ("sync", &sync), ("reply", &reply)],
         );
-        self.relay(slug, &text);
+        self.relay(task_name, &text);
         Ok(())
     }
 
@@ -3009,18 +3009,18 @@ impl<S: Sessions> Player<S> {
     /// branch first if other tasks moved it.
     fn try_accept(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        match self.marker_gate(slug, Marker::Accept)? {
+        match self.marker_gate(task_name, Marker::Accept)? {
             Gate::Allow => {}
             Gate::Skip => return Ok(()),
-            Gate::Refuse(reason, msg) => return self.reject(slug, candidate, reason, msg, report),
+            Gate::Refuse(reason, msg) => return self.reject(task_name, candidate, reason, msg, report),
         }
 
-        self.land(slug, tip, candidate, Transition::Accept, report)
+        self.land(task_name, tip, candidate, Transition::Accept, report)
     }
 
     /// A post, send-back or contest reply that changes a fixture keeps its
@@ -3031,7 +3031,7 @@ impl<S: Sessions> Player<S> {
     /// worker's half-done code, never counts against it. The worker reads a
     /// fixture pinned, so a fixture the foreman breaks would cost the
     /// worker `suite` strikes.
-    fn fixture_guard(&self, slug: &str, tip: &str, candidate: &str) -> Result<(), String> {
+    fn fixture_guard(&self, task_name: &str, tip: &str, candidate: &str) -> Result<(), String> {
         let Some(e) = records::exported_at(&self.hub, candidate, Some(self.runner.exporter()))? else { return Ok(()) };
         let touched: Vec<String> = self
             .hub
@@ -3049,7 +3049,7 @@ impl<S: Sessions> Player<S> {
         let before = self.runner.run_set(tip, &set);
         let after = self.runner.run_set(&only, &set);
         if let Some(err) = &after.error {
-            return Err(format!("task/{slug}: the checks of the fixture's users ({}) did not run: {err}", users.join(", ")));
+            return Err(format!("task/{task_name}: the checks of the fixture's users ({}) did not run: {err}", users.join(", ")));
         }
         let passed: Vec<&str> = before.checks.iter().filter(|c| c.pass).map(|c| c.name.as_str()).collect();
         let broken: Vec<String> =
@@ -3058,7 +3058,7 @@ impl<S: Sessions> Player<S> {
             return Ok(());
         }
         Err(format!(
-            "task/{slug}: the fixture change breaks {} (checks of its users {}); a fixture serves every user, so keep their checks passing",
+            "task/{task_name}: the fixture change breaks {} (checks of its users {}); a fixture serves every user, so keep their checks passing",
             broken.join(", "),
             users.join(", ")
         ))
@@ -3109,16 +3109,16 @@ impl<S: Sessions> Player<S> {
     /// branch itself (a `sync` commit); a conflict stops there, with the
     /// task `conflicted` and the exact `main` commit and paths noted on
     /// `candidate` for the director to resolve. Otherwise the branch merges
-    /// into `main` (`--no-ff`, `Task: <slug>` trailer) once the suite passes
+    /// into `main` (`--no-ff`, `Task: <task>` trailer) once the suite passes
     /// on the result. A suite that fails only because of the merge sends the
     /// task back to the worker (`sync_revision`, no review round spent).
-    /// What landing `slug` runs on `merge_sha` (spec §11): the run set of
+    /// What landing `task name` runs on `merge_sha` (spec §11): the run set of
     /// the task's modules plus every module whose paths `main` changed since
     /// the merge base, and the users of every fixture either side changed;
     /// the whole suite when either side touched `shared`.
-    fn landing_set(&self, slug: &str, candidate: &str, main_tip: &str, merge_sha: &str) -> Result<checks::RunSet, String> {
-        let tip = self.hub.rev_parse(&format!("refs/heads/task/{slug}")).unwrap_or_else(|| candidate.to_string());
-        let mut modules = records::task_config_at(&self.hub, &tip, slug).map(|c| c.modules).unwrap_or_default();
+    fn landing_set(&self, task_name: &str, candidate: &str, main_tip: &str, merge_sha: &str) -> Result<checks::RunSet, String> {
+        let tip = self.hub.rev_parse(&format!("refs/heads/task/{task_name}")).unwrap_or_else(|| candidate.to_string());
+        let mut modules = records::task_config_at(&self.hub, &tip, task_name).map(|c| c.modules).unwrap_or_default();
         if modules.is_empty() {
             return self.runner.run_set_for(merge_sha, &[], None);
         }
@@ -3149,20 +3149,20 @@ impl<S: Sessions> Player<S> {
 
     fn land(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         transition: Transition,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         let main_tip = self
             .hub
             .rev_parse("refs/heads/main")
             .ok_or_else(|| "hub has no main".to_string())?;
         // Held on this very main already: merging again would only build a
         // new merge commit and run the whole suite on it for nothing.
-        if self.held_accepts.get(slug) == Some(&(candidate.to_string(), main_tip.clone())) {
+        if self.held_accepts.get(task_name) == Some(&(candidate.to_string(), main_tip.clone())) {
             return Ok(());
         }
 
@@ -3183,7 +3183,7 @@ impl<S: Sessions> Player<S> {
                             conflicts.clear();
                         }
                         Err(e) => report.errors.push(format!(
-                            "task/{slug}: lock_regen could not resolve {}: {e}",
+                            "task/{task_name}: lock_regen could not resolve {}: {e}",
                             conflicts.join(", ")
                         )),
                     }
@@ -3198,16 +3198,16 @@ impl<S: Sessions> Player<S> {
                     candidate,
                     Actor::Director,
                     transition,
-                    Some(slug),
+                    Some(task_name),
                 )?;
                 report
                     .imported
                     .push((hub_ref, candidate.to_string(), transition));
                 records::record_conflict(&self.hub, candidate, &main_tip, &conflicts)?;
                 report.conflicts.push((
-                    slug.to_string(),
+                    task_name.to_string(),
                     format!(
-                        "merging main {main_tip} into task/{slug} conflicts in {}",
+                        "merging main {main_tip} into task/{task_name} conflicts in {}",
                         conflicts.join(", ")
                     ),
                 ));
@@ -3218,20 +3218,20 @@ impl<S: Sessions> Player<S> {
                     .commit_tree(
                         &tree,
                         &[candidate, &main_tip],
-                        &format!("Merge main into task/{slug}"),
+                        &format!("Merge main into task/{task_name}"),
                     )
                     .map_err(|e| e.to_string())?,
             );
         }
         let head = sync.clone().unwrap_or_else(|| candidate.to_string());
 
-        // The `Task: <slug>` trailer must be the merge commit's last
+        // The `Task: <task>` trailer must be the merge commit's last
         // paragraph, so `records::accepted_tasks`'s line scan finds it.
         let marker_body = self.accept_marker_body(candidate);
         let message = if marker_body.is_empty() {
-            format!("Merge task/{slug}\n\nTask: {slug}")
+            format!("Merge task/{task_name}\n\nTask: {task_name}")
         } else {
-            format!("Merge task/{slug}\n\n{marker_body}\n\nTask: {slug}")
+            format!("Merge task/{task_name}\n\n{marker_body}\n\nTask: {task_name}")
         };
         let tree = self
             .hub
@@ -3242,21 +3242,21 @@ impl<S: Sessions> Player<S> {
             .commit_tree(&tree, &[&main_tip, &head], &message)
             .map_err(|e| e.to_string())?;
 
-        let set = self.landing_set(slug, candidate, &main_tip, &merge_sha);
+        let set = self.landing_set(task_name, candidate, &main_tip, &merge_sha);
         let suite = match &set {
             Ok(set) => self.runner.run_set(&merge_sha, set),
             Err(e) => checks::SuiteResult::failing(e.clone()),
         };
         let why = set.map(|s| s.why).unwrap_or_default();
-        self.note_ledgers(slug, &merge_sha, &suite);
+        self.note_ledgers(task_name, &merge_sha, &suite);
         if !suite.pass {
             // Not the work's fault, nor the merge's: leave the marker
             // unimported (no strike, no sync_revision) until main is clean.
             if let Some(names) = self.held_reason(&suite) {
                 let key = (candidate.to_string(), main_tip.clone());
-                if self.held_accepts.insert(slug.to_string(), key.clone()) != Some(key) {
+                if self.held_accepts.insert(task_name.to_string(), key.clone()) != Some(key) {
                     report.held.push((
-                        slug.to_string(),
+                        task_name.to_string(),
                         format!(
                             "{} {} fails only on checks already bad on main (failing, impure or late): {}",
                             transition.as_str(),
@@ -3270,8 +3270,8 @@ impl<S: Sessions> Player<S> {
             if sync.is_none() && transition == Transition::Accept {
                 // Nothing was merged in: this is the code that passed at
                 // finish, so the failure isn't the merge's.
-                let msg = format!("accept: task/{slug}: {}", suite.summary());
-                return self.reject(slug, candidate, Reason::Accept, msg, report);
+                let msg = format!("accept: task/{task_name}: {}", suite.summary());
+                return self.reject(task_name, candidate, Reason::Accept, msg, report);
             }
             self.hub
                 .update_ref_cas(&hub_ref, &head, tip)
@@ -3283,14 +3283,14 @@ impl<S: Sessions> Player<S> {
                         candidate,
                         Actor::Director,
                         transition,
-                        Some(slug),
+                        Some(task_name),
                     )?;
                     records::record_import(
                         &self.hub,
                         sync,
                         Actor::Player,
                         Transition::SyncRevision,
-                        Some(slug),
+                        Some(task_name),
                     )?;
                     report
                         .imported
@@ -3305,7 +3305,7 @@ impl<S: Sessions> Player<S> {
                         candidate,
                         Actor::Director,
                         Transition::SyncRevision,
-                        Some(slug),
+                        Some(task_name),
                     )?;
                     report.imported.push((
                         hub_ref,
@@ -3314,21 +3314,21 @@ impl<S: Sessions> Player<S> {
                     ));
                 }
             }
-            self.pin(slug, &head, report)?;
+            self.pin(task_name, &head, report)?;
             report.merge_failed.push((
-                slug.to_string(),
+                task_name.to_string(),
                 format!(
-                    "{why} fails with main merged into task/{slug}; back to the worker\n{}",
+                    "{why} fails with main merged into task/{task_name}; back to the worker\n{}",
                     suite.summary()
                 ),
             ));
             let prompts = self.prompts()?;
-            let sync = self.sync_text(&prompts, false, slug, TreeSync::Forward);
+            let sync = self.sync_text(&prompts, false, task_name, TreeSync::Forward);
             let text = prompts.render(
                 "worker.merge-failed",
-                &[("slug", slug), ("sync", &sync), ("summary", &suite.summary())],
+                &[("task", task_name), ("sync", &sync), ("summary", &suite.summary())],
             );
-            self.relay(slug, &text);
+            self.relay(task_name, &text);
             return Ok(());
         }
 
@@ -3343,13 +3343,13 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Director,
             transition,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
             .push((hub_ref.clone(), candidate.to_string(), transition));
         if let Some(sync) = &sync {
-            records::record_import(&self.hub, sync, Actor::Player, Transition::Sync, Some(slug))?;
+            records::record_import(&self.hub, sync, Actor::Player, Transition::Sync, Some(task_name))?;
             report
                 .imported
                 .push((hub_ref, sync.clone(), Transition::Sync));
@@ -3359,7 +3359,7 @@ impl<S: Sessions> Player<S> {
             &merge_sha,
             Actor::Player,
             Transition::MergeAccept,
-            Some(slug),
+            Some(task_name),
         )?;
         report.imported.push((
             "refs/heads/main".to_string(),
@@ -3370,7 +3370,7 @@ impl<S: Sessions> Player<S> {
         // The task branch itself stays in the hub as a permanent record
         // (spec §9); only the worker's live session and its now-unneeded
         // worktree end.
-        self.end_task_sessions(slug);
+        self.end_task_sessions(task_name);
         Ok(())
     }
 
@@ -3394,7 +3394,7 @@ impl<S: Sessions> Player<S> {
     // ---- conflict resolution (spec §11) ----
 
     /// A director merge commit `candidate` with parents (`tip`, `theirs`) on
-    /// `task/<slug>`: the resolution of the conflict the player recorded
+    /// `task/<task>`: the resolution of the conflict the player recorded
     /// when it couldn't land an accept, and the only merge a director may
     /// make (any other stays a `history` rejection, spec §5). It must merge
     /// exactly the recorded `main` commit, and may differ from git's own
@@ -3403,34 +3403,34 @@ impl<S: Sessions> Player<S> {
     /// lands it like the accept it completes.
     fn try_resolve(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         theirs: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
-        let task = hub_state.tasks.iter().find(|t| t.slug == slug);
+        let task = hub_state.tasks.iter().find(|t| t.task_name == task_name);
         let resolvable = self
-            .fsm_ctx(&hub_state, slug)
+            .fsm_ctx(&hub_state, task_name)
             .map(|c| fsm::decide(Actor::Director, Move::Resolve, c));
         let conflict = task
             .and_then(|t| t.conflict.clone())
             .filter(|_| resolvable == Some(Verdict::Allow));
         let Some(conflict) = conflict else {
             let msg = format!(
-                "history: task/{slug} is {} — the only director merge is the resolution of a conflict the player recorded (the player merges main itself)",
+                "history: task/{task_name} is {} — the only director merge is the resolution of a conflict the player recorded (the player merges main itself)",
                 task.map(|t| t.status.as_str()).unwrap_or("unknown")
             );
-            return self.reject(slug, candidate, Reason::History, msg, report);
+            return self.reject(task_name, candidate, Reason::History, msg, report);
         };
         if theirs != conflict.main {
             let msg = format!(
-                "resolve: task/{slug}'s conflict is with main {}: merge exactly that commit, not {}",
+                "resolve: task/{task_name}'s conflict is with main {}: merge exactly that commit, not {}",
                 conflict.main,
                 short(theirs)
             );
-            return self.reject(slug, candidate, Reason::Ownership, msg, report);
+            return self.reject(task_name, candidate, Reason::Ownership, msg, report);
         }
 
         let (merged, _) = self
@@ -3446,28 +3446,28 @@ impl<S: Sessions> Player<S> {
             .collect();
         if !stray.is_empty() {
             let msg = format!(
-                "resolve: task/{slug}: a resolution may only change the conflicted paths ({}), not {}",
+                "resolve: task/{task_name}: a resolution may only change the conflicted paths ({}), not {}",
                 conflict.paths.join(", "),
                 stray.join(", ")
             );
-            return self.reject(slug, candidate, Reason::Ownership, msg, report);
+            return self.reject(task_name, candidate, Reason::Ownership, msg, report);
         }
 
-        self.pin(slug, candidate, report)?;
-        self.land(slug, tip, candidate, Transition::Resolve, report)
+        self.pin(task_name, candidate, report)?;
+        self.land(task_name, tip, candidate, Transition::Resolve, report)
     }
 
     // ---- spikes (spec §14) ----
 
     /// spec §14's post row for a spike: the spike is `ready`; the post commit only adds the director's own files
     /// (`prompt.md`, `questions/1.toml`, optional `baseline/1.toml` and its
-    /// scripts, anything else under `tasks/<slug>/` but `claims/` and
+    /// scripts, anything else under `tasks/<task>/` but `claims/` and
     /// `findings/`); the question is valid; and the director's baseline claims
     /// pass on the current code. There is no task check and no suite
     /// entry: a spike never merges.
     fn validate_spike_post(
         &self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         status: Status,
@@ -3475,50 +3475,50 @@ impl<S: Sessions> Player<S> {
         hub_state: &state::HubState,
     ) -> Result<(), String> {
         let may_post = self
-            .fsm_ctx(hub_state, slug)
+            .fsm_ctx(hub_state, task_name)
             .is_some_and(|c| fsm::decide(actor, Move::Post, c) == Verdict::Allow);
         if !may_post {
             return Err(format!(
-                "post: task/{slug} is {} — a spike can only be posted while ready",
+                "post: task/{task_name} is {} — a spike can only be posted while ready",
                 status.as_str()
             ));
         }
-        // Only the director's own files, under tasks/<slug>/: nothing outside
+        // Only the director's own files, under tasks/<task>/: nothing outside
         // it (the base must stay `main`'s code), and nothing in the
         // worker's `claims/` or `findings/`.
-        let prefix = format!("tasks/{slug}/");
+        let prefix = format!("tasks/{task_name}/");
         for (_, path) in self.hub.diff_names(tip, candidate) {
             let ok = path
                 .strip_prefix(&prefix)
                 .is_some_and(|rest| !rest.starts_with("claims/") && !rest.starts_with("findings/"));
             if !ok {
                 return Err(format!(
-                    "post: task/{slug}: a spike's post may only add the director's files under {prefix} (prompt, questions/, baseline/), not {path:?}"
+                    "post: task/{task_name}: a spike's post may only add the director's files under {prefix} (prompt, questions/, baseline/), not {path:?}"
                 ));
             }
         }
 
-        let rounds = records::question_rounds(&self.hub, candidate, slug);
+        let rounds = records::question_rounds(&self.hub, candidate, task_name);
         if rounds != vec![1] {
             return Err(format!(
-                "post: task/{slug}: a spike's post must add exactly {} (found rounds {rounds:?})",
-                spike::question_path(slug, 1)
+                "post: task/{task_name}: a spike's post must add exactly {} (found rounds {rounds:?})",
+                spike::question_path(task_name, 1)
             ));
         }
-        let question = spike::read_question(&self.hub, candidate, slug, 1)
-            .map_err(|e| format!("post: task/{slug}: {e}"))?;
+        let question = spike::read_question(&self.hub, candidate, task_name, 1)
+            .map_err(|e| format!("post: task/{task_name}: {e}"))?;
         if question.refines.is_some() {
             return Err(format!(
-                "post: task/{slug}: the first question can't refine an earlier round"
+                "post: task/{task_name}: the first question can't refine an earlier round"
             ));
         }
 
-        let baseline = spike::read_baseline(&self.hub, candidate, slug, 1)
-            .map_err(|e| format!("post: task/{slug}: {e}"))?;
+        let baseline = spike::read_baseline(&self.hub, candidate, task_name, 1)
+            .map_err(|e| format!("post: task/{task_name}: {e}"))?;
         for (i, c) in baseline.iter().enumerate() {
             if baseline[..i].iter().any(|o| o.name == c.name) {
                 return Err(format!(
-                    "post: task/{slug}: baseline claim name {:?} is used twice",
+                    "post: task/{task_name}: baseline claim name {:?} is used twice",
                     c.name
                 ));
             }
@@ -3526,7 +3526,7 @@ impl<S: Sessions> Player<S> {
         let failures = spike::failing_at(&self.runner, candidate, &baseline, "on the current code");
         if !failures.is_empty() {
             return Err(format!(
-                "post: task/{slug}: baseline claims must pass on the current code\n{}",
+                "post: task/{task_name}: baseline claims must pass on the current code\n{}",
                 failures.join("\n")
             ));
         }
@@ -3540,34 +3540,34 @@ impl<S: Sessions> Player<S> {
     /// exploration note on that commit.
     fn finish_spike(
         &mut self,
-        slug: &str,
+        task_name: &str,
         hub_tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let round = records::spike_round(&self.hub, hub_tip, slug);
+        let round = records::spike_round(&self.hub, hub_tip, task_name);
         let bad =
-            spike::worker_path_violations(&self.hub.diff_names(hub_tip, candidate), slug, round);
+            spike::worker_path_violations(&self.hub.diff_names(hub_tip, candidate), task_name, round);
         if !bad.is_empty() {
             let msg = format!(
-                "pins: task/{slug}'s finish claim touches files under tasks/{slug}/ that aren't the worker's to write: {}",
+                "pins: task/{task_name}'s finish claim touches files under tasks/{task_name}/ that aren't the worker's to write: {}",
                 bad.join(", ")
             );
-            return self.reject_and_relay(slug, candidate, Reason::Pins, msg, report);
+            return self.reject_and_relay(task_name, candidate, Reason::Pins, msg, report);
         }
 
-        let Some(base) = records::base_commit(&self.hub, slug) else {
+        let Some(base) = records::base_commit(&self.hub, task_name) else {
             return Err(format!(
-                "task/{slug} is a spike with no recorded base commit"
+                "task/{task_name} is a spike with no recorded base commit"
             ));
         };
-        match spike::evaluate_finish(&self.hub, &self.runner, slug, &base, candidate) {
+        match spike::evaluate_finish(&self.hub, &self.runner, task_name, &base, candidate) {
             Err(msg) => {
-                let msg = format!("claims: task/{slug}: {msg}");
-                self.reject_and_relay(slug, candidate, Reason::Claims, msg, report)
+                let msg = format!("claims: task/{task_name}: {msg}");
+                self.reject_and_relay(task_name, candidate, Reason::Claims, msg, report)
             }
             Ok(ev) => {
-                let hub_ref = format!("refs/heads/task/{slug}");
+                let hub_ref = format!("refs/heads/task/{task_name}");
                 self.hub
                     .update_ref_cas(&hub_ref, candidate, hub_tip)
                     .map_err(|e| e.to_string())?;
@@ -3576,13 +3576,13 @@ impl<S: Sessions> Player<S> {
                     candidate,
                     Actor::Worker,
                     Transition::Finish,
-                    Some(slug),
+                    Some(task_name),
                 )?;
                 records::record_exploration(
                     &self.hub,
                     candidate,
                     records::ExplorationNote {
-                        slug: slug.to_string(),
+                        task_name: task_name.to_string(),
                         round: ev.round,
                         question: ev.question.question.clone(),
                         answer: ev.answer.clone(),
@@ -3597,7 +3597,7 @@ impl<S: Sessions> Player<S> {
                 let text = self
                     .prompts()?
                     .render("spike.finish-accepted", &[("answer", &ev.answer)]);
-                self.relay(slug, &text);
+                self.relay(task_name, &text);
                 Ok(())
             }
         }
@@ -3610,17 +3610,17 @@ impl<S: Sessions> Player<S> {
     /// operator's approval is a process rule the player can't see.
     fn try_spike_send_back(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         diffs: &[(char, String)],
         hub_state: &state::HubState,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let n = records::spike_round(&self.hub, tip, slug);
+        let n = records::spike_round(&self.hub, tip, task_name);
         let next = n + 1;
-        let question_file = spike::question_path(slug, next);
-        let q_prefix = format!("tasks/{slug}/questions/");
+        let question_file = spike::question_path(task_name, next);
+        let q_prefix = format!("tasks/{task_name}/questions/");
 
         if !diffs
             .iter()
@@ -3631,31 +3631,31 @@ impl<S: Sessions> Player<S> {
                 .any(|(st, p)| *st == 'A' && p.starts_with(&q_prefix))
             {
                 let msg = format!(
-                    "task/{slug}'s commit doesn't add a question file (expected {question_file})"
+                    "task/{task_name}'s commit doesn't add a question file (expected {question_file})"
                 );
-                return self.reject(slug, candidate, Reason::Ownership, msg, report);
+                return self.reject(task_name, candidate, Reason::Ownership, msg, report);
             }
             let msg =
-                format!("send-back: task/{slug}: expected round {next} to add {question_file}");
-            return self.reject(slug, candidate, Reason::Review, msg, report);
+                format!("send-back: task/{task_name}: expected round {next} to add {question_file}");
+            return self.reject(task_name, candidate, Reason::Review, msg, report);
         }
         for (st, path) in diffs {
-            if *st != 'A' || !spike::send_back_path_ok(path, slug, next) {
+            if *st != 'A' || !spike::send_back_path_ok(path, task_name, next) {
                 let msg = format!(
-                    "send-back: task/{slug}: a spike send-back may only add {question_file} and baseline claims for round {next}, not {path:?}"
+                    "send-back: task/{task_name}: a spike send-back may only add {question_file} and baseline claims for round {next}, not {path:?}"
                 );
-                return self.reject(slug, candidate, Reason::Review, msg, report);
+                return self.reject(task_name, candidate, Reason::Review, msg, report);
             }
         }
 
-        let question = match spike::read_question(&self.hub, candidate, slug, next) {
+        let question = match spike::read_question(&self.hub, candidate, task_name, next) {
             Ok(q) => q,
             Err(e) => {
                 return self.reject(
-                    slug,
+                    task_name,
                     candidate,
                     Reason::Review,
-                    format!("send-back: task/{slug}: {e}"),
+                    format!("send-back: task/{task_name}: {e}"),
                     report,
                 );
             }
@@ -3663,19 +3663,19 @@ impl<S: Sessions> Player<S> {
         if let Some(r) = question.refines {
             if r < 1 || r > n {
                 let msg = format!(
-                    "send-back: task/{slug}: {question_file}: refines = {r}, but only rounds 1..={n} exist"
+                    "send-back: task/{task_name}: {question_file}: refines = {r}, but only rounds 1..={n} exist"
                 );
-                return self.reject(slug, candidate, Reason::Review, msg, report);
+                return self.reject(task_name, candidate, Reason::Review, msg, report);
             }
         }
-        let baseline = match spike::read_baseline(&self.hub, candidate, slug, next) {
+        let baseline = match spike::read_baseline(&self.hub, candidate, task_name, next) {
             Ok(b) => b,
             Err(e) => {
                 return self.reject(
-                    slug,
+                    task_name,
                     candidate,
                     Reason::Review,
-                    format!("send-back: task/{slug}: {e}"),
+                    format!("send-back: task/{task_name}: {e}"),
                     report,
                 );
             }
@@ -3686,10 +3686,10 @@ impl<S: Sessions> Player<S> {
             .find_map(|(i, c)| baseline[..i].iter().any(|o| o.name == c.name).then_some(c))
         {
             let msg = format!(
-                "send-back: task/{slug}: baseline claim name {:?} is used twice",
+                "send-back: task/{task_name}: baseline claim name {:?} is used twice",
                 c.name
             );
-            return self.reject(slug, candidate, Reason::Review, msg, report);
+            return self.reject(task_name, candidate, Reason::Review, msg, report);
         }
 
         // The Nth question is the (N-1)th send-back's; spec §10's cap counts
@@ -3699,30 +3699,30 @@ impl<S: Sessions> Player<S> {
                 "review rounds exceeded: {n} > {}",
                 hub_state.roadmap.limits.max_review_rounds
             );
-            records::record_escalation(&self.hub, slug, candidate, &cause)?;
-            report.escalated.push((slug.to_string(), cause));
+            records::record_escalation(&self.hub, task_name, candidate, &cause)?;
+            report.escalated.push((task_name.to_string(), cause));
             return Ok(());
         }
 
         if !baseline.is_empty() {
-            let Some(base) = records::base_commit(&self.hub, slug) else {
+            let Some(base) = records::base_commit(&self.hub, task_name) else {
                 return Err(format!(
-                    "task/{slug} is a spike with no recorded base commit"
+                    "task/{task_name} is a spike with no recorded base commit"
                 ));
             };
-            let overlay = spike::overlay_commit(&self.hub, &base, candidate, slug)?;
+            let overlay = spike::overlay_commit(&self.hub, &base, candidate, task_name)?;
             let failures =
                 spike::failing_at(&self.runner, &overlay, &baseline, "on the current code");
             if !failures.is_empty() {
                 let msg = format!(
-                    "send-back: task/{slug}: baseline claims must pass on the current code\n{}",
+                    "send-back: task/{task_name}: baseline claims must pass on the current code\n{}",
                     failures.join("\n")
                 );
-                return self.reject(slug, candidate, Reason::Review, msg, report);
+                return self.reject(task_name, candidate, Reason::Review, msg, report);
             }
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, tip)
             .map_err(|e| e.to_string())?;
@@ -3731,13 +3731,13 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Director,
             Transition::SendBack,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::SendBack));
 
-        records::set_pins(&self.hub, slug, candidate)?;
+        records::set_pins(&self.hub, task_name, candidate)?;
         let raw = self
             .hub
             .show_file(candidate, &question_file)
@@ -3748,9 +3748,9 @@ impl<S: Sessions> Player<S> {
             "spike.next-round",
             &[
                 ("round", &round),
-                ("slug", slug),
-                ("findings", &spike::findings_path(slug, next)),
-                ("claims", &spike::claims_path(slug, next)),
+                ("task", task_name),
+                ("findings", &spike::findings_path(task_name, next)),
+                ("claims", &spike::claims_path(task_name, next)),
             ],
         );
         let question = prompts.render(
@@ -3758,35 +3758,35 @@ impl<S: Sessions> Player<S> {
             &[("round", &round), ("question", raw.trim_end())],
         );
         self.sessions
-            .send(slug, &Prompts::with_block(&header, &question));
+            .send(task_name, &Prompts::with_block(&header, &question));
         Ok(())
     }
 
     /// `conclude:` on a tested spike: the branch moves to
-    /// `refs/explored/<slug>` (it never merges), the player records the final
+    /// `refs/explored/<task>` (it never merges), the player records the final
     /// answer, and the session ends. The answer is the one the player
     /// verified at the finish; the director and operator agreeing with it is
     /// their conversation.
     fn try_conclude(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        match self.marker_gate(slug, Marker::Conclude)? {
+        match self.marker_gate(task_name, Marker::Conclude)? {
             Gate::Allow => {}
             Gate::Skip => return Ok(()),
-            Gate::Refuse(reason, msg) => return self.reject(slug, candidate, reason, msg, report),
+            Gate::Refuse(reason, msg) => return self.reject(task_name, candidate, reason, msg, report),
         }
         let Some(note) = records::exploration(&self.hub, tip) else {
-            return self.reject(slug, candidate, Reason::Accept, marker::no_answer(slug), report);
+            return self.reject(task_name, candidate, Reason::Accept, marker::no_answer(task_name), report);
         };
 
         self.hub
-            .update_ref(&format!("refs/explored/{slug}"), candidate)
+            .update_ref(&format!("refs/explored/{task_name}"), candidate)
             .map_err(|e| e.to_string())?;
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .delete_ref_cas(&hub_ref, tip)
             .map_err(|e| e.to_string())?;
@@ -3795,7 +3795,7 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Director,
             Transition::Conclude,
-            Some(slug),
+            Some(task_name),
         )?;
         records::record_exploration(
             &self.hub,
@@ -3806,12 +3806,12 @@ impl<S: Sessions> Player<S> {
             },
         )?;
         report.imported.push((
-            format!("refs/explored/{slug}"),
+            format!("refs/explored/{task_name}"),
             candidate.to_string(),
             Transition::Conclude,
         ));
 
-        self.end_task_sessions(slug);
+        self.end_task_sessions(task_name);
         Ok(())
     }
 
@@ -3819,26 +3819,26 @@ impl<S: Sessions> Player<S> {
 
     /// spec §9's retire row: allowed only when the task isn't posted or in
     /// flight (pending/ready/orphaned), or is escalated. Moves the branch to
-    /// `refs/retired/<slug>` and ends the worker session.
+    /// `refs/retired/<task>` and ends the worker session.
     fn try_retire(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
         // A spike the operator gives up on may also be retired once its
         // finish is validated (spec §14); an ordinary tested task may not.
-        match self.marker_gate(slug, Marker::Retire)? {
+        match self.marker_gate(task_name, Marker::Retire)? {
             Gate::Allow => {}
             Gate::Skip => return Ok(()),
-            Gate::Refuse(reason, msg) => return self.reject(slug, candidate, reason, msg, report),
+            Gate::Refuse(reason, msg) => return self.reject(task_name, candidate, reason, msg, report),
         }
 
         self.hub
-            .update_ref(&format!("refs/retired/{slug}"), candidate)
+            .update_ref(&format!("refs/retired/{task_name}"), candidate)
             .map_err(|e| e.to_string())?;
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .delete_ref_cas(&hub_ref, tip)
             .map_err(|e| e.to_string())?;
@@ -3847,28 +3847,28 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Director,
             Transition::Retire,
-            Some(slug),
+            Some(task_name),
         )?;
         report.imported.push((
-            format!("refs/retired/{slug}"),
+            format!("refs/retired/{task_name}"),
             candidate.to_string(),
             Transition::Retire,
         ));
 
-        self.end_task_sessions(slug);
+        self.end_task_sessions(task_name);
         Ok(())
     }
 
     fn try_replan(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        match self.validate_replan(slug, tip, candidate) {
+        match self.validate_replan(task_name, tip, candidate) {
             Ok(()) => {
-                let hub_ref = format!("refs/heads/task/{slug}");
+                let hub_ref = format!("refs/heads/task/{task_name}");
                 self.hub
                     .update_ref_cas(&hub_ref, candidate, tip)
                     .map_err(|e| e.to_string())?;
@@ -3877,26 +3877,26 @@ impl<S: Sessions> Player<S> {
                     candidate,
                     Actor::Director,
                     Transition::Replan,
-                    Some(slug),
+                    Some(task_name),
                 )?;
                 report
                     .imported
                     .push((hub_ref, candidate.to_string(), Transition::Replan));
             }
-            Err(msg) => self.reject(slug, candidate, Reason::Plan, msg, report)?,
+            Err(msg) => self.reject(task_name, candidate, Reason::Plan, msg, report)?,
         }
         Ok(())
     }
 
-    /// Same validation as `validate_plan` minus "slug unused", plus: the
+    /// Same validation as `validate_plan` minus "task name unused", plus: the
     /// task can't depend on itself (a self-dependency would otherwise slip
     /// past the "dependency exists" check, since the branch already exists).
-    fn validate_replan(&self, slug: &str, base: &str, candidate: &str) -> Result<(), String> {
-        let expected_path = format!("tasks/{slug}/task.toml");
+    fn validate_replan(&self, task_name: &str, base: &str, candidate: &str) -> Result<(), String> {
+        let expected_path = format!("tasks/{task_name}/task.toml");
         let diffs = self.hub.diff_names(base, candidate);
         if diffs.len() != 1 || diffs[0].1 != expected_path {
             return Err(format!(
-                "plan: task/{slug}'s replan commits may only change {expected_path}"
+                "plan: task/{task_name}'s replan commits may only change {expected_path}"
             ));
         }
         let text = self
@@ -3909,7 +3909,7 @@ impl<S: Sessions> Player<S> {
             .hub
             .rev_parse("refs/heads/main")
             .ok_or_else(|| "hub has no main".to_string())?;
-        self.validate_task_config(slug, &main_tip, &cfg)
+        self.validate_task_config(task_name, &main_tip, &cfg)
     }
 
     /// Shared by plan and replan: phase, dependency existence/retirement/
@@ -3917,23 +3917,23 @@ impl<S: Sessions> Player<S> {
     /// this candidate.
     fn validate_task_config(
         &self,
-        slug: &str,
+        task_name: &str,
         main_tip: &str,
         cfg: &TaskConfig,
     ) -> Result<(), String> {
         let roadmap = self.roadmap_at(main_tip)?;
         if !cfg.phase.is_empty() && !roadmap.phases.iter().any(|p| p.id == cfg.phase) {
-            return Err(format!("plan: task/{slug}: unknown phase {:?}", cfg.phase));
+            return Err(format!("plan: task/{task_name}: unknown phase {:?}", cfg.phase));
         }
 
         let accepted = records::accepted_tasks(&self.hub, main_tip);
-        let retired = records::retired_slugs(&self.hub);
+        let retired = records::retired_task_names(&self.hub);
         for dep in &cfg.depends_on {
-            if dep == slug {
-                return Err(format!("plan: task/{slug} cannot depend on itself"));
+            if dep == task_name {
+                return Err(format!("plan: task/{task_name} cannot depend on itself"));
             }
             if retired.iter().any(|r| r == dep) {
-                return Err(format!("plan: task/{slug} depends on retired task {dep:?}"));
+                return Err(format!("plan: task/{task_name} depends on retired task {dep:?}"));
             }
             if records::is_explored(&self.hub, dep)
                 || self
@@ -3941,50 +3941,50 @@ impl<S: Sessions> Player<S> {
                     .is_some_and(|c| c.kind == TaskKind::Spike)
             {
                 return Err(format!(
-                    "plan: task/{slug} depends on spike {dep:?}: nothing may depend on a spike"
+                    "plan: task/{task_name} depends on spike {dep:?}: nothing may depend on a spike"
                 ));
             }
             let exists = self.hub.ref_exists(&format!("refs/heads/task/{dep}"))
                 || accepted.contains_key(dep);
             if !exists {
-                return Err(format!("plan: task/{slug} depends on unknown task {dep:?}"));
+                return Err(format!("plan: task/{task_name} depends on unknown task {dep:?}"));
             }
         }
 
-        if self.creates_cycle(&accepted, slug, &cfg.depends_on) {
-            return Err(format!("plan: task/{slug}'s dependencies contain a cycle"));
+        if self.creates_cycle(&accepted, task_name, &cfg.depends_on) {
+            return Err(format!("plan: task/{task_name}'s dependencies contain a cycle"));
         }
 
         if !cfg.modules.is_empty() {
             let exporter = self.runner.exporter();
             let arch = records::exported_at(&self.hub, main_tip, Some(exporter))
-                .map_err(|e| format!("plan: task/{slug}: {e}"))?
-                .ok_or_else(|| format!("plan: task/{slug}: main has no {}", config::ARCH_LEAN_MANIFEST))?
+                .map_err(|e| format!("plan: task/{task_name}: {e}"))?
+                .ok_or_else(|| format!("plan: task/{task_name}: main has no {}", config::ARCH_LEAN_MANIFEST))?
                 .arch;
             for m in &cfg.modules {
                 if arch.node(m).is_none() {
-                    return Err(format!("plan: task/{slug}: modules names unknown {m:?}"));
+                    return Err(format!("plan: task/{task_name}: modules names unknown {m:?}"));
                 }
             }
             records::impacted_at(&self.hub, main_tip, &cfg.modules, Some(exporter))
-                .map_err(|e| format!("plan: task/{slug}: {e}"))?;
+                .map_err(|e| format!("plan: task/{task_name}: {e}"))?;
         }
         Ok(())
     }
 
     /// The dependency graph reachable from `deps` (as if they belonged to
-    /// `slug`), read from each dependency's live branch tip or (once
-    /// accepted) `main`. True if that graph reaches `slug` again.
+    /// `task name`), read from each dependency's live branch tip or (once
+    /// accepted) `main`. True if that graph reaches `task name` again.
     fn creates_cycle(
         &self,
         accepted: &BTreeMap<String, String>,
-        slug: &str,
+        task_name: &str,
         deps: &[String],
     ) -> bool {
         let mut stack: Vec<String> = deps.to_vec();
         let mut seen: BTreeSet<String> = BTreeSet::new();
         while let Some(d) = stack.pop() {
-            if d == slug {
+            if d == task_name {
                 return true;
             }
             if !seen.insert(d.clone()) {
@@ -4000,15 +4000,15 @@ impl<S: Sessions> Player<S> {
     fn task_config_at(
         &self,
         accepted: &BTreeMap<String, String>,
-        slug: &str,
+        task_name: &str,
     ) -> Option<TaskConfig> {
         let tip = self
             .hub
-            .rev_parse(&format!("refs/heads/task/{slug}"))
-            .or_else(|| accepted.get(slug).cloned())?;
+            .rev_parse(&format!("refs/heads/task/{task_name}"))
+            .or_else(|| accepted.get(task_name).cloned())?;
         let text = self
             .hub
-            .show_file(&tip, &format!("tasks/{slug}/task.toml"))?;
+            .show_file(&tip, &format!("tasks/{task_name}/task.toml"))?;
         config::task_config_from_str(&text).ok()
     }
 
@@ -4033,7 +4033,7 @@ impl<S: Sessions> Player<S> {
     // ---- launch (spec §8.3, §9's launch row) ----
 
     /// Every `Posted` task that has never been launched (no
-    /// `refs/dashboard/pins/<slug>` yet — pins are only ever taken at launch
+    /// `refs/dashboard/pins/<task>` yet — pins are only ever taken at launch
     /// or send-back, and a `Posted` task hasn't been sent back) gets a
     /// worker clone and a tmux session. A launch failure never retries
     /// itself: whatever went wrong, this method always records *some* trace
@@ -4045,11 +4045,11 @@ impl<S: Sessions> Player<S> {
         let candidates: Vec<(String, String)> = hub_state
             .tasks
             .iter()
-            .filter(|t| t.status == Status::Posted && !records::has_pins(&self.hub, &t.slug))
-            .map(|t| (t.slug.clone(), t.tip.clone()))
+            .filter(|t| t.status == Status::Posted && !records::has_pins(&self.hub, &t.task_name))
+            .map(|t| (t.task_name.clone(), t.tip.clone()))
             .collect();
-        for (slug, tip) in candidates {
-            self.try_launch(&slug, &tip, report)?;
+        for (task_name, tip) in candidates {
+            self.try_launch(&task_name, &tip, report)?;
         }
         Ok(())
     }
@@ -4057,89 +4057,89 @@ impl<S: Sessions> Player<S> {
     /// Reports a launch the player won't make yet. The task stays `posted`
     /// and is looked at again every tick (each a cache hit), so the same
     /// reason at the same tip is reported once, not every tick.
-    fn hold_launch(&mut self, slug: &str, tip: &str, msg: String, report: &mut TickReport) {
+    fn hold_launch(&mut self, task_name: &str, tip: &str, msg: String, report: &mut TickReport) {
         let key = format!("{tip}\n{msg}");
-        if self.launch_told.get(slug) != Some(&key) {
-            self.launch_told.insert(slug.to_string(), key);
+        if self.launch_told.get(task_name) != Some(&key) {
+            self.launch_told.insert(task_name.to_string(), key);
             report.errors.push(msg);
         }
     }
 
-    fn try_launch(&mut self, slug: &str, tip: &str, report: &mut TickReport) -> Result<(), String> {
-        let is_spike = records::is_spike_at(&self.hub, tip, slug);
+    fn try_launch(&mut self, task_name: &str, tip: &str, report: &mut TickReport) -> Result<(), String> {
+        let is_spike = records::is_spike_at(&self.hub, tip, task_name);
         if is_spike {
             // A spike has no task check; what must still hold at launch is
             // the director's baseline claims on the current code.
-            let round = records::spike_round(&self.hub, tip, slug);
-            let baseline = spike::read_baseline(&self.hub, tip, slug, round)
-                .map_err(|e| format!("launch: task/{slug}: {e}"))?;
+            let round = records::spike_round(&self.hub, tip, task_name);
+            let baseline = spike::read_baseline(&self.hub, tip, task_name, round)
+                .map_err(|e| format!("launch: task/{task_name}: {e}"))?;
             let failures = spike::failing_at(&self.runner, tip, &baseline, "on the current code");
             if !failures.is_empty() {
                 let msg = format!(
-                    "launch: task/{slug}: the director's baseline claims no longer pass at the tip — not launching\n{}",
+                    "launch: task/{task_name}: the director's baseline claims no longer pass at the tip — not launching\n{}",
                     failures.join("\n")
                 );
-                self.hold_launch(slug, tip, msg, report);
+                self.hold_launch(task_name, tip, msg, report);
                 return Ok(());
             }
         } else {
             let results = self
                 .runner
-                .run_task_check(tip, slug)
-                .map_err(|e| format!("launch: task/{slug}: {e}"))?;
+                .run_task_check(tip, task_name)
+                .map_err(|e| format!("launch: task/{task_name}: {e}"))?;
             if let Some(result) = results.iter().find(|r| r.impurity().is_some()) {
                 let why = result.impurity().unwrap_or_default();
-                let _ = records::record_impurity(&self.hub, slug, tip, result);
-                let msg = format!("launch: task/{slug}: {why} — not launching");
-                self.hold_launch(slug, tip, msg, report);
+                let _ = records::record_impurity(&self.hub, task_name, tip, result);
+                let msg = format!("launch: task/{task_name}: {why} — not launching");
+                self.hold_launch(task_name, tip, msg, report);
                 return Ok(());
             }
             if results.iter().all(|r| r.pass) {
                 let msg = format!(
-                    "launch: task/{slug}: the task check now passes at the tip — not launching a worker for work that's already done"
+                    "launch: task/{task_name}: the task check now passes at the tip — not launching a worker for work that's already done"
                 );
-                self.hold_launch(slug, tip, msg, report);
+                self.hold_launch(task_name, tip, msg, report);
                 return Ok(());
             }
         }
 
         // Pins are taken before anything else can fail, so a launch that
         // goes wrong from here on is never silently retried next tick.
-        self.pin(slug, tip, report)?;
+        self.pin(task_name, tip, report)?;
         if is_spike {
-            records::set_base(&self.hub, slug, tip)?;
+            records::set_base(&self.hub, task_name, tip)?;
         }
 
-        let clone_dir = paths::worker_clone(&self.director, slug);
+        let clone_dir = paths::worker_clone(&self.director, task_name);
         if clone_dir.exists() {
-            report.errors.push(format!("launch: task/{slug}: {} already exists — refusing to touch a leftover foreman clone (spec §5)", clone_dir.display()));
+            report.errors.push(format!("launch: task/{task_name}: {} already exists — refusing to touch a leftover foreman clone (spec §5)", clone_dir.display()));
             return Ok(());
         }
-        if let Err(e) = self.create_worker_clone(slug, tip, &clone_dir) {
-            report.errors.push(format!("launch: task/{slug}: {e}"));
+        if let Err(e) = self.create_worker_clone(task_name, tip, &clone_dir) {
+            report.errors.push(format!("launch: task/{task_name}: {e}"));
             return Ok(());
         }
 
         let prompt_file = match Self::git_dir(&clone_dir) {
             Ok(dir) => dir.join("dashboard-prompt.md"),
             Err(e) => {
-                report.errors.push(format!("launch: task/{slug}: {e}"));
+                report.errors.push(format!("launch: task/{task_name}: {e}"));
                 return Ok(());
             }
         };
-        if let Err(e) = self.write_prompt_file(slug, tip, &prompt_file) {
-            report.errors.push(format!("launch: task/{slug}: {e}"));
+        if let Err(e) = self.write_prompt_file(task_name, tip, &prompt_file) {
+            report.errors.push(format!("launch: task/{task_name}: {e}"));
             return Ok(());
         }
 
         match self.agent_cmd_at_main() {
             Ok(agent_cmd) => {
-                match self.launch_session(slug, &clone_dir, &agent_cmd, &prompt_file) {
-                    Ok(()) => report.launched.push(slug.to_string()),
-                    Err(e) => report.errors.push(format!("launch: task/{slug}: {e}")),
+                match self.launch_session(task_name, &clone_dir, &agent_cmd, &prompt_file) {
+                    Ok(()) => report.launched.push(task_name.to_string()),
+                    Err(e) => report.errors.push(format!("launch: task/{task_name}: {e}")),
                 }
             }
-            Err(e) => report.errors.push(format!("launch: task/{slug}: {e}")),
+            Err(e) => report.errors.push(format!("launch: task/{task_name}: {e}")),
         }
         Ok(())
     }
@@ -4168,64 +4168,64 @@ impl<S: Sessions> Player<S> {
     /// Ensures the project's one, permanent worker workspace exists (a
     /// `git clone` of the hub — `paths::worker_workspace` — created once
     /// and trusted once by the operator), brings it up to date with the hub,
-    /// then `git worktree add -B task/<slug> <clone_dir> origin/task/<slug>`:
+    /// then `git worktree add -B task/<task> <clone_dir> origin/task/<task>`:
     /// a fresh worktree on the task branch that shares the workspace's git
     /// identity — and so its trust — instead of being a fresh repository of
     /// its own. Never touched again by the player except by fetching from
     /// it. Safe to share one repository across every task's worktree only
-    /// because slugs are never reused (spec §8.1): no two worktrees ever
+    /// because task names are never reused (spec §8.1): no two worktrees ever
     /// contend for the same branch name. Parallel tasks (spec §4) each get their own worktree and
     /// branch; the player is the only process touching the workspace, one
     /// git command at a time.
     /// An ordinary task's worktree is sparse from the start: it holds the
     /// task's files only, the patterns of `records::workspace_at` at `tip`
     /// (spec §21).
-    fn create_worker_clone(&self, slug: &str, tip: &str, clone_dir: &Path) -> Result<(), String> {
-        let patterns = match self.worker_tree_kind(slug, tip) {
-            TreeKind::Sparse => Some(self.worker_patterns(slug, tip)?),
+    fn create_worker_clone(&self, task_name: &str, tip: &str, clone_dir: &Path) -> Result<(), String> {
+        let patterns = match self.worker_tree_kind(task_name, tip) {
+            TreeKind::Sparse => Some(self.worker_patterns(task_name, tip)?),
             TreeKind::Full => None,
         };
-        self.add_worktree(&format!("task/{slug}"), slug, clone_dir, patterns.as_deref())
+        self.add_worktree(&format!("task/{task_name}"), task_name, clone_dir, patterns.as_deref())
     }
 
-    /// Whether `slug`'s worker gets a sparse tree (spec §21): a spike keeps
+    /// Whether `task name`'s worker gets a sparse tree (spec §21): a spike keeps
     /// a full one.
-    fn worker_tree_kind(&self, slug: &str, tip: &str) -> TreeKind {
-        match records::task_config_at(&self.hub, tip, slug).map(|c| c.kind) {
+    fn worker_tree_kind(&self, task_name: &str, tip: &str) -> TreeKind {
+        match records::task_config_at(&self.hub, tip, task_name).map(|c| c.kind) {
             Some(TaskKind::Spike) => TreeKind::Full,
             _ => TreeKind::Sparse,
         }
     }
 
-    /// The sparse patterns of `slug`'s worker tree at `tip`.
-    fn worker_patterns(&self, slug: &str, tip: &str) -> Result<Vec<String>, String> {
-        Ok(records::workspace_at(&self.hub, slug, tip, Some(self.runner.exporter()))?.patterns())
+    /// The sparse patterns of `task name`'s worker tree at `tip`.
+    fn worker_patterns(&self, task_name: &str, tip: &str) -> Result<Vec<String>, String> {
+        Ok(records::workspace_at(&self.hub, task_name, tip, Some(self.runner.exporter()))?.patterns())
     }
 
-    /// Records `slug`'s pins at `commit` (spec §8.3) and, for a sparse
+    /// Records `task name`'s pins at `commit` (spec §8.3) and, for a sparse
     /// worker tree that exists, recomputes its patterns from the same
     /// commit (spec §21). The pins stand either way: a failure to rewrite
     /// the patterns is reported, never a rejection.
-    fn pin(&self, slug: &str, commit: &str, report: &mut TickReport) -> Result<(), String> {
-        records::set_pins(&self.hub, slug, commit)?;
-        let clone_dir = paths::worker_clone(&self.director, slug);
-        if !clone_dir.exists() || self.worker_tree_kind(slug, commit) == TreeKind::Full {
+    fn pin(&self, task_name: &str, commit: &str, report: &mut TickReport) -> Result<(), String> {
+        records::set_pins(&self.hub, task_name, commit)?;
+        let clone_dir = paths::worker_clone(&self.director, task_name);
+        if !clone_dir.exists() || self.worker_tree_kind(task_name, commit) == TreeKind::Full {
             return Ok(());
         }
         let set = self
-            .worker_patterns(slug, commit)
+            .worker_patterns(task_name, commit)
             .and_then(|p| Git::new(&clone_dir).sparse_set(&p).map_err(|e| e.to_string()));
         if let Err(e) = set {
-            report.errors.push(format!("task/{slug}: rewriting the worker's sparse patterns: {e}"));
+            report.errors.push(format!("task/{task_name}: rewriting the worker's sparse patterns: {e}"));
         }
         Ok(())
     }
 
     /// `create_worker_clone`'s mechanics for any foreman: a worktree of the
     /// shared workspace at `clone_dir`, on the local branch `branch`, started
-    /// at the hub's `task/<slug>`; with `sparse`, a sparse checkout of those
+    /// at the hub's `task/<task>`; with `sparse`, a sparse checkout of those
     /// patterns from the start (non-cone, per worktree).
-    fn add_worktree(&self, branch: &str, slug: &str, clone_dir: &Path, sparse: Option<&[String]>) -> Result<(), String> {
+    fn add_worktree(&self, branch: &str, task_name: &str, clone_dir: &Path, sparse: Option<&[String]>) -> Result<(), String> {
         let workspace_dir = paths::worker_workspace(&self.director);
         if !workspace_dir.join(".git").exists() {
             if let Some(parent) = workspace_dir.parent() {
@@ -4255,7 +4255,7 @@ impl<S: Sessions> Player<S> {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         let clone_str = path_str(clone_dir)?;
-        let start = format!("origin/task/{slug}");
+        let start = format!("origin/task/{task_name}");
         let mut args = vec!["worktree", "add", "--quiet"];
         if sparse.is_some() {
             args.push("--no-checkout");
@@ -4287,10 +4287,10 @@ impl<S: Sessions> Player<S> {
         })
     }
 
-    /// Removes `slug`'s worker worktree and its local branch in the
+    /// Removes `task name`'s worker worktree and its local branch in the
     /// shared workspace repo (`paths::worker_workspace`), once its task
     /// is finished (accepted or retired). The hub's own `refs/heads/
-    /// task/<slug>` (or `refs/retired/<slug>`) stays forever as the
+    /// task/<task>` (or `refs/retired/<task>`) stays forever as the
     /// permanent record (spec §8.1) — the worktree was only ever scratch
     /// space for the worker to work in, so nothing is lost by reclaiming
     /// it. Unlike a plain clone (self-contained, harmless to leave forever),
@@ -4304,24 +4304,24 @@ impl<S: Sessions> Player<S> {
     /// failure is only a warning; the task's own transition already
     /// succeeded by the time this runs, so it's too late for this to be a
     /// rejection.
-    fn cleanup_worker_clone(&self, slug: &str) {
+    fn cleanup_worker_clone(&self, task_name: &str) {
         self.remove_worktree(
-            &paths::worker_clone(&self.director, slug),
-            &format!("task/{slug}"),
+            &paths::worker_clone(&self.director, task_name),
+            &format!("task/{task_name}"),
         );
     }
 
     /// Ends every session a finished task (accepted, retired, concluded) still
     /// has, its worker's and its foreman's (spec §17), and removes both
     /// worktrees.
-    fn end_task_sessions(&mut self, slug: &str) {
-        self.sessions.kill(slug);
-        self.cleanup_worker_clone(slug);
-        if records::foreman_launched(&self.hub, slug) {
-            self.sessions.kill(&state::foreman_key(slug));
+    fn end_task_sessions(&mut self, task_name: &str) {
+        self.sessions.kill(task_name);
+        self.cleanup_worker_clone(task_name);
+        if records::foreman_launched(&self.hub, task_name) {
+            self.sessions.kill(&state::foreman_key(task_name));
             self.remove_worktree(
-                &paths::foreman_clone(&self.director, slug),
-                &format!("foreman/{slug}"),
+                &paths::foreman_clone(&self.director, task_name),
+                &format!("foreman/{task_name}"),
             );
         }
     }
@@ -4353,28 +4353,28 @@ impl<S: Sessions> Player<S> {
         let _ = workspace.run(&["branch", "-D", branch]);
     }
 
-    /// Writes the player's preamble plus `tasks/<slug>/prompt.md` at `tip`
+    /// Writes the player's preamble plus `tasks/<task>/prompt.md` at `tip`
     /// into `prompt_file`, which lives under the clone's private git-admin
     /// directory (`git_dir`) so it's never part of the worktree and can't be
     /// committed by the worker.
-    fn write_prompt_file(&self, slug: &str, tip: &str, prompt_file: &Path) -> Result<(), String> {
+    fn write_prompt_file(&self, task_name: &str, tip: &str, prompt_file: &Path) -> Result<(), String> {
         let prompt_body = self
             .hub
-            .show_file(tip, &format!("tasks/{slug}/prompt.md"))
-            .ok_or_else(|| format!("tasks/{slug}/prompt.md missing at {tip}"))?;
-        let pinned = records::pinned_files(&self.hub, slug).unwrap_or_default();
+            .show_file(tip, &format!("tasks/{task_name}/prompt.md"))
+            .ok_or_else(|| format!("tasks/{task_name}/prompt.md missing at {tip}"))?;
+        let pinned = records::pinned_files(&self.hub, task_name).unwrap_or_default();
         let pinned = pinned_block(pinned.keys().map(|s| s.as_str()));
         let prompts = self.prompts()?;
         let vars = [
-            ("slug", slug),
+            ("task", task_name),
             ("project", self.project.as_str()),
             ("pinned", pinned.as_str()),
         ];
-        let content = if records::is_spike_at(&self.hub, tip, slug) {
-            let round = records::spike_round(&self.hub, tip, slug);
+        let content = if records::is_spike_at(&self.hub, tip, task_name) {
+            let round = records::spike_round(&self.hub, tip, task_name);
             let question = self
                 .hub
-                .show_file(tip, &spike::question_path(slug, round))
+                .show_file(tip, &spike::question_path(task_name, round))
                 .unwrap_or_default();
             let question = prompts.render(
                 "spike.question",
@@ -4389,10 +4389,10 @@ impl<S: Sessions> Player<S> {
                 &question,
             )
         } else {
-            let kind = records::task_config_at(&self.hub, tip, slug).and_then(|cfg| match cfg
+            let kind = records::task_config_at(&self.hub, tip, task_name).and_then(|cfg| match cfg
                 .kind
             {
-                TaskKind::Task => Some(prompts.render("worker.workspace", &[("slug", slug)])),
+                TaskKind::Task => Some(prompts.render("worker.workspace", &[("task", task_name)])),
                 _ => None,
             });
             let mut preamble = prompts.render("worker.launch", &vars[..2]);
@@ -4408,45 +4408,45 @@ impl<S: Sessions> Player<S> {
         std::fs::write(prompt_file, content).map_err(|e| format!("{}: {e}", prompt_file.display()))
     }
 
-    /// Relaunches `slug`'s worker session with the same clone and prompt
+    /// Relaunches `task name`'s worker session with the same clone and prompt
     /// file it already has (spec's deferred "not relaunched automatically" —
-    /// this is the manual trigger, exposed as `dashboard relaunch <slug>`).
+    /// this is the manual trigger, exposed as `dashboard relaunch <task>`).
     /// Only valid once pins exist (the task was actually launched before),
     /// the session isn't already alive, and the task is still in a state the
     /// worker may work on.
-    pub fn relaunch(&mut self, slug: &str) -> Result<(), String> {
-        if !records::has_pins(&self.hub, slug) {
+    pub fn relaunch(&mut self, task_name: &str) -> Result<(), String> {
+        if !records::has_pins(&self.hub, task_name) {
             return Err(format!(
-                "relaunch: task/{slug} has no pins — it was never launched"
+                "relaunch: task/{task_name} has no pins — it was never launched"
             ));
         }
-        if self.sessions.alive(slug) {
-            return Err(format!("relaunch: task/{slug}'s session is already alive"));
+        if self.sessions.alive(task_name) {
+            return Err(format!("relaunch: task/{task_name}'s session is already alive"));
         }
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
-        let task = hub_state.tasks.iter().find(|t| t.slug == slug);
+        let task = hub_state.tasks.iter().find(|t| t.task_name == task_name);
         let status = task.map(|t| t.status);
         if !matches!(
             status,
             Some(Status::Posted | Status::InProgress | Status::InRevision | Status::Contested)
         ) {
             return Err(format!(
-                "relaunch: task/{slug} is {} — relaunch only applies while posted, in progress, or in revision",
+                "relaunch: task/{task_name} is {} — relaunch only applies while posted, in progress, or in revision",
                 status.map(|s| s.as_str()).unwrap_or("unknown")
             ));
         }
 
-        let clone_dir = paths::worker_clone(&self.director, slug);
+        let clone_dir = paths::worker_clone(&self.director, task_name);
         if !clone_dir.exists() {
             return Err(format!(
-                "relaunch: task/{slug}'s clone {} is missing",
+                "relaunch: task/{task_name}'s clone {} is missing",
                 clone_dir.display()
             ));
         }
         let prompt_file = Self::git_dir(&clone_dir)?.join("dashboard-prompt.md");
         if !prompt_file.exists() {
             return Err(format!(
-                "relaunch: task/{slug}'s prompt file {} is missing",
+                "relaunch: task/{task_name}'s prompt file {} is missing",
                 prompt_file.display()
             ));
         }
@@ -4454,7 +4454,7 @@ impl<S: Sessions> Player<S> {
         let task = task.expect("a status implies a task");
         self.check_relaunch_limit(task, false, hub_state.roadmap.limits.max_relaunches)?;
         let agent_cmd = self.agent_cmd_at_main()?;
-        self.launch_session(slug, &clone_dir, &agent_cmd, &prompt_file)?;
+        self.launch_session(task_name, &clone_dir, &agent_cmd, &prompt_file)?;
         records::record_relaunch(&self.hub, &task.tip, false)
     }
 
@@ -4480,23 +4480,23 @@ impl<S: Sessions> Player<S> {
             return Ok(());
         }
         let who = if foreman { "foreman" } else { "worker" };
-        let slug = &task.slug;
+        let task_name = &task.task_name;
         let outcome = if task.status == Status::Escalated {
             "the task is already escalated".to_string()
         } else {
             let cause = format!(
                 "relaunch limit ({limit}) reached: the {who} was relaunched {count} times since its last progress and died again"
             );
-            records::record_relaunch_escalation(&self.hub, slug, &task.tip, &cause, foreman)?;
+            records::record_relaunch_escalation(&self.hub, task_name, &task.tip, &cause, foreman)?;
             "the task is escalated to the operator instead".to_string()
         };
         let flag = if foreman { " --foreman" } else { "" };
         Err(format!(
-            "relaunch: task/{slug}'s {who} was already relaunched {count} times since its last progress ([limits] max_relaunches = {limit}) — not relaunched; {outcome} (once the operator has fixed what keeps killing it: dashboard relaunch {slug}{flag} --reset; or retire, then replan)"
+            "relaunch: task/{task_name}'s {who} was already relaunched {count} times since its last progress ([limits] max_relaunches = {limit}) — not relaunched; {outcome} (once the operator has fixed what keeps killing it: dashboard relaunch {task_name}{flag} --reset; or retire, then replan)"
         ))
     }
 
-    /// `dashboard relaunch --reset`: clears `slug`'s relaunch-limit
+    /// `dashboard relaunch --reset`: clears `task name`'s relaunch-limit
     /// escalation for its worker (or, with `foreman`, its foreman), starts
     /// that session's relaunch count over and relaunches it. The cap mostly
     /// catches the environment (a bad `agent_cmd`, an expired login, a
@@ -4505,31 +4505,31 @@ impl<S: Sessions> Player<S> {
     /// escalation cause is that session's relaunch limit, or while the
     /// session is alive. The escalation is kept as evidence
     /// (`records::clear_escalation`).
-    pub fn reset_relaunch(&mut self, slug: &str, foreman: bool) -> Result<(), String> {
+    pub fn reset_relaunch(&mut self, task_name: &str, foreman: bool) -> Result<(), String> {
         let (key, who) = if foreman {
-            (state::foreman_key(slug), "foreman")
+            (state::foreman_key(task_name), "foreman")
         } else {
-            (slug.to_string(), "session")
+            (task_name.to_string(), "session")
         };
         if self.sessions.alive(&key) {
-            return Err(format!("relaunch: task/{slug}'s {who} is already alive"));
+            return Err(format!("relaunch: task/{task_name}'s {who} is already alive"));
         }
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let task = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
-            .ok_or_else(|| format!("relaunch: no task {slug}"))?;
+            .find(|t| t.task_name == task_name)
+            .ok_or_else(|| format!("relaunch: no task {task_name}"))?;
         if task.status != Status::Escalated {
             return Err(format!(
-                "relaunch --reset: task/{slug} is {}, not escalated — nothing to reset",
+                "relaunch --reset: task/{task_name} is {}, not escalated — nothing to reset",
                 task.status.as_str()
             ));
         }
         let cause = task.escalation.clone().unwrap_or_default();
         // The current cause must be the record's: strikes at their limit or
         // a `block:` marker outrank it (`state::escalation_cause`).
-        let session = records::escalation(&self.hub, slug)
+        let session = records::escalation(&self.hub, task_name)
             .filter(|r| r.cause == cause)
             .and_then(|r| r.relaunch_session());
         match session {
@@ -4537,27 +4537,27 @@ impl<S: Sessions> Player<S> {
             Some(s) => {
                 let flag = if s { " --foreman" } else { "" };
                 return Err(format!(
-                    "relaunch --reset: task/{slug} is escalated for {cause}; that's the {}'s relaunch limit: dashboard relaunch {slug}{flag} --reset",
+                    "relaunch --reset: task/{task_name} is escalated for {cause}; that's the {}'s relaunch limit: dashboard relaunch {task_name}{flag} --reset",
                     if s { "foreman" } else { "worker" }
                 ));
             }
             None => {
                 return Err(format!(
-                    "relaunch --reset: task/{slug} is escalated for {cause}; only a relaunch-limit escalation can be reset (retire, then replan)"
+                    "relaunch --reset: task/{task_name} is escalated for {cause}; only a relaunch-limit escalation can be reset (retire, then replan)"
                 ));
             }
         }
-        records::clear_escalation(&self.hub, slug, foreman)
+        records::clear_escalation(&self.hub, task_name, foreman)
             .map_err(|e| format!("relaunch --reset: {e}"))?;
         records::record_relaunch_reset(&self.hub, &task.tip, foreman)
             .map_err(|e| format!("relaunch --reset: escalation cleared, but {e}"))?;
         let relaunched = if foreman {
-            self.relaunch_foreman(slug)
+            self.relaunch_foreman(task_name)
         } else {
-            self.relaunch(slug)
+            self.relaunch(task_name)
         };
         relaunched
-            .map_err(|e| format!("relaunch --reset: task/{slug}'s escalation is cleared, but {e}"))
+            .map_err(|e| format!("relaunch --reset: task/{task_name}'s escalation is cleared, but {e}"))
     }
 
     // ---- worker import (spec §5, §7, §9) ----
@@ -4572,24 +4572,24 @@ impl<S: Sessions> Player<S> {
             .tasks
             .iter()
             .filter(|t| {
-                self.fsm_ctx(&hub_state, &t.slug)
+                self.fsm_ctx(&hub_state, &t.task_name)
                     .is_some_and(|c| fsm::decide(Actor::Worker, Move::Finish, c) == Verdict::Allow)
-                    && records::has_pins(&self.hub, &t.slug)
+                    && records::has_pins(&self.hub, &t.task_name)
             })
-            .map(|t| (t.slug.clone(), t.tip.clone()))
+            .map(|t| (t.task_name.clone(), t.tip.clone()))
             .collect();
 
-        for (slug, hub_tip) in candidates {
-            let clone_dir = paths::worker_clone(&self.director, &slug);
+        for (task_name, hub_tip) in candidates {
+            let clone_dir = paths::worker_clone(&self.director, &task_name);
             if !clone_dir.exists() {
                 continue;
             }
-            self.import_worker(&slug, &hub_tip, &clone_dir, report)?;
+            self.import_worker(&task_name, &hub_tip, &clone_dir, report)?;
         }
         Ok(())
     }
 
-    /// `git fetch --no-tags <clone> +refs/heads/task/<slug>:refs/incoming/worker/<slug>`,
+    /// `git fetch --no-tags <clone> +refs/heads/task/<task>:refs/incoming/worker/<task>`,
     /// then classifies the result exactly as spec's "Import semantics"
     /// describes: behind/caught-up is a no-op, diverged is a `history`
     /// rejection, a merge commit anywhere in the new range is a `history`
@@ -4597,14 +4597,14 @@ impl<S: Sessions> Player<S> {
     /// validated as a cumulative change from `hub_tip`.
     fn import_worker(
         &mut self,
-        slug: &str,
+        task_name: &str,
         hub_tip: &str,
         clone_dir: &Path,
         report: &mut TickReport,
     ) -> Result<(), String> {
         let clone_str = path_str(clone_dir)?;
-        let incoming_ref = format!("refs/incoming/worker/{slug}");
-        let refspec = format!("+refs/heads/task/{slug}:{incoming_ref}");
+        let incoming_ref = format!("refs/incoming/worker/{task_name}");
+        let refspec = format!("+refs/heads/task/{task_name}:{incoming_ref}");
         if self
             .hub
             .run(&["fetch", "--no-tags", clone_str, &refspec])
@@ -4618,7 +4618,7 @@ impl<S: Sessions> Player<S> {
         };
         // A held finish the player has since merged main under: the worker
         // is rebasing it (`release_held`), so it's not a diverged clone.
-        if records::released_commit(&self.hub, slug).as_deref() == Some(incoming.as_str()) {
+        if records::released_commit(&self.hub, task_name).as_deref() == Some(incoming.as_str()) {
             return Ok(());
         }
 
@@ -4627,8 +4627,8 @@ impl<S: Sessions> Player<S> {
         }
         if !self.hub.is_ancestor(hub_tip, &incoming) {
             if !records::is_rejected(&self.hub, &incoming) {
-                let msg = format!("history: task/{slug}'s clone diverged from the hub");
-                self.reject_and_relay(slug, &incoming, Reason::History, msg, report)?;
+                let msg = format!("history: task/{task_name}'s clone diverged from the hub");
+                self.reject_and_relay(task_name, &incoming, Reason::History, msg, report)?;
             }
             return Ok(());
         }
@@ -4638,9 +4638,9 @@ impl<S: Sessions> Player<S> {
             .rev_list(&[&format!("{hub_tip}..{incoming}"), "--reverse"]);
         if commits.iter().any(|c| self.hub.parents(c).len() > 1) {
             let msg = format!(
-                "history: task/{slug}'s clone contains a merge commit; only the player creates merges"
+                "history: task/{task_name}'s clone contains a merge commit; only the player creates merges"
             );
-            self.reject_and_relay(slug, &incoming, Reason::History, msg, report)?;
+            self.reject_and_relay(task_name, &incoming, Reason::History, msg, report)?;
             return Ok(());
         }
 
@@ -4649,10 +4649,10 @@ impl<S: Sessions> Player<S> {
         }
 
         // A newer commit than the held one: the hold is over either way.
-        if records::held_commit(&self.hub, slug).is_some_and(|h| h != incoming) {
-            records::release_held(&self.hub, slug, false)?;
+        if records::held_commit(&self.hub, task_name).is_some_and(|h| h != incoming) {
+            records::release_held(&self.hub, task_name, false)?;
         }
-        self.validate_finish_claim(slug, hub_tip, &incoming, report)
+        self.validate_finish_claim(task_name, hub_tip, &incoming, report)
     }
 
     /// `candidate` (the newest commit fetched, `C` in spec's notation) is
@@ -4660,7 +4660,7 @@ impl<S: Sessions> Player<S> {
     /// dispatched exactly as spec's worker-import bullets describe.
     fn validate_finish_claim(
         &mut self,
-        slug: &str,
+        task_name: &str,
         hub_tip: &str,
         candidate: &str,
         report: &mut TickReport,
@@ -4670,11 +4670,11 @@ impl<S: Sessions> Player<S> {
             if subject.starts_with("block:") {
                 if !self.hub.diff_names(hub_tip, candidate).is_empty() {
                     let msg = format!(
-                        "history: task/{slug}'s block: commit isn't a clean reset to the hub tip — reset to hub, then block"
+                        "history: task/{task_name}'s block: commit isn't a clean reset to the hub tip — reset to hub, then block"
                     );
-                    return self.reject_and_relay(slug, candidate, Reason::History, msg, report);
+                    return self.reject_and_relay(task_name, candidate, Reason::History, msg, report);
                 }
-                let hub_ref = format!("refs/heads/task/{slug}");
+                let hub_ref = format!("refs/heads/task/{task_name}");
                 self.hub
                     .update_ref_cas(&hub_ref, candidate, hub_tip)
                     .map_err(|e| e.to_string())?;
@@ -4683,7 +4683,7 @@ impl<S: Sessions> Player<S> {
                     candidate,
                     Actor::Worker,
                     Transition::Block,
-                    Some(slug),
+                    Some(task_name),
                 )?;
                 report
                     .imported
@@ -4691,53 +4691,53 @@ impl<S: Sessions> Player<S> {
                 return Ok(());
             }
             if subject.starts_with("contest:") {
-                return self.try_contest(slug, hub_tip, candidate, report);
+                return self.try_contest(task_name, hub_tip, candidate, report);
             }
             let msg = "suite: empty commit is neither a finish claim nor a block:/contest: marker"
                 .to_string();
-            return self.reject_and_relay(slug, candidate, Reason::Suite, msg, report);
+            return self.reject_and_relay(task_name, candidate, Reason::Suite, msg, report);
         }
 
-        let pins_violations = records::check_pins(&self.hub, slug, candidate);
+        let pins_violations = records::check_pins(&self.hub, task_name, candidate);
         if !pins_violations.is_empty() {
             let msg = format!(
-                "pins: task/{slug}'s finish claim changed or removed pinned files: {}",
+                "pins: task/{task_name}'s finish claim changed or removed pinned files: {}",
                 pins_violations.join(", ")
             );
-            return self.reject_and_relay(slug, candidate, Reason::Pins, msg, report);
+            return self.reject_and_relay(task_name, candidate, Reason::Pins, msg, report);
         }
 
-        if records::is_spike_at(&self.hub, hub_tip, slug) {
-            return self.finish_spike(slug, hub_tip, candidate, report);
+        if records::is_spike_at(&self.hub, hub_tip, task_name) {
+            return self.finish_spike(task_name, hub_tip, candidate, report);
         }
 
-        if records::task_config_at(&self.hub, hub_tip, slug).is_some_and(|c| c.kind == TaskKind::Task) {
-            let out = records::scope_violations(&self.hub, slug, hub_tip, candidate, Some(self.runner.exporter()));
+        if records::task_config_at(&self.hub, hub_tip, task_name).is_some_and(|c| c.kind == TaskKind::Task) {
+            let out = records::scope_violations(&self.hub, task_name, hub_tip, candidate, Some(self.runner.exporter()));
             if !out.is_empty() {
                 let msg = format!(
-                    "scope: task/{slug}'s finish claim writes outside its modules: {} (run `dashboard scope`)",
+                    "scope: task/{task_name}'s finish claim writes outside its modules: {} (run `dashboard scope`)",
                     out.join(", ")
                 );
-                return self.reject_and_relay(slug, candidate, Reason::Scope, msg, report);
+                return self.reject_and_relay(task_name, candidate, Reason::Scope, msg, report);
             }
         }
 
-        let suite = self.run_task_set(slug, candidate, Some(hub_tip));
-        self.note_ledgers(slug, candidate, &suite);
+        let suite = self.run_task_set(task_name, candidate, Some(hub_tip));
+        self.note_ledgers(task_name, candidate, &suite);
         if !suite.pass {
             // Failing only where main already fails (impurely, or late while
             // main is): not the worker's doing. Left unimported, it's
             // re-judged every tick (a cache hit) and goes through once main
             // is clean.
             if let Some(names) = self.held_reason(&suite) {
-                return self.hold_finish(slug, candidate, &names, report);
+                return self.hold_finish(task_name, candidate, &names, report);
             }
             let reason = Self::suite_failure_reason(&suite);
-            let msg = format!("{}: task/{slug}: {}", reason.as_str(), suite.summary());
-            return self.reject_and_relay(slug, candidate, reason, msg, report);
+            let msg = format!("{}: task/{task_name}: {}", reason.as_str(), suite.summary());
+            return self.reject_and_relay(task_name, candidate, reason, msg, report);
         }
 
-        let hub_ref = format!("refs/heads/task/{slug}");
+        let hub_ref = format!("refs/heads/task/{task_name}");
         self.hub
             .update_ref_cas(&hub_ref, candidate, hub_tip)
             .map_err(|e| e.to_string())?;
@@ -4746,13 +4746,13 @@ impl<S: Sessions> Player<S> {
             candidate,
             Actor::Worker,
             Transition::Finish,
-            Some(slug),
+            Some(task_name),
         )?;
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::Finish));
         let text = self.prompts()?.render("worker.finish-accepted", &[]);
-        self.relay(slug, &text);
+        self.relay(task_name, &text);
         Ok(())
     }
 
@@ -4769,16 +4769,16 @@ impl<S: Sessions> Player<S> {
     /// checks `main` already fails (or `test time`). Told once per commit.
     fn hold_finish(
         &mut self,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         names: &[String],
         report: &mut TickReport,
     ) -> Result<(), String> {
-        if records::held_commit(&self.hub, slug).as_deref() != Some(candidate) {
-            records::set_held(&self.hub, slug, candidate)?;
+        if records::held_commit(&self.hub, task_name).as_deref() != Some(candidate) {
+            records::set_held(&self.hub, task_name, candidate)?;
             let checks = names.join(", ");
             report.held.push((
-                slug.to_string(),
+                task_name.to_string(),
                 format!(
                     "finish {} fails only where main already does (failing, impure or late): {checks}",
                     short(candidate)
@@ -4787,7 +4787,7 @@ impl<S: Sessions> Player<S> {
             let text = self
                 .prompts()?
                 .render("worker.held", &[("checks", &checks)]);
-            self.relay(slug, &text);
+            self.relay(task_name, &text);
         }
         Ok(())
     }
@@ -4799,32 +4799,32 @@ impl<S: Sessions> Player<S> {
     /// `reject` (no relay), per spec.
     fn reject_and_relay(
         &mut self,
-        slug: &str,
+        task_name: &str,
         candidate: &str,
         reason: Reason,
         msg: String,
         report: &mut TickReport,
     ) -> Result<(), String> {
         let rec =
-            records::record_rejection(&self.hub, slug, candidate, reason, Actor::Worker, &msg)?;
+            records::record_rejection(&self.hub, task_name, candidate, reason, Actor::Worker, &msg)?;
         report.rejected.push(rec);
 
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let escalated = hub_state
             .tasks
             .iter()
-            .any(|t| t.slug == slug && t.status == Status::Escalated);
+            .any(|t| t.task_name == task_name && t.status == Status::Escalated);
         if escalated {
             return Ok(());
         }
 
         let prompts = self.prompts()?;
         let recovery = match reason {
-            Reason::History => self.sync_text(&prompts, false, slug, TreeSync::Reset),
+            Reason::History => self.sync_text(&prompts, false, task_name, TreeSync::Reset),
             _ => prompts.render("worker.recovery-other", &[]),
         };
         self.relay(
-            slug,
+            task_name,
             &prompts.render(
                 "worker.rejected",
                 &[("message", &msg), ("recovery", &recovery)],
@@ -4835,7 +4835,7 @@ impl<S: Sessions> Player<S> {
 
     // ---- foremen (spec §17) ----
 
-    /// Every live task with a foreman: fetch its `foreman/<slug>` and
+    /// Every live task with a foreman: fetch its `foreman/<task>` and
     /// validate what's new there as the foreman's post or send-back.
     fn import_foremen(&mut self, report: &mut TickReport) -> Result<(), String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
@@ -4849,12 +4849,12 @@ impl<S: Sessions> Player<S> {
                         Status::Accepted | Status::Retired | Status::Explored
                     )
             })
-            .map(|t| (t.slug.clone(), t.tip.clone()))
+            .map(|t| (t.task_name.clone(), t.tip.clone()))
             .collect();
-        for (slug, hub_tip) in candidates {
-            let clone_dir = paths::foreman_clone(&self.director, &slug);
+        for (task_name, hub_tip) in candidates {
+            let clone_dir = paths::foreman_clone(&self.director, &task_name);
             if clone_dir.exists() {
-                self.import_foreman(&slug, &hub_tip, &clone_dir, report)?;
+                self.import_foreman(&task_name, &hub_tip, &clone_dir, report)?;
             }
         }
         Ok(())
@@ -4868,20 +4868,20 @@ impl<S: Sessions> Player<S> {
     /// `history`, as for anyone.
     fn import_foreman(
         &mut self,
-        slug: &str,
+        task_name: &str,
         hub_tip: &str,
         clone_dir: &Path,
         report: &mut TickReport,
     ) -> Result<(), String> {
         let clone_str = path_str(clone_dir)?;
-        let incoming_ref = format!("refs/incoming/foreman/{slug}");
+        let incoming_ref = format!("refs/incoming/foreman/{task_name}");
         if self
             .hub
             .run(&[
                 "fetch",
                 "--no-tags",
                 clone_str,
-                &format!("+refs/heads/foreman/{slug}:{incoming_ref}"),
+                &format!("+refs/heads/foreman/{task_name}:{incoming_ref}"),
             ])
             .is_err()
         {
@@ -4908,28 +4908,28 @@ impl<S: Sessions> Player<S> {
                     .iter()
                     .any(|c| {
                         records::import_note(&self.hub, c).is_some_and(|n| {
-                            n.actor == Actor::Foreman && n.slug.as_deref() == Some(slug)
+                            n.actor == Actor::Foreman && n.task_name.as_deref() == Some(task_name)
                         })
                     });
             if rewrote_imported {
                 let msg = format!(
-                    "history: foreman/{slug} diverged from the hub: a commit the player imported from you was rewritten"
+                    "history: foreman/{task_name} diverged from the hub: a commit the player imported from you was rewritten"
                 );
                 return self.reject_by(
                     Actor::Foreman,
-                    slug,
+                    task_name,
                     &incoming,
                     Reason::History,
                     msg,
                     report,
                 );
             }
-            if self.foreman_rebase_told.get(slug) != Some(&incoming) {
+            if self.foreman_rebase_told.get(task_name) != Some(&incoming) {
                 let prompts = self.prompts()?;
-                let sync = self.sync_text(&prompts, true, slug, TreeSync::Rebase);
-                let text = prompts.render("foreman.rebase", &[("slug", slug), ("sync", &sync)]);
-                self.relay(&state::foreman_key(slug), &text);
-                self.foreman_rebase_told.insert(slug.to_string(), incoming);
+                let sync = self.sync_text(&prompts, true, task_name, TreeSync::Rebase);
+                let text = prompts.render("foreman.rebase", &[("task", task_name), ("sync", &sync)]);
+                self.relay(&state::foreman_key(task_name), &text);
+                self.foreman_rebase_told.insert(task_name.to_string(), incoming);
             }
             return Ok(());
         }
@@ -4940,34 +4940,34 @@ impl<S: Sessions> Player<S> {
             .any(|c| self.hub.parents(c).len() > 1)
         {
             let msg = format!(
-                "history: foreman/{slug} contains a merge commit; only the player creates merges"
+                "history: foreman/{task_name} contains a merge commit; only the player creates merges"
             );
             return self.reject_by(
                 Actor::Foreman,
-                slug,
+                task_name,
                 &incoming,
                 Reason::History,
                 msg,
                 report,
             );
         }
-        self.try_foreman_commit(slug, hub_tip, &incoming, report)
+        self.try_foreman_commit(task_name, hub_tip, &incoming, report)
     }
 
     /// The newest commit a foreman made, validated as one cumulative
     /// change from the hub tip: its post while the task is staged, a
     /// send-back while it's tested. Either may touch only tests, the suite
-    /// files and `tasks/<slug>/` (all but `task.toml`, the director's plan),
+    /// files and `tasks/<task>/` (all but `task.toml`, the director's plan),
     /// and it never commits a marker (spec §17).
     fn try_foreman_commit(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
-        let Some(task) = hub_state.tasks.iter().find(|t| t.slug == slug) else {
+        let Some(task) = hub_state.tasks.iter().find(|t| t.task_name == task_name) else {
             return Ok(());
         };
         let status = task.status;
@@ -4978,11 +4978,11 @@ impl<S: Sessions> Player<S> {
 
         if self.hub.is_empty_commit(candidate) {
             let msg = format!(
-                "ownership: task/{slug}: a foreman never commits a marker; accept:/retire: are the director's, so recommend accept with `dashboard report accept` instead"
+                "ownership: task/{task_name}: a foreman never commits a marker; accept:/retire: are the director's, so recommend accept with `dashboard report accept` instead"
             );
             return self.reject_by(
                 Actor::Foreman,
-                slug,
+                task_name,
                 candidate,
                 Reason::Ownership,
                 msg,
@@ -4990,10 +4990,10 @@ impl<S: Sessions> Player<S> {
             );
         }
         let diffs = self.hub.diff_names(tip, candidate);
-        if let Err(msg) = self.foreman_paths_ok(slug, tip, candidate, &diffs) {
+        if let Err(msg) = self.foreman_paths_ok(task_name, tip, candidate, &diffs) {
             return self.reject_by(
                 Actor::Foreman,
-                slug,
+                task_name,
                 candidate,
                 Reason::Ownership,
                 msg,
@@ -5010,21 +5010,21 @@ impl<S: Sessions> Player<S> {
         let verdict = fsm::decide(
             Actor::Foreman,
             mv,
-            self.fsm_ctx(&hub_state, slug).unwrap(),
+            self.fsm_ctx(&hub_state, task_name).unwrap(),
         );
         let step = match (verdict, mv) {
             (Verdict::Allow, Move::Post) => {
                 if self
                     .hub
-                    .blob_hash(candidate, &format!("tasks/{slug}/prompt.md"))
+                    .blob_hash(candidate, &format!("tasks/{task_name}/prompt.md"))
                     .is_none()
                 {
                     let msg = format!(
-                        "ownership: task/{slug} isn't posted yet and this commit adds no tasks/{slug}/prompt.md: your only commit now is the post"
+                        "ownership: task/{task_name} isn't posted yet and this commit adds no tasks/{task_name}/prompt.md: your only commit now is the post"
                     );
                     return self.reject_by(
                         Actor::Foreman,
-                        slug,
+                        task_name,
                         candidate,
                         Reason::Ownership,
                         msg,
@@ -5032,7 +5032,7 @@ impl<S: Sessions> Player<S> {
                     );
                 }
                 self.try_post(
-                    slug,
+                    task_name,
                     tip,
                     candidate,
                     status,
@@ -5044,7 +5044,7 @@ impl<S: Sessions> Player<S> {
             }
             (Verdict::Allow, Move::SendBack) => {
                 self.try_send_back(
-                    slug,
+                    task_name,
                     tip,
                     candidate,
                     &diffs,
@@ -5056,7 +5056,7 @@ impl<S: Sessions> Player<S> {
             }
             (Verdict::Allow, Move::ContestReply) => {
                 self.try_contest_reply(
-                    slug,
+                    task_name,
                     tip,
                     candidate,
                     &diffs,
@@ -5071,24 +5071,24 @@ impl<S: Sessions> Player<S> {
                 if verdict == Verdict::Hold {
                     // Not the foreman's doing: the plan moved the task off
                     // `staged`. Leave the commit unimported, tell it once.
-                    if self.foreman_hold_told.get(slug) != Some(&candidate.to_string()) {
+                    if self.foreman_hold_told.get(task_name) != Some(&candidate.to_string()) {
                         let text = self.prompts()?.render(
                             "foreman.hold",
-                            &[("slug", slug), ("status", other.as_str())],
+                            &[("task", task_name), ("status", other.as_str())],
                         );
-                        self.relay(&state::foreman_key(slug), &text);
+                        self.relay(&state::foreman_key(task_name), &text);
                         self.foreman_hold_told
-                            .insert(slug.to_string(), candidate.to_string());
+                            .insert(task_name.to_string(), candidate.to_string());
                     }
                     return Ok(());
                 }
                 let msg = format!(
-                    "ownership: task/{slug} is {}: there is nothing for its foreman to commit now",
+                    "ownership: task/{task_name} is {}: there is nothing for its foreman to commit now",
                     other.as_str()
                 );
                 return self.reject_by(
                     Actor::Foreman,
-                    slug,
+                    task_name,
                     candidate,
                     Reason::Ownership,
                     msg,
@@ -5097,7 +5097,7 @@ impl<S: Sessions> Player<S> {
             }
         };
 
-        let key = state::foreman_key(slug);
+        let key = state::foreman_key(task_name);
         if report.imported.iter().any(|(_, sha, _)| sha == candidate) {
             let (template, name, verdict) = match step {
                 "post" => ("foreman.imported-post", "post".to_string(), report::Verdict::Posted),
@@ -5111,40 +5111,40 @@ impl<S: Sessions> Player<S> {
                 .prompts()?
                 .render(template, &[("commit", short(candidate))]);
             self.relay(&key, &text);
-        } else if let Some((_, cause)) = report.escalated.iter().find(|(s, _)| s == slug) {
+        } else if let Some((_, cause)) = report.escalated.iter().find(|(s, _)| s == task_name) {
             let text = self
                 .prompts()?
-                .render("foreman.escalated", &[("slug", slug), ("cause", cause)]);
+                .render("foreman.escalated", &[("task", task_name), ("cause", cause)]);
             self.relay(&key, &text);
         }
         Ok(())
     }
 
     /// Where a foreman (or the director's send-back and contest reply)
-    /// may write on `slug`, read at `tip` so a commit can't widen it for
+    /// may write on `task name`, read at `tip` so a commit can't widen it for
     /// itself (`records::foreman_scope_at`).
-    fn foreman_scope(&self, slug: &str, tip: &str) -> Vec<String> {
-        records::foreman_scope_at(&self.hub, slug, tip, Some(self.runner.exporter()))
+    fn foreman_scope(&self, task_name: &str, tip: &str) -> Vec<String> {
+        records::foreman_scope_at(&self.hub, task_name, tip, Some(self.runner.exporter()))
     }
 
     /// Where a foreman may write (`foreman_scope`), plus new files under
-    /// the `files` its candidate declares in `Tests/<slug>.lean` (a test
+    /// the `files` its candidate declares in `Tests/<task>.lean` (a test
     /// inside a module's paths, declared and written in one post); never
     /// `task.toml`, the director's plan.
     fn foreman_paths_ok(
         &self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         candidate: &str,
         diffs: &[(char, String)],
     ) -> Result<(), String> {
-        let scope = self.foreman_scope(slug, tip);
+        let scope = self.foreman_scope(task_name, tip);
         let declared: Vec<String> = records::suite_at(&self.hub, candidate, Some(self.runner.exporter()))
-            .map(|s| s.from_file(&config::tests_file(slug)).iter().flat_map(|c| c.files.iter().cloned()).collect())
+            .map(|s| s.from_file(&config::tests_file(task_name)).iter().flat_map(|c| c.files.iter().cloned()).collect())
             .unwrap_or_default();
         // A post declaring a frame for one of its modules writes the
         // skeleton and a starter for each new hole: the worker fills them.
-        let modules = records::task_config_at(&self.hub, tip, slug).map(|c| c.modules).unwrap_or_default();
+        let modules = records::task_config_at(&self.hub, tip, task_name).map(|c| c.modules).unwrap_or_default();
         let mut skeleton: Vec<String> = Vec::new();
         let mut starters: BTreeMap<String, String> = BTreeMap::new();
         let mut hole_dirs: Vec<String> = Vec::new();
@@ -5166,7 +5166,7 @@ impl<S: Sessions> Player<S> {
             if *status == 'A' && let Some(want) = starters.get(path) {
                 if self.hub.show_bytes(candidate, path).as_deref() != Some(want.as_bytes()) {
                     return Err(format!(
-                        "ownership: task/{slug}: {path} is a new hole: commit it as `dashboard arch gen` writes it; its body is the worker's"
+                        "ownership: task/{task_name}: {path} is a new hole: commit it as `dashboard arch gen` writes it; its body is the worker's"
                     ));
                 }
                 continue;
@@ -5178,15 +5178,15 @@ impl<S: Sessions> Player<S> {
             let added = (*status == 'A' && path_under_test_paths(path, &declared)) || path_under_test_paths(path, &skeleton);
             if !added && !path_under_test_paths(path, &scope) {
                 return Err(format!(
-                    "ownership: task/{slug}: a foreman writes its task's tests, the prompt, reviews and the APIs inside its modules, never {path:?}: the code is the worker's"
+                    "ownership: task/{task_name}: a foreman writes its task's tests, the prompt, reviews and the APIs inside its modules, never {path:?}: the code is the worker's"
                 ));
             }
         }
-        let toml_path = format!("tasks/{slug}/task.toml");
+        let toml_path = format!("tasks/{task_name}/task.toml");
         if diffs.iter().any(|(_, p)| *p == toml_path) {
             return Err(format!(
-                "ownership: task/{slug}: task.toml is the director's plan; the task check goes in {}",
-                config::tests_file(slug)
+                "ownership: task/{task_name}: task.toml is the director's plan; the task check goes in {}",
+                config::tests_file(task_name)
             ));
         }
         Ok(())
@@ -5211,26 +5211,26 @@ impl<S: Sessions> Player<S> {
                 if task.foreman.is_none() {
                     self.launch_foreman(task, step, &hub_state.roadmap, report)?;
                 } else if step != ForemanStep::Post
-                    && records::foreman_asked(&self.hub, &task.slug).as_deref()
+                    && records::foreman_asked(&self.hub, &task.task_name).as_deref()
                         != Some(task.tip.as_str())
                 {
-                    records::set_foreman_asked(&self.hub, &task.slug, &task.tip)?;
+                    records::set_foreman_asked(&self.hub, &task.task_name, &task.tip)?;
                     if let (Some(git_dir), Some(name)) = (
-                        self.session_git_dir(&state::foreman_key(&task.slug)),
+                        self.session_git_dir(&state::foreman_key(&task.task_name)),
                         foreman_step_name(task, step),
                     ) {
                         report::set_step(&git_dir, &report::Owed::asked(name))?;
                     }
                     let text =
                         self.foreman_step_text(&self.prompts()?, task, step, &hub_state.roadmap);
-                    self.relay(&state::foreman_key(&task.slug), &text);
+                    self.relay(&state::foreman_key(&task.task_name), &text);
                 }
             }
             if !matches!(
                 task.status,
                 Status::Accepted | Status::Retired | Status::Explored
             ) {
-                self.collect_foreman_report(&task.slug, &task.tip, report)?;
+                self.collect_foreman_report(&task.task_name, &task.tip, report)?;
             }
         }
         Ok(())
@@ -5243,42 +5243,42 @@ impl<S: Sessions> Player<S> {
         roadmap: &RoadmapConfig,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let slug = &task.slug;
+        let task_name = &task.task_name;
         // Recorded first, so a launch that fails below is never retried
         // every tick (as for workers; `dashboard relaunch --foreman`).
-        records::set_foreman_launched(&self.hub, slug, &task.tip)?;
+        records::set_foreman_launched(&self.hub, task_name, &task.tip)?;
         if step != ForemanStep::Post {
-            records::set_foreman_asked(&self.hub, slug, &task.tip)?;
+            records::set_foreman_asked(&self.hub, task_name, &task.tip)?;
         }
 
-        let dir = paths::foreman_clone(&self.director, slug);
+        let dir = paths::foreman_clone(&self.director, task_name);
         if dir.exists() {
-            report.errors.push(format!("foreman: task/{slug}: {} already exists — refusing to touch a leftover foreman clone", dir.display()));
+            report.errors.push(format!("foreman: task/{task_name}: {} already exists — refusing to touch a leftover foreman clone", dir.display()));
             return Ok(());
         }
-        if let Err(e) = self.add_worktree(&format!("foreman/{slug}"), slug, &dir, None) {
-            report.errors.push(format!("foreman: task/{slug}: {e}"));
+        if let Err(e) = self.add_worktree(&format!("foreman/{task_name}"), task_name, &dir, None) {
+            report.errors.push(format!("foreman: task/{task_name}: {e}"));
             return Ok(());
         }
         let prompt_file = match Self::git_dir(&dir) {
             Ok(d) => d.join("dashboard-prompt.md"),
             Err(e) => {
-                report.errors.push(format!("foreman: task/{slug}: {e}"));
+                report.errors.push(format!("foreman: task/{task_name}: {e}"));
                 return Ok(());
             }
         };
         if let Err(e) = self.write_foreman_prompt(task, step, roadmap, &dir, &prompt_file, false) {
-            report.errors.push(format!("foreman: task/{slug}: {e}"));
+            report.errors.push(format!("foreman: task/{task_name}: {e}"));
             return Ok(());
         }
         match self.launch_session(
-            &state::foreman_key(slug),
+            &state::foreman_key(task_name),
             &dir,
             &roadmap.player.foreman_cmd,
             &prompt_file,
         ) {
-            Ok(()) => report.foremen_launched.push(slug.clone()),
-            Err(e) => report.errors.push(format!("foreman: task/{slug}: {e}")),
+            Ok(()) => report.foremen_launched.push(task_name.clone()),
+            Err(e) => report.errors.push(format!("foreman: task/{task_name}: {e}")),
         }
         Ok(())
     }
@@ -5298,10 +5298,10 @@ impl<S: Sessions> Player<S> {
         if let Some(name) = foreman_step_name(task, step) {
             report::set_step(&Self::git_dir(dir)?, &report::Owed::asked(name))?;
         }
-        let slug = task.slug.as_str();
+        let task_name = task.task_name.as_str();
         let toml = self
             .hub
-            .show_file(&task.tip, &format!("tasks/{slug}/task.toml"))
+            .show_file(&task.tip, &format!("tasks/{task_name}/task.toml"))
             .unwrap_or_default();
         let goal = roadmap
             .phases
@@ -5322,7 +5322,7 @@ impl<S: Sessions> Player<S> {
         let preamble = prompts.render(
             "foreman.preamble",
             &[
-                ("slug", slug),
+                ("task", task_name),
                 ("project", &self.project),
                 ("phase", &phase),
                 ("task_toml", toml.trim()),
@@ -5330,7 +5330,7 @@ impl<S: Sessions> Player<S> {
             ],
         );
         let relaunched =
-            relaunched.then(|| prompts.render("foreman.relaunched", &[("slug", slug)]));
+            relaunched.then(|| prompts.render("foreman.relaunched", &[("task", task_name)]));
         let preamble = if roadmap.player.runs == config::Runs::Queued {
             Prompts::with_block(&preamble, &prompts.render("foreman.queued", &[]))
         } else {
@@ -5355,14 +5355,14 @@ impl<S: Sessions> Player<S> {
         step: ForemanStep,
         roadmap: &RoadmapConfig,
     ) -> String {
-        let slug = task.slug.as_str();
-        let sync = || self.sync_text(prompts, true, slug, TreeSync::Forward);
+        let task_name = task.task_name.as_str();
+        let sync = || self.sync_text(prompts, true, task_name, TreeSync::Forward);
         match step {
             ForemanStep::Post => {
-                let check = prompts.render("foreman.post-check-task", &[("slug", slug)]);
+                let check = prompts.render("foreman.post-check-task", &[("task", task_name)]);
                 prompts.render(
                     "foreman.post",
-                    &[("slug", slug), ("sync", &sync()), ("check", &check)],
+                    &[("task", task_name), ("sync", &sync()), ("check", &check)],
                 )
             }
             ForemanStep::Review => {
@@ -5370,8 +5370,8 @@ impl<S: Sessions> Player<S> {
                 let max = roadmap.limits.max_review_rounds;
                 let base = self
                     .hub
-                    .rev_parse(&format!("refs/dashboard/pins/{slug}"))
-                    .unwrap_or_else(|| format!("origin/task/{slug}~1"));
+                    .rev_parse(&format!("refs/dashboard/pins/{task_name}"))
+                    .unwrap_or_else(|| format!("origin/task/{task_name}~1"));
                 let cap = if round > max {
                     prompts.render("foreman.review-cap-over", &[("max", &max.to_string())])
                 } else if round == max {
@@ -5383,7 +5383,7 @@ impl<S: Sessions> Player<S> {
                     "foreman.review",
                     &[
                         ("round", &round.to_string()),
-                        ("slug", slug),
+                        ("task", task_name),
                         ("tip", &task.tip),
                         ("base", &base),
                         ("sync", &sync()),
@@ -5403,7 +5403,7 @@ impl<S: Sessions> Player<S> {
                     "foreman.contest",
                     &[
                         ("n", &n.to_string()),
-                        ("slug", slug),
+                        ("task", task_name),
                         ("sync", &sync()),
                         ("reason", &reason),
                         ("remaining", &remaining),
@@ -5412,7 +5412,7 @@ impl<S: Sessions> Player<S> {
             }
             ForemanStep::Wait => prompts.render(
                 "foreman.wait",
-                &[("slug", slug), ("status", task.status.as_str())],
+                &[("task", task_name), ("status", task.status.as_str())],
             ),
         }
     }
@@ -5422,15 +5422,15 @@ impl<S: Sessions> Player<S> {
     /// it; a report no pending step allows is dropped and the foreman told.
     fn collect_foreman_report(
         &mut self,
-        slug: &str,
+        task_name: &str,
         tip: &str,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        let key = state::foreman_key(slug);
+        let key = state::foreman_key(task_name);
         let Some(git_dir) = self.session_git_dir(&key) else {
             return Ok(());
         };
-        let collected = match report::take(&git_dir, slug) {
+        let collected = match report::take(&git_dir, task_name) {
             None => return Ok(()),
             Some(Ok(c)) => c,
             Some(Err(message)) => {
@@ -5452,36 +5452,36 @@ impl<S: Sessions> Player<S> {
                 at: 0,
             },
         )?;
-        report.foreman_reports.push((slug.to_string(), rec));
+        report.foreman_reports.push((task_name.to_string(), rec));
         Ok(())
     }
 
-    /// Restarts `slug`'s dead foreman (`dashboard relaunch --foreman`) in its
+    /// Restarts `task name`'s dead foreman (`dashboard relaunch --foreman`) in its
     /// existing clone, with a fresh prompt for where the task is now.
-    pub fn relaunch_foreman(&mut self, slug: &str) -> Result<(), String> {
-        if !records::foreman_launched(&self.hub, slug) {
+    pub fn relaunch_foreman(&mut self, task_name: &str) -> Result<(), String> {
+        if !records::foreman_launched(&self.hub, task_name) {
             return Err(format!(
-                "relaunch: task/{slug} has no foreman — one is launched automatically once the task is ready"
+                "relaunch: task/{task_name} has no foreman — one is launched automatically once the task is ready"
             ));
         }
-        let key = state::foreman_key(slug);
+        let key = state::foreman_key(task_name);
         if self.sessions.alive(&key) {
             return Err(format!(
-                "relaunch: task/{slug}'s foreman is already alive"
+                "relaunch: task/{task_name}'s foreman is already alive"
             ));
         }
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let task = hub_state
             .tasks
             .iter()
-            .find(|t| t.slug == slug)
-            .ok_or_else(|| format!("relaunch: no task {slug}"))?;
+            .find(|t| t.task_name == task_name)
+            .ok_or_else(|| format!("relaunch: no task {task_name}"))?;
         if matches!(
             task.status,
             Status::Accepted | Status::Retired | Status::Explored
         ) {
             return Err(format!(
-                "relaunch: task/{slug} is {} — its foreman is done",
+                "relaunch: task/{task_name} is {} — its foreman is done",
                 task.status.as_str()
             ));
         }
@@ -5490,10 +5490,10 @@ impl<S: Sessions> Player<S> {
                 "relaunch: foremen are off (`[player] foreman_cmd` is empty)".to_string(),
             );
         }
-        let dir = paths::foreman_clone(&self.director, slug);
+        let dir = paths::foreman_clone(&self.director, task_name);
         if !dir.exists() {
             return Err(format!(
-                "relaunch: task/{slug}'s foreman clone {} is missing",
+                "relaunch: task/{task_name}'s foreman clone {} is missing",
                 dir.display()
             ));
         }
@@ -5507,7 +5507,7 @@ impl<S: Sessions> Player<S> {
         let prompt_file = Self::git_dir(&dir)?.join("dashboard-prompt.md");
         self.write_foreman_prompt(task, step, &hub_state.roadmap, &dir, &prompt_file, true)?;
         if step != ForemanStep::Post && step != ForemanStep::Wait {
-            records::set_foreman_asked(&self.hub, slug, &task.tip)?;
+            records::set_foreman_asked(&self.hub, task_name, &task.tip)?;
         }
         self.launch_session(
             &key,
@@ -5518,19 +5518,19 @@ impl<S: Sessions> Player<S> {
         records::record_relaunch(&self.hub, &task.tip, true)
     }
 
-    /// Pastes the director's `question` into `slug`'s foreman session
+    /// Pastes the director's `question` into `task name`'s foreman session
     /// (`dashboard ask`); the answer comes back as its next report.
-    pub fn ask(&mut self, slug: &str, question: &str) -> Result<(), String> {
-        if !records::foreman_launched(&self.hub, slug) {
-            return Err(format!("ask: task/{slug} has no foreman"));
+    pub fn ask(&mut self, task_name: &str, question: &str) -> Result<(), String> {
+        if !records::foreman_launched(&self.hub, task_name) {
+            return Err(format!("ask: task/{task_name} has no foreman"));
         }
-        let key = state::foreman_key(slug);
+        let key = state::foreman_key(task_name);
         if !self.sessions.alive(&key) {
             return Err(format!(
-                "ask: task/{slug}'s foreman is dead — `dashboard relaunch {slug} --foreman` first"
+                "ask: task/{task_name}'s foreman is dead — `dashboard relaunch {task_name} --foreman` first"
             ));
         }
-        report::set_question(&Self::git_dir(&paths::foreman_clone(&self.director, slug))?)?;
+        report::set_question(&Self::git_dir(&paths::foreman_clone(&self.director, task_name))?)?;
         let text = self
             .prompts()?
             .render("foreman.question", &[("question", question)]);
@@ -5555,7 +5555,7 @@ impl<S: Sessions> Player<S> {
         let accepted = records::accepted_tasks(&self.hub, &main_tip);
 
         for (refname, tip) in self.hub.for_each_ref("refs/heads/task/*") {
-            let Some(slug) = refname.strip_prefix("refs/heads/task/") else {
+            let Some(task_name) = refname.strip_prefix("refs/heads/task/") else {
                 continue;
             };
 
@@ -5570,10 +5570,10 @@ impl<S: Sessions> Player<S> {
                 continue;
             }
 
-            if accepted.contains_key(slug) {
+            if accepted.contains_key(task_name) {
                 continue;
             }
-            let Some(cfg) = self.task_config_at(&accepted, slug) else {
+            let Some(cfg) = self.task_config_at(&accepted, task_name) else {
                 continue;
             };
             if !cfg.depends_on.iter().all(|d| accepted.contains_key(d)) {
@@ -5587,7 +5587,7 @@ impl<S: Sessions> Player<S> {
                 Ok(Some(tree)) => match self.hub.commit_tree(
                     &tree,
                     &[&tip, &main_tip],
-                    &format!("Merge main into task/{slug}"),
+                    &format!("Merge main into task/{task_name}"),
                 ) {
                     Ok(merge_sha) => match self.hub.update_ref_cas(&refname, &merge_sha, &tip) {
                         Ok(()) => {
@@ -5596,29 +5596,29 @@ impl<S: Sessions> Player<S> {
                                 &merge_sha,
                                 Actor::Player,
                                 Transition::MergeUnblock,
-                                Some(slug),
+                                Some(task_name),
                             )?;
                             report.imported.push((
                                 refname.clone(),
                                 merge_sha,
                                 Transition::MergeUnblock,
                             ));
-                            report.merges.push(format!("task/{slug}: merged main"));
+                            report.merges.push(format!("task/{task_name}: merged main"));
                         }
                         Err(e) => report.merges.push(format!(
-                            "task/{slug}: ref moved during merge, skipped this tick ({e})"
+                            "task/{task_name}: ref moved during merge, skipped this tick ({e})"
                         )),
                     },
                     Err(e) => report
                         .merges
-                        .push(format!("task/{slug}: commit-tree failed: {e}")),
+                        .push(format!("task/{task_name}: commit-tree failed: {e}")),
                 },
                 Ok(None) => report
                     .merges
-                    .push(format!("task/{slug}: merge conflict with main, skipped")),
+                    .push(format!("task/{task_name}: merge conflict with main, skipped")),
                 Err(e) => report
                     .merges
-                    .push(format!("task/{slug}: merge-tree failed: {e}")),
+                    .push(format!("task/{task_name}: merge-tree failed: {e}")),
             }
         }
         Ok(())
@@ -5698,7 +5698,7 @@ fn unix_now() -> u64 {
 /// Loads the state from `home.player_state()`. The bool is `first_run`: true
 /// when no file was found at all (as opposed to a file that happens to parse
 /// to nothing), which is the "very first run" spec's event emission stays
-/// silent for. The older format, a bare map of slug to (status, session
+/// silent for. The older format, a bare map of task name to (status, session
 /// alive), is migrated: a session it saw dead counts as already told.
 fn load_player_state(home: &Home) -> (PlayerState, bool) {
     let Ok(text) = std::fs::read_to_string(home.player_state()) else {
@@ -5768,13 +5768,13 @@ fn status_event(task: &state::TaskState, managed: bool) -> Option<(EventKind, St
         }
         Status::Tested => Some((EventKind::Tested, "finish accepted — tests passed, awaiting director review".to_string())),
         Status::Escalated => Some((EventKind::Escalated, task.escalation.clone().unwrap_or_default())),
-        Status::Ready if task.spike.is_some() => Some((EventKind::Ready, format!("spike task/{} is planned: post its question when the operator agrees", task.slug))),
-        Status::Ready if managed => Some((EventKind::Ready, format!("task/{}'s dependencies are all accepted and merged in; it waits for a `stage:` marker (`dashboard stage {}`) before its foreman starts", task.slug, task.slug))),
-        Status::Ready => Some((EventKind::Ready, format!("task/{}'s dependencies are all accepted and merged in", task.slug))),
-        Status::Accepted => Some((EventKind::Accepted, format!("task/{} accepted and merged into main", task.slug))),
+        Status::Ready if task.spike.is_some() => Some((EventKind::Ready, format!("spike task/{} is planned: post its question when the operator agrees", task.task_name))),
+        Status::Ready if managed => Some((EventKind::Ready, format!("task/{}'s dependencies are all accepted and merged in; it waits for a `stage:` marker (`dashboard stage {}`) before its foreman starts", task.task_name, task.task_name))),
+        Status::Ready => Some((EventKind::Ready, format!("task/{}'s dependencies are all accepted and merged in", task.task_name))),
+        Status::Accepted => Some((EventKind::Accepted, format!("task/{} accepted and merged into main", task.task_name))),
         Status::Explored => {
             let answer = task.spike.as_ref().and_then(|sp| sp.answer.as_deref()).unwrap_or("?");
-            Some((EventKind::Explored, format!("spike {} concluded: {answer}", task.slug)))
+            Some((EventKind::Explored, format!("spike {} concluded: {answer}", task.task_name)))
         }
         Status::Retired => Some((EventKind::Retired, first_line(task.post_mortem.as_deref().unwrap_or("")))),
         // `conflicted`: emitted from the tick report instead (`emit_events`).
@@ -5790,7 +5790,7 @@ fn first_line(s: &str) -> String {
 // Free helpers
 // --------------------------------------------------------------------------
 
-fn valid_slug(s: &str) -> bool {
+fn valid_task_name(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
         Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit() => {}
@@ -5812,14 +5812,14 @@ fn path_allowed(path: &str, docs_paths: &[String]) -> bool {
     })
 }
 
-/// `path`'s basename looks like a review note (`tasks/<slug>/reviews/r<N>.md`):
+/// `path`'s basename looks like a review note (`tasks/<task>/reviews/r<N>.md`):
 /// used only to tell "no review file at all" apart from "wrong round number"
 /// in a send-back rejection message (spec §9).
 /// Whether a non-empty commit on a `tested` task is a trim (spec §6.5):
-/// it leaves `tasks/<slug>/` alone, so it adds no review note (no
+/// it leaves `tasks/<task>/` alone, so it adds no review note (no
 /// send-back) and edits no plan.
-fn is_trim(slug: &str, diffs: &[(char, String)]) -> bool {
-    let task_prefix = format!("tasks/{slug}/");
+fn is_trim(task_name: &str, diffs: &[(char, String)]) -> bool {
+    let task_prefix = format!("tasks/{task_name}/");
     !diffs.iter().any(|(_, path)| path.starts_with(&task_prefix))
 }
 
@@ -5889,15 +5889,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn valid_slug_accepts_lowercase_digits_and_hyphens() {
-        assert!(valid_slug("foo"));
-        assert!(valid_slug("foo-bar-2"));
-        assert!(valid_slug("2foo"));
-        assert!(!valid_slug(""));
-        assert!(!valid_slug("-foo"));
-        assert!(!valid_slug("Foo"));
-        assert!(!valid_slug("foo_bar"));
-        assert!(!valid_slug("foo bar"));
+    fn valid_task_name_accepts_lowercase_digits_and_hyphens() {
+        assert!(valid_task_name("foo"));
+        assert!(valid_task_name("foo-bar-2"));
+        assert!(valid_task_name("2foo"));
+        assert!(!valid_task_name(""));
+        assert!(!valid_task_name("-foo"));
+        assert!(!valid_task_name("Foo"));
+        assert!(!valid_task_name("foo_bar"));
+        assert!(!valid_task_name("foo bar"));
     }
 
     #[test]

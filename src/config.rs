@@ -386,7 +386,7 @@ pub struct Check {
     #[serde(default)]
     pub files: Vec<String>,
     /// The Lean file that declared it (`architecture/Tests.lean`,
-    /// `architecture/Tests/<slug>.lean`, `…/<slug>.worker.lean`, or
+    /// `architecture/Tests/<task>.lean`, `…/<task>.worker.lean`, or
     /// `architecture/Architecture.lean` for a module's `test_cmd`).
     #[serde(default)]
     pub source: Option<String>,
@@ -489,14 +489,14 @@ impl Check {
 /// The director's suite file: checks and the `suite where` block.
 pub const TESTS_LEAN: &str = "architecture/Tests.lean";
 
-/// `architecture/Tests/<slug>.lean`: the foreman's (or director's) post.
-pub fn tests_file(slug: &str) -> String {
-    format!("{ARCH_DIR}/Tests/{slug}.lean")
+/// `architecture/Tests/<task>.lean`: the foreman's (or director's) post.
+pub fn tests_file(task_name: &str) -> String {
+    format!("{ARCH_DIR}/Tests/{task_name}.lean")
 }
 
-/// `architecture/Tests/<slug>.worker.lean`: the worker's own checks.
-pub fn worker_tests_file(slug: &str) -> String {
-    format!("{ARCH_DIR}/Tests/{slug}.worker.lean")
+/// `architecture/Tests/<task>.worker.lean`: the worker's own checks.
+pub fn worker_tests_file(task_name: &str) -> String {
+    format!("{ARCH_DIR}/Tests/{task_name}.worker.lean")
 }
 
 /// Whether `path` is `Tests.lean` or under `architecture/Tests/`.
@@ -537,7 +537,7 @@ impl Suite {
 }
 
 // --------------------------------------------------------------------------
-// tasks/<slug>/task.toml (spec §8.2)
+// tasks/<task>/task.toml (spec §8.2)
 // --------------------------------------------------------------------------
 
 /// What a task produces: ordinary code that merges into `main`, or a spike —
@@ -590,7 +590,7 @@ impl TaskConfig {
 /// The one answer every spike question allows besides its own `answers`.
 pub const INCONCLUSIVE: &str = "inconclusive";
 
-/// `tasks/<slug>/questions/<n>.toml`: the pinned question of round `n`.
+/// `tasks/<task>/questions/<n>.toml`: the pinned question of round `n`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Question {
@@ -708,7 +708,7 @@ impl Claim {
     }
 }
 
-/// `tasks/<slug>/claims/<n>.toml`, written by the worker: its answer to the
+/// `tasks/<task>/claims/<n>.toml`, written by the worker: its answer to the
 /// round's question plus the claims that back it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -717,7 +717,7 @@ pub struct ClaimsFile {
     pub claim: Vec<Claim>,
 }
 
-/// `tasks/<slug>/baseline/<n>.toml`, written by the director: baseline
+/// `tasks/<task>/baseline/<n>.toml`, written by the director: baseline
 /// claims on the current code, pinned.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]

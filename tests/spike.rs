@@ -45,39 +45,39 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn status_of(hub: &Git, slug: &str) -> Status {
+fn status_of(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
-fn strikes(hub: &Git, slug: &str, reason: Reason) -> u32 {
+fn strikes(hub: &Git, task_name: &str, reason: Reason) -> u32 {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
+        .find(|t| t.task_name == task_name)
         .and_then(|t| t.strikes.get(&reason).copied())
         .unwrap_or(0)
 }
 
-fn plan_spike(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
-    let toml = format!("kind = \"spike\"\ntitle = \"{slug} spike\"\nphase = \"p1\"\nmodules = [\"app\"]\n");
+fn plan_spike(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
+    let toml = format!("kind = \"spike\"\ntitle = \"{task_name} spike\"\nphase = \"p1\"\nmodules = [\"app\"]\n");
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         &toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
@@ -86,50 +86,50 @@ fn plan_spike(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str
 fn post_spike_with(
     repo: &DirectorRepo,
     player: &mut Player<NullSessions>,
-    slug: &str,
+    task_name: &str,
     extra: &[(&str, &str)],
 ) -> TickReport {
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "find out\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/questions/1.toml"),
+        &format!("tasks/{task_name}/questions/1.toml"),
         QUESTION,
     );
     for (rel, content) in extra {
         write_file(repo.path(), rel, content);
     }
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     player.tick().expect("post tick")
 }
 
 /// A baseline claim that holds on the current code: no `src/feature.txt` yet.
-fn baseline_file(slug: &str) -> (String, String) {
+fn baseline_file(task_name: &str) -> (String, String) {
     (
-        format!("tasks/{slug}/baseline/1.toml"),
+        format!("tasks/{task_name}/baseline/1.toml"),
         "[[claim]]\nname = \"no-feature-yet\"\ncmd = \"test ! -f src/feature.txt\"\n".to_string(),
     )
 }
 
-fn plan_and_post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> TickReport {
-    plan_spike(repo, player, slug);
-    let (bpath, bcontent) = baseline_file(slug);
-    let report = post_spike_with(repo, player, slug, &[(&bpath, &bcontent)]);
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
+fn plan_and_post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) -> TickReport {
+    plan_spike(repo, player, task_name);
+    let (bpath, bcontent) = baseline_file(task_name);
+    let report = post_spike_with(repo, player, task_name, &[(&bpath, &bcontent)]);
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
     assert!(report.errors.is_empty(), "{report}");
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     // A spike keeps a full working tree (spec §21).
     assert!(!Git::new(&dir).is_sparse() && dir.join("roadmap.toml").exists());
     report
 }
 
 /// Simulates the worker's commit in the clone the player made.
-fn commit_in_clone(repo: &DirectorRepo, slug: &str, files: &[(&str, &str)], msg: &str) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn commit_in_clone(repo: &DirectorRepo, task_name: &str, files: &[(&str, &str)], msg: &str) -> String {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     let git = Git::new(&dir);
     git.run(&["config", "user.name", "Test Worker"]).unwrap();
     git.run(&["config", "user.email", "worker@example.com"])
@@ -143,12 +143,12 @@ fn commit_in_clone(repo: &DirectorRepo, slug: &str, files: &[(&str, &str)], msg:
 
 /// What the worker does on a relayed send-back: fetch the hub's tip and
 /// fast-forward onto it before committing again.
-fn pull_in_clone(repo: &DirectorRepo, slug: &str) {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+fn pull_in_clone(repo: &DirectorRepo, task_name: &str) {
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     let git = Git::new(&dir);
     git.run(&["fetch", "-q", "origin"])
         .expect("fetch from the hub");
-    git.run(&["merge", "-q", "--ff-only", &format!("origin/task/{slug}")])
+    git.run(&["merge", "-q", "--ff-only", &format!("origin/task/{task_name}")])
         .expect("fast-forward onto the hub's task branch");
 }
 
@@ -164,15 +164,15 @@ fn spike_claim(name: &str, supports: &str) -> String {
 }
 
 /// The files of a well-formed round-1 finish: the work, findings, claims.
-fn good_finish_files(slug: &str) -> Vec<(String, String)> {
+fn good_finish_files(task_name: &str) -> Vec<(String, String)> {
     vec![
         ("src/feature.txt".to_string(), "built\n".to_string()),
         (
-            format!("tasks/{slug}/findings/1.md"),
+            format!("tasks/{task_name}/findings/1.md"),
             "It works; recommend X.\n".to_string(),
         ),
         (
-            format!("tasks/{slug}/claims/1.toml"),
+            format!("tasks/{task_name}/claims/1.toml"),
             claims_toml("yes", &spike_claim("has-feature", "yes")),
         ),
     ]
@@ -181,14 +181,14 @@ fn good_finish_files(slug: &str) -> Vec<(String, String)> {
 fn finish_with(
     repo: &DirectorRepo,
     player: &mut Player<NullSessions>,
-    slug: &str,
+    task_name: &str,
     files: &[(String, String)],
 ) -> TickReport {
     let refs: Vec<(&str, &str)> = files
         .iter()
         .map(|(p, c)| (p.as_str(), c.as_str()))
         .collect();
-    commit_in_clone(repo, slug, &refs, "finish");
+    commit_in_clone(repo, task_name, &refs, "finish");
     player.tick().expect("finish tick")
 }
 
@@ -806,7 +806,7 @@ fn send_back_adds_the_next_question_and_relays_it() {
     assert_eq!(status_of(&hub, "probe"), Status::InRevision);
 
     let hub_state = state::derive(&hub, &|_| false).unwrap();
-    let t = hub_state.tasks.iter().find(|t| t.slug == "probe").unwrap();
+    let t = hub_state.tasks.iter().find(|t| t.task_name == "probe").unwrap();
     assert_eq!(t.spike.as_ref().unwrap().round, 2);
     assert_eq!(t.review_round, 1);
 
@@ -1004,7 +1004,7 @@ fn round_two_finish_is_judged_on_round_two_files_and_round_one_stays_pinned() {
     let sp = hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == "probe")
+        .find(|t| t.task_name == "probe")
         .unwrap()
         .spike
         .clone()
@@ -1112,7 +1112,7 @@ fn conclude_moves_the_branch_to_explored_and_records_the_answer() {
     let sp = hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == "probe")
+        .find(|t| t.task_name == "probe")
         .unwrap()
         .spike
         .clone()
@@ -1131,7 +1131,7 @@ fn conclude_moves_the_branch_to_explored_and_records_the_answer() {
         "{events:?}"
     );
 
-    // The slug is spent, like a retired one, and a stale local branch is ignored.
+    // The task name is spent, like a retired one, and a stale local branch is ignored.
     let report = player.tick().unwrap();
     assert!(report.is_empty(), "{report}");
 }
@@ -1211,7 +1211,7 @@ fn a_tested_spike_can_be_retired_when_the_operator_gives_up() {
 }
 
 #[test]
-fn an_explored_slug_is_never_reused() {
+fn an_explored_task_name_is_never_reused() {
     let repo = director_repo();
     let (_h, home) = init_hub(&repo);
     let mut player = open_player(&home);

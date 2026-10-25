@@ -41,13 +41,13 @@ fn setup() -> (DirectorRepo, TempDir, Home, Player<NullSessions>) {
     (repo, home_dir, home, player)
 }
 
-fn status(hub: &Git, slug: &str) -> Status {
+fn status(hub: &Git, task_name: &str) -> Status {
     state::derive(hub, &|_| false)
         .expect("derive")
         .tasks
         .into_iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task {slug}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task {task_name}"))
         .status
 }
 

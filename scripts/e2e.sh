@@ -45,9 +45,9 @@ HOME_DIR="$WORK/home"
 FAKE_AGENT="$WORK/fake-agent.sh"
 FAKE_FOREMAN="$WORK/fake-foreman.sh"
 FOREMAN_TEMPLATES="$WORK/foreman-templates"
-# What the fake worker saw: <slug>.prompts (every launch prompt, as `$1`
-# arrived through tmux) and <slug>.pastes (everything pasted into its
-# session). A <slug>.die file makes the worker crash at startup.
+# What the fake worker saw: <task>.prompts (every launch prompt, as `$1`
+# arrived through tmux) and <task>.pastes (everything pasted into its
+# session). A <task>.die file makes the worker crash at startup.
 AGENT_LOGS="$WORK/agent-logs"
 
 TIMEOUT_SECS=60
@@ -74,7 +74,7 @@ trap cleanup EXIT
 # Small helpers
 # --------------------------------------------------------------------------
 
-# How many `kind` events about `slug` the log holds (cursor untouched).
+# How many `kind` events about `task name` the log holds (cursor untouched).
 event_count() { dash wait --all | grep -cE "^#[0-9]+ $1 +$2( |$)" || true; }
 
 dash() { "$BIN" --home "$HOME_DIR" "$@"; }
@@ -124,10 +124,10 @@ wait_until() {
   done
 }
 
-# The status word for the live task row whose slug is `$1` (phase-block and
-# in-flight rows both render "<icon> <status> <slug> ...", so the 3rd
+# The status word for the live task row whose task name is `$1` (phase-block and
+# in-flight rows both render "<icon> <status> <task> ...", so the 3rd
 # whitespace-separated field is the status and the 3rd... wait, 2nd is
-# status and 3rd is slug: match on slug, print status). Retired tasks are
+# status and 3rd is task name: match on task name, print status). Retired tasks are
 # excluded from these rows by design (spec §12) — checked separately via
 # hub refs.
 task_status_field() {
@@ -157,7 +157,7 @@ assert_contains() {
 # The fake agent: not an LLM, just a git-driven loop standing in for a real
 # Claude Code worker session (spec's launch row). It fetches from `origin`
 # (the hub, per the player's worker clone setup), fast-forwards onto any
-# new director commit, then runs the director-authored `tasks/<slug>/
+# new director commit, then runs the director-authored `tasks/<task>/
 # agent*.sh` for the current review round and commits whatever it produced.
 # --------------------------------------------------------------------------
 
@@ -165,16 +165,16 @@ write_fake_agent() {
   cat >"$FAKE_AGENT" <<'FAKE_AGENT_EOF'
 #!/bin/sh
 # Fake worker driver (written by scripts/e2e.sh). $1 is the prompt text,
-# only logged: the real instructions live in tasks/<slug>/agent*.sh, which
-# this loop just executes. Never touches anything under tasks/<slug>/ besides
+# only logged: the real instructions live in tasks/<task>/agent*.sh, which
+# this loop just executes. Never touches anything under tasks/<task>/ besides
 # reading it (those paths are pinned).
 set -eu
 LOGS=__LOGS__
 
-start_slug=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-start_slug=${start_slug#task/}
-printf '%s\n----\n' "$1" >>"$LOGS/$start_slug.prompts"
-if [ -e "$LOGS/$start_slug.die" ]; then
+start_task_name=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+start_task_name=${start_task_name#task/}
+printf '%s\n----\n' "$1" >>"$LOGS/$start_task_name.prompts"
+if [ -e "$LOGS/$start_task_name.die" ]; then
   echo "fake worker: simulated crash at startup"
   sleep 1
   exit 3
@@ -182,7 +182,7 @@ fi
 # Whatever the player pastes arrives on the pane's tty (our stdin; an
 # asynchronous list would get /dev/null, hence fd 3).
 exec 3<&0
-cat <&3 >>"$LOGS/$start_slug.pastes" &
+cat <&3 >>"$LOGS/$start_task_name.pastes" &
 paster=$!
 trap 'kill "$paster" 2>/dev/null || true' EXIT
 
@@ -194,17 +194,17 @@ end=$(($(date +%s) + 60))
 while [ "$(date +%s)" -lt "$end" ]; do
   branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
   case "$branch" in
-    task/*) slug=${branch#task/} ;;
-    *) slug="" ;;
+    task/*) task_name=${branch#task/} ;;
+    *) task_name="" ;;
   esac
 
-  if [ -n "$slug" ]; then
+  if [ -n "$task_name" ]; then
     git fetch -q origin || true
     local_head=$(git rev-parse HEAD)
-    remote_head=$(git rev-parse "origin/task/$slug" 2>/dev/null || echo "")
-    if [ -n "$remote_head" ] && [ "$remote_head" != "$local_head" ] && git merge-base --is-ancestor "$local_head" "origin/task/$slug" 2>/dev/null; then
+    remote_head=$(git rev-parse "origin/task/$task_name" 2>/dev/null || echo "")
+    if [ -n "$remote_head" ] && [ "$remote_head" != "$local_head" ] && git merge-base --is-ancestor "$local_head" "origin/task/$task_name" 2>/dev/null; then
       # The player may be fast-forwarding this tree itself (tree sync).
-      git merge -q --ff-only "origin/task/$slug" 2>/dev/null || true
+      git merge -q --ff-only "origin/task/$task_name" 2>/dev/null || true
     fi
 
     # Already blocked: nothing more to do until the director retires this
@@ -217,10 +217,10 @@ while [ "$(date +%s)" -lt "$end" ]; do
         ;;
     esac
 
-    # Highest review round N with tasks/<slug>/reviews/rN.md present at HEAD
+    # Highest review round N with tasks/<task>/reviews/rN.md present at HEAD
     # picks agent-rN.sh; otherwise agent.sh (spec's send-back round).
     n=0
-    for f in "tasks/$slug/reviews"/r*.md; do
+    for f in "tasks/$task_name/reviews"/r*.md; do
       [ -e "$f" ] || continue
       base=$(basename "$f" .md)
       num=${base#r}
@@ -232,9 +232,9 @@ while [ "$(date +%s)" -lt "$end" ]; do
       fi
     done
 
-    script="tasks/$slug/agent.sh"
-    if [ "$n" -gt 0 ] && [ -f "tasks/$slug/agent-r$n.sh" ]; then
-      script="tasks/$slug/agent-r$n.sh"
+    script="tasks/$task_name/agent.sh"
+    if [ "$n" -gt 0 ] && [ -f "tasks/$task_name/agent-r$n.sh" ]; then
+      script="tasks/$task_name/agent-r$n.sh"
     fi
 
     if [ -f "$script" ]; then
@@ -256,10 +256,10 @@ FAKE_AGENT_EOF
 # --------------------------------------------------------------------------
 # The fake foreman (spec §17): stands in for a real foreman session.
 # Launched with "Step: post" in its prompt, it copies the post the scenario
-# prepared for its slug ($FOREMAN_TEMPLATES/<slug>/) into its worktree, commits it
-# on foreman/<slug> and, once the player has imported it, reports it with
+# prepared for its task name ($FOREMAN_TEMPLATES/<task>/) into its worktree, commits it
+# on foreman/<task> and, once the player has imported it, reports it with
 # `dashboard report` (verdict implied). Then it watches the hub: once the
-# worker's work (src/<slug>.txt, or <slug>/<slug>.txt) is on task/<slug>, it
+# worker's work (src/<task>.txt, or <task>/<task>.txt) is on task/<task>, it
 # reports `accept`.
 # --------------------------------------------------------------------------
 
@@ -277,12 +277,12 @@ git config user.email "fake-foreman@example.com" || true
 git config commit.gpgsign false || true
 
 branch=$(git rev-parse --abbrev-ref HEAD)
-slug=${branch#foreman/}
+task_name=${branch#foreman/}
 # Retries until the player waits for this report (an import lands a tick
 # after the commit, a review once the worker's work is tested).
 report() {
   rend=$(($(date +%s) + 60))
-  until "$BIN" --home "$HOME_DIR" report "$@" --why "fake foreman." --check "$slug.txt exists" >/dev/null 2>&1; do
+  until "$BIN" --home "$HOME_DIR" report "$@" --why "fake foreman." --check "$task_name.txt exists" >/dev/null 2>&1; do
     [ "$(date +%s)" -lt "$rend" ] || return 1
     sleep 0.5
   done
@@ -291,10 +291,10 @@ report() {
 case "$1" in
   *"Step: post"*)
     git fetch -q origin
-    git merge -q --ff-only "origin/task/$slug"
-    cp -R "$TEMPLATES/$slug/." .
+    git merge -q --ff-only "origin/task/$task_name"
+    cp -R "$TEMPLATES/$task_name/." .
     git add -A
-    git commit -q -m "post: $slug"
+    git commit -q -m "post: $task_name"
     report
     ;;
 esac
@@ -303,10 +303,10 @@ reviewed=""
 end=$(($(date +%s) + 60))
 while [ "$(date +%s)" -lt "$end" ]; do
   git fetch -q origin || true
-  tip=$(git rev-parse "origin/task/$slug" 2>/dev/null || echo "")
-  if [ -n "$tip" ] && [ "$tip" != "$reviewed" ] && { git cat-file -e "$tip:src/$slug.txt" 2>/dev/null || git cat-file -e "$tip:$slug/$slug.txt" 2>/dev/null; }; then
-    git merge -q --ff-only "origin/task/$slug" || true
-    report accept --suite "$slug-check: keep"
+  tip=$(git rev-parse "origin/task/$task_name" 2>/dev/null || echo "")
+  if [ -n "$tip" ] && [ "$tip" != "$reviewed" ] && { git cat-file -e "$tip:src/$task_name.txt" 2>/dev/null || git cat-file -e "$tip:$task_name/$task_name.txt" 2>/dev/null; }; then
+    git merge -q --ff-only "origin/task/$task_name" || true
+    report accept --suite "$task_name-check: keep"
     reviewed=$tip
   fi
   sleep 0.5
@@ -650,7 +650,7 @@ wait_until "probe's tmux session is gone" session_gone probe
 
 # --------------------------------------------------------------------------
 # 7c. Parallel tasks (spec §4): gamma and delta posted side by side, both
-#     workers live at once. Each post adds its own Tests/<slug>.lean, so
+#     workers live at once. Each post adds its own Tests/<task>.lean, so
 #     the suite never conflicts; but both agents write src/shared.txt
 #     differently, so once gamma is accepted, the player can't merge main
 #     into delta to land its accept:

@@ -259,7 +259,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
             .iter()
             .filter(|a| {
                 !state.tasks.iter().any(|t| {
-                    &t.slug == *a && matches!(t.status, Status::Accepted | Status::Explored)
+                    &t.task_name == *a && matches!(t.status, Status::Accepted | Status::Explored)
                 })
             })
             .map(String::as_str)
@@ -318,11 +318,11 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
             };
             out.push(format!(
                 "  {}  {}{foreman}",
-                style(&t.slug, &[c::CYAN], color),
+                style(&t.task_name, &[c::CYAN], color),
                 truncate(
                     &t.config.title,
                     width
-                        .saturating_sub(t.slug.chars().count())
+                        .saturating_sub(t.task_name.chars().count())
                         .saturating_sub(6)
                 )
             ));
@@ -357,11 +357,11 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
             };
             out.push(format!(
                 "  {}  {}{foreman}",
-                style(&t.slug, &[c::YELLOW], color),
+                style(&t.task_name, &[c::YELLOW], color),
                 truncate(
                     &t.config.title,
                     width
-                        .saturating_sub(t.slug.chars().count())
+                        .saturating_sub(t.task_name.chars().count())
                         .saturating_sub(6)
                 )
             ));
@@ -383,7 +383,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
                 "  {} {} {:<24} {}",
                 ss.icon,
                 style(&format!("{:<11}", t.status.as_str()), ss.codes, color),
-                style(&t.slug, &[c::DIM], color),
+                style(&t.task_name, &[c::DIM], color),
                 truncate(&detail, width.saturating_sub(42).max(10))
             ));
         }
@@ -447,11 +447,11 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
             let cause = truncate(
                 &first_line_truncated(cause),
                 width
-                    .saturating_sub(t.slug.chars().count())
+                    .saturating_sub(t.task_name.chars().count())
                     .saturating_sub(4)
                     .max(10),
             );
-            out.push(format!("  {}  {}", style(&t.slug, &[c::RED], color), cause));
+            out.push(format!("  {}  {}", style(&t.task_name, &[c::RED], color), cause));
         }
     }
     out.push(String::new());
@@ -479,7 +479,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
                     state
                         .tasks
                         .iter()
-                        .any(|other| other.slug == **d && other.status == Status::Retired)
+                        .any(|other| other.task_name == **d && other.status == Status::Retired)
                 })
                 .map(|d| d.as_str())
                 .collect();
@@ -490,7 +490,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
             };
             out.push(format!(
                 "  {}  {} — needs a replan",
-                style(&t.slug, &[c::RED], color),
+                style(&t.task_name, &[c::RED], color),
                 style(&deps, &[c::DIM], color)
             ));
         }
@@ -628,11 +628,11 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
                 .unwrap_or("(no post-mortem recorded)");
             out.push(format!(
                 "  {}  {}",
-                style(&t.slug, retired_style.codes, color),
+                style(&t.task_name, retired_style.codes, color),
                 truncate(
                     &first_line_truncated(mortem),
                     width
-                        .saturating_sub(t.slug.chars().count())
+                        .saturating_sub(t.task_name.chars().count())
                         .saturating_sub(4)
                         .max(10)
                 )
@@ -645,12 +645,12 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
         out.push(String::new());
         out.push(style("Recent events", &[c::BOLD, c::DIM], color));
         for e in events.iter().rev().take(5) {
-            let slug = e.slug.as_deref().unwrap_or("_main");
+            let task_name = e.task_name.as_deref().unwrap_or("_main");
             let line = format!(
                 "  #{} {}  {} — {}",
                 e.seq,
                 e.kind.as_str(),
-                slug,
+                task_name,
                 first_line_truncated(&e.message)
             );
             out.push(style(&truncate(&line, width), &[c::DIM], color));
@@ -699,7 +699,7 @@ fn render_phase(
     }
     for t in tasks {
         let ss = status_style(t.status);
-        let slug = format!("{:<24}", t.slug);
+        let task_name = format!("{:<24}", t.task_name);
         let status_label = format!("{:<11}", t.status.as_str());
         let title_w = width.saturating_sub(46).max(10);
         let badges = if t.impure > 0 {
@@ -711,7 +711,7 @@ fn render_phase(
             "  {} {} {}   {}{}",
             ss.icon,
             style(&status_label, ss.codes, color),
-            style(&slug, &[c::DIM], color),
+            style(&task_name, &[c::DIM], color),
             truncate(&t.config.title, title_w),
             badges
         ));
@@ -750,7 +750,7 @@ fn render_in_flight(
         "  {} {}  {}",
         ss.icon,
         style(t.status.as_str(), ss.codes, color),
-        style(&t.slug, &[c::BOLD], color)
+        style(&t.task_name, &[c::BOLD], color)
     ));
     out.push(format!(
         "  {}",
@@ -852,7 +852,7 @@ fn render_in_flight(
     }
 
     let max_relaunches = state.roadmap.limits.max_relaunches;
-    let session = crate::state::tmux_session_name(&state.project, &t.slug);
+    let session = crate::state::tmux_session_name(&state.project, &t.task_name);
     let alive = if t.alive {
         style("alive", &[c::GREEN], color)
     } else {
@@ -863,7 +863,7 @@ fn render_in_flight(
 
     if let Some(foreman) = &t.foreman {
         let session =
-            crate::state::tmux_session_name(&state.project, &crate::state::foreman_key(&t.slug));
+            crate::state::tmux_session_name(&state.project, &crate::state::foreman_key(&t.task_name));
         let alive = if foreman.alive {
             style("alive", &[c::GREEN], color)
         } else {
@@ -954,11 +954,11 @@ mod tests {
         }
     }
 
-    fn task(slug: &str, phase: &str, status: Status) -> TaskState {
+    fn task(task_name: &str, phase: &str, status: Status) -> TaskState {
         TaskState {
-            slug: slug.to_string(),
+            task_name: task_name.to_string(),
             config: TaskConfig {
-                title: format!("Title for {slug}"),
+                title: format!("Title for {task_name}"),
                 phase: phase.to_string(),
                 depends_on: vec![],
                 kind: TaskKind::Task,
@@ -1277,7 +1277,7 @@ mod tests {
                 seq,
                 at: seq,
                 kind: EventKind::Tested,
-                slug: Some("x".to_string()),
+                task_name: Some("x".to_string()),
                 message: format!("msg {seq}"),
             })
             .collect();

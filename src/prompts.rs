@@ -16,64 +16,64 @@ pub const STARTER: &str = include_str!("prompts.kdl");
 
 /// Every template, as `section.name`, with the placeholders it may use.
 const TEMPLATES: &[(&str, &[&str])] = &[
-    ("worker.launch", &["slug", "project"]),
+    ("worker.launch", &["task", "project"]),
     ("worker.queued", &[]),
-    ("worker.workspace", &["slug"]),
+    ("worker.workspace", &["task"]),
     ("worker.finish-accepted", &[]),
     ("worker.rejected", &["message", "recovery"]),
-    ("worker.recovery-history", &["slug"]),
-    ("worker.recovery-reset", &["slug", "tip"]),
+    ("worker.recovery-history", &["task"]),
+    ("worker.recovery-reset", &["task", "tip"]),
     ("worker.recovery-other", &[]),
-    ("worker.synced", &["slug", "tip"]),
-    ("worker.sync-forward", &["slug"]),
-    ("worker.rebased", &["slug", "tip"]),
-    ("worker.sync-rebase", &["slug"]),
+    ("worker.synced", &["task", "tip"]),
+    ("worker.sync-forward", &["task"]),
+    ("worker.rebased", &["task", "tip"]),
+    ("worker.sync-rebase", &["task"]),
     ("worker.review", &["round", "sync", "review"]),
     ("worker.contest-recorded", &["n"]),
     ("worker.contest-reply", &["n", "sync", "reply"]),
-    ("worker.merge-failed", &["slug", "sync", "summary"]),
+    ("worker.merge-failed", &["task", "sync", "summary"]),
     ("worker.held", &["checks"]),
-    ("worker.released", &["slug", "sync"]),
-    ("spike.launch", &["slug", "project", "pinned"]),
+    ("worker.released", &["task", "sync"]),
+    ("spike.launch", &["task", "project", "pinned"]),
     ("spike.question", &["round", "question"]),
     ("spike.finish-accepted", &["answer"]),
-    ("spike.next-round", &["round", "slug", "findings", "claims"]),
+    ("spike.next-round", &["round", "task", "findings", "claims"]),
     (
         "foreman.preamble",
         &[
-            "slug",
+            "task",
             "project",
             "phase",
             "task_toml",
             "brief",
         ],
     ),
-    ("foreman.relaunched", &["slug"]),
+    ("foreman.relaunched", &["task"]),
     ("foreman.queued", &[]),
-    ("foreman.synced", &["slug", "tip"]),
-    ("foreman.sync-forward", &["slug"]),
-    ("foreman.rebased", &["slug", "tip"]),
-    ("foreman.sync-rebase", &["slug"]),
-    ("foreman.post", &["slug", "sync", "check"]),
-    ("foreman.post-check-task", &["slug"]),
+    ("foreman.synced", &["task", "tip"]),
+    ("foreman.sync-forward", &["task"]),
+    ("foreman.rebased", &["task", "tip"]),
+    ("foreman.sync-rebase", &["task"]),
+    ("foreman.post", &["task", "sync", "check"]),
+    ("foreman.post-check-task", &["task"]),
     (
         "foreman.review",
-        &["round", "slug", "tip", "base", "sync", "cap"],
+        &["round", "task", "tip", "base", "sync", "cap"],
     ),
     ("foreman.review-cap-last", &[]),
     ("foreman.review-cap-over", &["max"]),
-    ("foreman.contest", &["n", "slug", "sync", "reason", "remaining"]),
-    ("foreman.wait", &["slug", "status"]),
+    ("foreman.contest", &["n", "task", "sync", "reason", "remaining"]),
+    ("foreman.wait", &["task", "status"]),
     ("foreman.rejected", &["message", "recovery"]),
-    ("foreman.recovery-history", &["slug"]),
-    ("foreman.recovery-reset", &["slug", "tip"]),
-    ("foreman.recovery-other", &["slug"]),
-    ("foreman.rebase", &["slug", "sync"]),
-    ("foreman.hold", &["slug", "status"]),
+    ("foreman.recovery-history", &["task"]),
+    ("foreman.recovery-reset", &["task", "tip"]),
+    ("foreman.recovery-other", &["task"]),
+    ("foreman.rebase", &["task", "sync"]),
+    ("foreman.hold", &["task", "status"]),
     ("foreman.imported-post", &["commit"]),
     ("foreman.imported-send-back", &["commit"]),
     ("foreman.imported-reply", &["commit"]),
-    ("foreman.escalated", &["slug", "cause"]),
+    ("foreman.escalated", &["task", "cause"]),
     ("foreman.question", &["question"]),
     ("foreman.report-dropped", &["message"]),
 ];
@@ -431,7 +431,7 @@ mod tests {
         assert!(
             p.render(
                 "worker.launch",
-                &[("slug", "s"), ("project", "p")]
+                &[("task", "s"), ("project", "p")]
             )
             .starts_with("You are the worker for task `s` in project `p`.")
         );
@@ -442,11 +442,11 @@ mod tests {
         let p = Prompts::parse(STARTER).unwrap();
         let t = p.render(
             "spike.launch",
-            &[("slug", "probe"), ("project", "proj"), ("pinned", "  - x")],
+            &[("task", "probe"), ("project", "proj"), ("pinned", "  - x")],
         );
         assert!(t.contains("METRICS {\"throughput\": 2.1}"), "{t}");
         assert!(t.contains("tasks/probe/claims/"));
-        assert!(!t.contains("{slug}"));
+        assert!(!t.contains("{task}"));
     }
 
     #[test]
@@ -580,7 +580,7 @@ mod tests {
         let rebased = size("foreman.rebased").max(size("foreman.sync-rebase"));
         assert_eq!(size("foreman rebase"), size("foreman.rebase") + rebased);
         // Each variant fills the message's {sync}.
-        let sync = p.render("worker.synced", &[("slug", "s"), ("tip", "abc")]);
+        let sync = p.render("worker.synced", &[("task", "s"), ("tip", "abc")]);
         let filled = p.render(
             "worker.review",
             &[("round", "1"), ("sync", &sync), ("review", "r")],

@@ -90,7 +90,7 @@ structure Sender where
 
 /-- Stage 1. Input: a ref name. Output: the `Sender`, or `none` for a ref the
 player leaves alone. Reads: the name alone. Replaces spec §4 (provenance by
-fetch source) and the bad-slug row of spec §9 `plan`. -/
+fetch source) and the bad-name row of spec §9 `plan`. -/
 def identify (ref : String) : Option (Except Misnamed Sender) :=
   match Spec.Ref.decode ref with
   | .ok (.incoming i) => some (.ok ⟨i.role, i.owner⟩)

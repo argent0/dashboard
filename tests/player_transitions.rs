@@ -1,6 +1,6 @@
 // Integration tests for the step 5b transitions in src/player.rs (spec.md
 // §9): post, send-back, accept, retire, and the marker/ownership dispatch
-// on an existing `task/<slug>` branch. Every test builds a real director
+// on an existing `task/<task>` branch. Every test builds a real director
 // repo, a real hub via `dashboard::init::init`, and drives `Player::tick`
 // against them with `NullSessions` (no tmux).
 //
@@ -49,72 +49,72 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
+fn task_status(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
-/// Plans `slug` (no deps unless `task_toml` says otherwise) and ticks.
-fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, task_toml: &str) {
+/// Plans `task name` (no deps unless `task_toml` says otherwise) and ticks.
+fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, task_toml: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         task_toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick should succeed");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
-/// Posts `slug` (already planned and `ready`) with a task check
+/// Posts `task name` (already planned and `ready`) with a task check
 /// `test -f src/feature.txt` (fails until a "worker" creates that file) and
-/// the matching check in `architecture/Tests/<slug>.lean`. Ticks and asserts the post was
+/// the matching check in `architecture/Tests/<task>.lean`. Ticks and asserts the post was
 /// imported.
-fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) {
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "do the thing\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick should succeed");
     assert_eq!(
         report.imported.len(),
         1,
-        "post: {slug} not imported: {report}"
+        "post: {task_name} not imported: {report}"
     );
     assert_eq!(report.imported[0].2, Transition::Post);
 }
 
-/// Simulates the worker finishing `slug`: pushes a commit adding
+/// Simulates the worker finishing `task name`: pushes a commit adding
 /// `src/feature.txt` straight onto the hub's task branch and records it as a
 /// validated finish claim (step 6 isn't implemented yet — see the module
 /// doc comment).
-fn finish(home: &Home, hub: &Git, slug: &str) -> String {
-    let sha = worker_commit(&home.hub(), slug, "src/feature.txt", "done\n", "finish work");
-    records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(slug))
+fn finish(home: &Home, hub: &Git, task_name: &str) -> String {
+    let sha = worker_commit(&home.hub(), task_name, "src/feature.txt", "done\n", "finish work");
+    records::record_import(hub, &sha, Actor::Worker, Transition::Finish, Some(task_name))
         .expect("record finish import");
     sha
 }
@@ -126,31 +126,31 @@ fn post_and_finish(
     hub: &Git,
     home: &Home,
     player: &mut Player<NullSessions>,
-    slug: &str,
+    task_name: &str,
 ) -> String {
     plan(
         repo,
         player,
-        slug,
-        &format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
+        task_name,
+        &format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
     );
-    post(repo, player, slug);
-    let sha = finish(home, hub, slug);
+    post(repo, player, task_name);
+    let sha = finish(home, hub, task_name);
     assert_eq!(
-        task_status(hub, slug),
+        task_status(hub, task_name),
         Status::Tested,
-        "task/{slug} should be tested after finish"
+        "task/{task_name} should be tested after finish"
     );
     sha
 }
 
-/// Hand-accepts `slug` directly in the hub via plumbing (no marker commit,
+/// Hand-accepts `task name` directly in the hub via plumbing (no marker commit,
 /// no suite run) — used only to set up an already-accepted dependency for a
 /// different test's scenario, exactly as tests/player.rs's unblock-merge
 /// test does.
-fn hand_accept(hub: &Git, slug: &str) -> String {
+fn hand_accept(hub: &Git, task_name: &str) -> String {
     let tip = hub
-        .rev_parse(&format!("refs/heads/task/{slug}"))
+        .rev_parse(&format!("refs/heads/task/{task_name}"))
         .expect("task branch exists");
     let main_tip = hub.rev_parse("refs/heads/main").expect("hub has main");
     let tree = hub
@@ -161,7 +161,7 @@ fn hand_accept(hub: &Git, slug: &str) -> String {
         .commit_tree(
             &tree,
             &[&main_tip, &tip],
-            &format!("Merge task/{slug}\n\nTask: {slug}"),
+            &format!("Merge task/{task_name}\n\nTask: {task_name}"),
         )
         .expect("commit-tree should succeed");
     hub.update_ref_cas("refs/heads/main", &merge_sha, &main_tip)
@@ -885,7 +885,7 @@ fn retire_of_a_pending_task_moves_the_branch_and_shows_the_post_mortem() {
     let task = hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == "deadend")
+        .find(|t| t.task_name == "deadend")
         .unwrap();
     assert!(
         task.post_mortem
@@ -1127,14 +1127,14 @@ fn two_post_rejections_escalate_the_task() {
 // modules (spec §8.2)
 // --------------------------------------------------------------------------
 
-/// Commits `task_toml` as the plan of `slug` and ticks once.
-fn plan_once(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, task_toml: &str) -> dashboard::player::TickReport {
+/// Commits `task_toml` as the plan of `task name` and ticks once.
+fn plan_once(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, task_toml: &str) -> dashboard::player::TickReport {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         task_toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     player.tick().expect("tick should succeed")
 }

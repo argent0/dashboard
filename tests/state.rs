@@ -2,7 +2,7 @@
 // the record writers/readers in src/records.rs that back it. Every test
 // builds a hub by hand: a director repo plus `dashboard::init::init`, task
 // branches pushed into the hub with plain git plumbing, record writers
-// called directly, and `Task: <slug>` merges written with `git merge`
+// called directly, and `Task: <task>` merges written with `git merge`
 // ourselves — there's no player yet (that's steps 5-6), so nothing here goes
 // through transition validation.
 
@@ -64,25 +64,25 @@ fn checkout(repo: &Path, branch: &str) {
         .expect("checkout branch");
 }
 
-/// Plans a task on a fresh `task/<slug>` branch off `main`: writes
-/// `tasks/<slug>/task.toml`, commits, pushes the branch to the hub, and
+/// Plans a task on a fresh `task/<task>` branch off `main`: writes
+/// `tasks/<task>/task.toml`, commits, pushes the branch to the hub, and
 /// records the `plan` import note. Leaves the repo checked out on the new
 /// branch (further commits stack on top of this one). Returns the plan
 /// commit's sha.
-fn plan_task(repo: &Path, hub: &Git, slug: &str, task_toml_body: &str) -> String {
-    checkout_new_branch(repo, &format!("task/{slug}"));
-    write_file(repo, &format!("tasks/{slug}/task.toml"), task_toml_body);
-    let sha = commit(repo, &format!("plan: {slug}"));
-    push_ref(repo, &format!("refs/heads/task/{slug}"));
-    records::record_import(hub, &sha, Actor::Director, Transition::Plan, Some(slug)).unwrap();
+fn plan_task(repo: &Path, hub: &Git, task_name: &str, task_toml_body: &str) -> String {
+    checkout_new_branch(repo, &format!("task/{task_name}"));
+    write_file(repo, &format!("tasks/{task_name}/task.toml"), task_toml_body);
+    let sha = commit(repo, &format!("plan: {task_name}"));
+    push_ref(repo, &format!("refs/heads/task/{task_name}"));
+    records::record_import(hub, &sha, Actor::Director, Transition::Plan, Some(task_name)).unwrap();
     sha
 }
 
-fn task_state<'a>(tasks: &'a [state::TaskState], slug: &str) -> &'a state::TaskState {
+fn task_state<'a>(tasks: &'a [state::TaskState], task_name: &str) -> &'a state::TaskState {
     tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for slug {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for task_name {task_name:?}"))
 }
 
 // --------------------------------------------------------------------------
@@ -322,7 +322,7 @@ fn derive_computes_expected_status_for_every_case() {
     .unwrap();
 
     // ---- derive, once with no live sessions ----
-    let not_live = state::derive(&hub, &|_slug| false).expect("derive should succeed");
+    let not_live = state::derive(&hub, &|_task_name| false).expect("derive should succeed");
 
     assert_eq!(
         task_state(&not_live.tasks, "accepted-task").status,
@@ -394,14 +394,14 @@ fn derive_computes_expected_status_for_every_case() {
         Some("would exceed max_review_rounds")
     );
 
-    // Task list order: same phase for everything here, so alphabetical by slug.
-    let slugs: Vec<&str> = not_live.tasks.iter().map(|t| t.slug.as_str()).collect();
-    let mut sorted = slugs.clone();
+    // Task list order: same phase for everything here, so alphabetical by task name.
+    let task_names: Vec<&str> = not_live.tasks.iter().map(|t| t.task_name.as_str()).collect();
+    let mut sorted = task_names.clone();
     sorted.sort();
-    assert_eq!(slugs, sorted, "same-phase tasks should be ordered by slug");
+    assert_eq!(task_names, sorted, "same-phase tasks should be ordered by task_name");
 
     // ---- derive again, with a live session for posted-task only ----
-    let live = state::derive(&hub, &|slug| slug == "posted-task").expect("derive should succeed");
+    let live = state::derive(&hub, &|task_name| task_name == "posted-task").expect("derive should succeed");
     assert_eq!(
         task_state(&live.tasks, "posted-task").status,
         Status::InProgress
@@ -607,11 +607,11 @@ fn pinned_files_is_none_when_never_set() {
 #[test]
 fn tmux_session_name_replaces_dots_and_colons() {
     assert_eq!(
-        state::tmux_session_name("my.proj", "slug:with:colons"),
-        "dash-my-proj-slug-with-colons"
+        state::tmux_session_name("my.proj", "task_name:with:colons"),
+        "dash-my-proj-task_name-with-colons"
     );
     assert_eq!(
-        state::tmux_session_name("plain", "plain-slug"),
-        "dash-plain-plain-slug"
+        state::tmux_session_name("plain", "plain-task_name"),
+        "dash-plain-plain-task_name"
     );
 }

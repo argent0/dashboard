@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Request {
     pub id: String,
-    pub slug: String,
+    pub task_name: String,
     /// The snapshot commit to run the suite on.
     pub commit: String,
     /// The repository holding `refs/dashboard/test/<id>`, to fetch from.
@@ -45,9 +45,9 @@ pub fn result_path(home: &Home, id: &str) -> PathBuf {
     dir(home).join(format!("{id}.result"))
 }
 
-/// The task a worktree belongs to, from its branch (`task/<slug>` for a
-/// worker, `foreman/<slug>` for a foreman).
-pub fn slug_of_branch(branch: &str) -> Option<&str> {
+/// The task a worktree belongs to, from its branch (`task/<task>` for a
+/// worker, `foreman/<task>` for a foreman).
+pub fn task_name_of_branch(branch: &str) -> Option<&str> {
     branch
         .strip_prefix("task/")
         .or_else(|| branch.strip_prefix("foreman/"))
@@ -105,7 +105,7 @@ pub fn snapshot(worktree: &Git) -> Result<String, String> {
 pub fn enqueue(
     home: &Home,
     worktree: &Git,
-    slug: &str,
+    task_name: &str,
     commit: &str,
     checks: &[String],
     now_millis: u128,
@@ -114,8 +114,8 @@ pub fn enqueue(
         .run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .map_err(|e| e.to_string())?;
     let req = Request {
-        id: format!("{now_millis:016}-{slug}"),
-        slug: slug.to_string(),
+        id: format!("{now_millis:016}-{task_name}"),
+        task_name: task_name.to_string(),
         commit: commit.to_string(),
         repo: PathBuf::from(common),
         checks: checks.to_vec(),

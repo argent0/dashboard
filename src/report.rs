@@ -3,7 +3,7 @@
 // pasted (post, review, contest), the commit it imported from the foreman
 // (posted, sent-back, replied) or the director's question.
 // `dashboard report` checks the foreman's verdict against it and writes the
-// report there atomically; the player collects it, fills in slug, step and
+// report there atomically; the player collects it, fills in task name, step and
 // commit from its own note, and turns it into a note and an event.
 
 use serde::{Deserialize, Serialize};
@@ -249,11 +249,11 @@ pub struct Collected {
 }
 
 /// The player's side: takes the report waiting in `git_dir`, if any. It
-/// closes the step it names (its note is removed) and comes back with slug,
+/// closes the step it names (its note is removed) and comes back with task name,
 /// step and commit filled in from the player's own note. A report the
 /// pending steps don't allow (hand-written, or overtaken by a new step) is
 /// removed and comes back as an error.
-pub fn take(git_dir: &Path, slug: &str) -> Option<Result<Collected, String>> {
+pub fn take(git_dir: &Path, task_name: &str) -> Option<Result<Collected, String>> {
     let file = git_dir.join(REPORT_FILE);
     let text = std::fs::read_to_string(&file).ok()?;
     let _ = std::fs::remove_file(&file);
@@ -278,15 +278,15 @@ pub fn take(git_dir: &Path, slug: &str) -> Option<Result<Collected, String>> {
     let _ = std::fs::remove_file(git_dir.join(name));
     Some(Ok(Collected {
         verdict: filed.verdict,
-        text: render(slug, &owed, &filed),
+        text: render(task_name, &owed, &filed),
     }))
 }
 
 /// The block the director reads.
-fn render(slug: &str, owed: &Owed, filed: &Filed) -> String {
+fn render(task_name: &str, owed: &Owed, filed: &Filed) -> String {
     let or = |s: &Option<String>, d: &str| s.clone().unwrap_or_else(|| d.to_string());
     format!(
-        "slug: {slug}\nstep: {}\ncommit: {}\ncheck: {}\nverdict: {}\nwhy: {}\nsuite: {}\nconcerns: {}",
+        "task_name: {task_name}\nstep: {}\ncommit: {}\ncheck: {}\nverdict: {}\nwhy: {}\nsuite: {}\nconcerns: {}",
         owed.step,
         owed.commit.as_deref().unwrap_or("none"),
         or(&filed.check, "n/a"),
@@ -354,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn take_fills_in_slug_step_and_commit_and_closes_the_step() {
+    fn take_fills_in_task_name_step_and_commit_and_closes_the_step() {
         let dir = tempfile::tempdir().unwrap();
         let g = dir.path();
         assert!(take(g, "s").is_none());
@@ -364,7 +364,7 @@ mod tests {
         submit(g, &d).unwrap();
         let got = take(g, "s").unwrap().unwrap();
         assert_eq!(got.verdict, Verdict::SentBack);
-        assert!(got.text.contains("slug: s\nstep: review r1\ncommit: abc123"), "{}", got.text);
+        assert!(got.text.contains("task_name: s\nstep: review r1\ncommit: abc123"), "{}", got.text);
         assert!(got.text.contains("verdict: sent-back\nwhy: because.\nsuite: n/a\nconcerns: none here"));
         assert!(take(g, "s").is_none(), "consumed");
         assert!(submit(g, &draft(None)).is_err(), "the step is closed");
@@ -381,6 +381,6 @@ mod tests {
         .unwrap();
         let text = render("s", &Owed::asked("review r1".into()), &filed);
         assert_eq!(why_of(&text), Some("it holds.\nTwo lines."));
-        assert_eq!(why_of("slug: s"), None);
+        assert_eq!(why_of("task_name: s"), None);
     }
 }

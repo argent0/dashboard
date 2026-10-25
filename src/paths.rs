@@ -65,8 +65,8 @@ impl Home {
         self.root.join("player-state.json")
     }
 
-    /// One file per session key (a worker's slug, or a foreman's
-    /// `<slug>_foreman`) holding the id of its latest launch, written by
+    /// One file per session key (a worker's task name, or a foreman's
+    /// `<task>_foreman`) holding the id of its latest launch, written by
     /// whichever process launched it (the player, or `dashboard relaunch`),
     /// so the player can tell a new launch's death from one it reported.
     pub fn launches(&self) -> PathBuf {
@@ -96,7 +96,7 @@ impl Home {
 /// trust dialog. A worktree shares its repository's identity with
 /// `worker_workspace`, so it inherits the one trust decision the operator
 /// already made for that single, permanent repo instead of needing a fresh
-/// one per task — safe because slugs are never reused (spec §8.1), so
+/// one per task — safe because task names are never reused (spec §8.1), so
 /// worktrees never collide on a branch name. Parallel tasks (spec §4) do
 /// share `refs/remotes/origin/*`, so two workers fetching at the same
 /// instant can see a transient ref-lock error; a retry clears it.
@@ -106,16 +106,16 @@ pub fn workers_root(director: &Path) -> PathBuf {
 
 /// An ordinary task's worker worktree is a sparse checkout holding its
 /// task's files only (spec §21); a spike's is full.
-pub fn worker_clone(director: &Path, slug: &str) -> PathBuf {
-    workers_root(director).join(slug)
+pub fn worker_clone(director: &Path, task_name: &str) -> PathBuf {
+    workers_root(director).join(task_name)
 }
 
 /// Where a task's foreman works (spec §17): another worktree of
 /// `worker_workspace`, for the same trust reason, on the local branch
-/// `foreman/<slug>` (the worker's worktree has `task/<slug>`), with a full
+/// `foreman/<task>` (the worker's worktree has `task/<task>`), with a full
 /// working tree.
-pub fn foreman_clone(director: &Path, slug: &str) -> PathBuf {
-    director.join(".dashboard").join("foremen").join(slug)
+pub fn foreman_clone(director: &Path, task_name: &str) -> PathBuf {
+    director.join(".dashboard").join("foremen").join(task_name)
 }
 
 /// The one persistent clone of the hub every worker's worktree hangs off

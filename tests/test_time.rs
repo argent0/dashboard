@@ -34,10 +34,10 @@ fn test_time_repo(test_time: &str) -> DirectorRepo {
     repo
 }
 
-fn finish_slow(repo: &DirectorRepo, slug: &str) {
+fn finish_slow(repo: &DirectorRepo, task_name: &str) {
     commit_multi_in_clone(
         repo,
-        slug,
+        task_name,
         &[("src/feature.txt", "done\n"), ("src/slow.flag", "1\n")],
         "finish",
     );
@@ -64,62 +64,62 @@ fn open_player(home: &Home) -> Player<NullSessions> {
     .expect("player open")
 }
 
-fn task_status(hub: &Git, slug: &str) -> Status {
+fn task_status(hub: &Git, task_name: &str) -> Status {
     let hub_state = state::derive(hub, &|_| false).expect("derive should succeed");
     hub_state
         .tasks
         .iter()
-        .find(|t| t.slug == slug)
-        .unwrap_or_else(|| panic!("no task state for {slug:?}"))
+        .find(|t| t.task_name == task_name)
+        .unwrap_or_else(|| panic!("no task state for {task_name:?}"))
         .status
 }
 
-/// Plans `slug` (no deps unless `task_toml` says otherwise) and ticks.
-fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str, task_toml: &str) {
+/// Plans `task name` (no deps unless `task_toml` says otherwise) and ticks.
+fn plan(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str, task_toml: &str) {
     director_commit_on_branch(
         repo.path(),
-        &format!("task/{slug}"),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("task/{task_name}"),
+        &format!("tasks/{task_name}/task.toml"),
         task_toml,
-        &format!("plan: {slug}"),
+        &format!("plan: {task_name}"),
     );
     let report = player.tick().expect("plan tick should succeed");
     assert!(
         report.rejected.is_empty(),
-        "plan: {slug} unexpectedly rejected: {report}"
+        "plan: {task_name} unexpectedly rejected: {report}"
     );
 }
 
-/// Posts `slug` (already planned and `ready`) with a task check
+/// Posts `task name` (already planned and `ready`) with a task check
 /// `test -f src/feature.txt` (fails until the "worker" creates that file) and
-/// the matching check in `architecture/Tests/<slug>.lean`. Ticks (which also launches the worker,
+/// the matching check in `architecture/Tests/<task>.lean`. Ticks (which also launches the worker,
 /// per step 6) and returns the report so callers can inspect `launched`/
 /// `errors` too.
-fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> player::TickReport {
-    checkout_branch(repo.path(), &format!("task/{slug}"));
+fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) -> player::TickReport {
+    checkout_branch(repo.path(), &format!("task/{task_name}"));
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/prompt.md"),
+        &format!("tasks/{task_name}/prompt.md"),
         "do the thing\n",
     );
     write_file(
         repo.path(),
-        &format!("tasks/{slug}/task.toml"),
+        &format!("tasks/{task_name}/task.toml"),
         &format!(
-            "title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
+            "title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"
         ),
     );
     write_file(
         repo.path(),
-        &*tests_file(&slug),
-        &*task_suite_lean(&format!("[[check]]\nname = \"{slug}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
+        &*tests_file(&task_name),
+        &*task_suite_lean(&format!("[[check]]\nname = \"{task_name}-check\"\ncmd = \"test -f src/feature.txt\"\n")),
     );
-    commit(repo.path(), &format!("post: {slug}"));
+    commit(repo.path(), &format!("post: {task_name}"));
     let report = player.tick().expect("post tick should succeed");
     assert_eq!(
         report.imported.len(),
         1,
-        "post: {slug} not imported: {report}"
+        "post: {task_name} not imported: {report}"
     );
     assert_eq!(report.imported[0].2, Transition::Post);
     report
@@ -130,16 +130,16 @@ fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, slug: &str) -> p
 fn plan_and_post(
     repo: &DirectorRepo,
     player: &mut Player<NullSessions>,
-    slug: &str,
+    task_name: &str,
 ) -> player::TickReport {
     plan(
         repo,
         player,
-        slug,
-        &format!("title = \"{slug}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
+        task_name,
+        &format!("title = \"{task_name}\"\nphase = \"p1\"\nmodules = [\"app\"]\n"),
     );
-    let report = post(repo, player, slug);
-    assert_eq!(report.launched, vec![slug.to_string()], "{report}");
+    let report = post(repo, player, task_name);
+    assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
     assert!(report.errors.is_empty(), "{report}");
     report
 }
@@ -157,18 +157,18 @@ fn ensure_identity(dir: &Path) {
         .expect("disable gpgsign");
 }
 
-/// Writes every `(rel, content)` pair into `slug`'s clone and commits them
+/// Writes every `(rel, content)` pair into `task name`'s clone and commits them
 /// together — simulating the worker's own commit, made directly in the
 /// clone the player created (`paths::worker_clone`), never pushed
 /// anywhere: the player fetches from this clone itself (spec's "provenance
 /// by fetch source").
 fn commit_multi_in_clone(
     repo: &DirectorRepo,
-    slug: &str,
+    task_name: &str,
     files: &[(&str, &str)],
     msg: &str,
 ) -> String {
-    let dir = paths::worker_clone(&repo.director_path(), slug);
+    let dir = paths::worker_clone(&repo.director_path(), task_name);
     ensure_identity(&dir);
     for (rel, content) in files {
         write_file(&dir, rel, content);

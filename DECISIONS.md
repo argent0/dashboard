@@ -44,7 +44,7 @@ fork point's architecture differs from `main`'s shows as stale.
 
 ## D-008 — The tasks package replaces TOML (2026-10-23)
 
-**Decision:** `roadmap.toml` and `tasks/<slug>/task.toml` become `tasks/Roadmap.lean` and
+**Decision:** `roadmap.toml` and `tasks/<task>/task.toml` become `tasks/Roadmap.lean` and
 `tasks/<task>/Task.lean`, written in the Lean DSL; `modules` becomes
 `components`, `Sandbox` takes the shape `| off | jail (network) (writable)`, and the plan
 rules live in `Planner/Rules.lean`.
