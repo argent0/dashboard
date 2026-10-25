@@ -15,5 +15,5 @@
   "customRules": ["./.markdownlint/max-lines.cjs"],
   "globs": ["**/*.md"],
   // Predate this config; new Markdown files must comply.
-  "ignores": ["target/**", "CLAUDE.md", "spec.md", "prompt.md"]
+  "ignores": ["target/**", "CLAUDE.md", "prompt.md"]
 }

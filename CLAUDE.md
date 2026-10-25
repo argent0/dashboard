@@ -4,7 +4,7 @@ The player of a worker-per-task roadmap loop: a bare git hub plus a process that
 commit from the director, task agents and workers, runs the checks, launches sessions in `tmux`,
 merges or retires work, and renders a status derived purely from the hub. Greenfield: no compat.
 
-- Design source of truth: `spec.md` (loop, hub refs, notes, limits) and `architect-v3.md`
+- Design source of truth: the Lean package under `spec/` and `architect-v3.md`
   (architecture, IDL, Lean DSL, proofs). One module per concern under `src/` (see `src/lib.rs`).
 - Build: `cargo build`. Test: `cargo test -j 1`, one target at a time
   (`cargo test -j 1 --test <t>`); integration tests in `tests/` build real throwaway git repos
