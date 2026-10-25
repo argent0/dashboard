@@ -9,11 +9,12 @@ task is accepted or dropped.
 namespace Worker
 open Kernel
 
-/-- What the worker is handed. `notes` are the foreman's notes and contest
-replies, oldest first. -/
+/-- What the worker is handed. `base` is the `main` it builds on; `notes`
+are the foreman's notes and contest replies, oldest first. -/
 structure Job where
   plan : Plan
   prompt : Revision
+  base : Revision
   failing : List String
   notes : List Revision := []
 
@@ -31,6 +32,11 @@ inductive Reply : Move → Type
   /-- Refused: why, and strikes left. -/
   | refused {rev} (r : Reason) (strikesLeft : Nat) : Reply (.submit rev)
   | accepted {rev} : Reply (.submit rev)
+  /-- Its landing onto `main` broke the checks `failing`: build again on
+  `main`, in the same round. `some n` when the failure is the work's own,
+  a suite strike with `n` left; `none` when `main` brought it in (spec §11). -/
+  | merged {rev} (main : Revision) (failing : List String) (strikesLeft : Option Nat) :
+      Reply (.submit rev)
   | replied {t w} (reply : Revision) : Reply (.contest t w)
   /-- Go on with a revised job, in the same round. -/
   | restarted {m} (j : Job) : Reply m
@@ -51,6 +57,7 @@ def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
   | _, .sentBack note fl => .building { j with failing := fl, notes := j.notes ++ [note] } (n + 1)
   | _, .refused .. => .building j n
   | _, .accepted => .accepted
+  | _, .merged main fl _ => .building { j with base := main, failing := fl } n
   | _, .replied r => .building { j with notes := j.notes ++ [r] } n
   | _, .restarted j' => .building j' n
   | _, .dropped c => .dropped c
@@ -59,6 +66,11 @@ def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
 inductive Step : State → State → Type
   | move {j n} (m : Move) : Step (.building j n) (.waiting j n m)
   | answer {j n m} (r : Reply m) : Step (.waiting j n m) (after j n m r)
+
+/-- The states where the worker acts. -/
+def State.acts : State → Bool
+  | .building .. => true
+  | .waiting .. | .accepted | .dropped _ => false
 
 def State.isStart : State → Bool
   | .building _ 0 => true
@@ -73,6 +85,13 @@ theorem waiting_steps (st : Step (.waiting j n m) t) : ∃ r : Reply m, t = afte
 theorem sentBack_kept (j : Job) (n : Nat) (rev note : Revision) (fl : List String) :
     after j n (.submit rev) (.sentBack note fl) =
       .building { j with failing := fl, notes := j.notes ++ [note] } (n + 1) := rfl
+
+/-- A broken landing hands the worker what broke, and the `main` to build
+on, in the same round. -/
+theorem merged_kept (j : Job) (n : Nat) (rev main : Revision) (fl : List String)
+    (k : Option Nat) :
+    after j n (.submit rev) (.merged main fl k) =
+      .building { j with base := main, failing := fl } n := rfl
 
 def State.round : State → Nat
   | .building _ n | .waiting _ n _ => n

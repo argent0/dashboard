@@ -66,8 +66,8 @@ theorem fuel_strike {s : Spent} {r : Kernel.Reason} {stay stop ph : Phase}
 
 macro "stage" : tactic => `(tactic| (simp only [Phase.stage, Work.stop]; (try split) <;> omega))
 
-theorem allowed_fuel (h : Allowed lim o ph s m p) :
-    fuel lim (ph.next lim o s m p.commit) (s.add o m p.commit) < fuel lim ph s := by
+theorem allowed_fuel (h : Allowed lim o ph s m p) (hb : ph.base m = m) :
+    fuel lim (ph.next lim o s m p.commit) (s.add o ph m p.commit) < fuel lim ph s := by
   cases h with
   | @ask s m what hl =>
     have e : lim.needs - s.needs = (lim.needs - (s.needs + 1)) + 1 := by omega
@@ -96,7 +96,9 @@ theorem allowed_fuel (h : Allowed lim o ph s m p) :
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
   | @accept w t tip sub s m | @resolve w _ sub _ _ s m tip _ _ =>
-    simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land]
+    simp only [Phase.base] at hb
+    simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.base,
+      hb, ↓reduceIte]
     rcases o.merge m tip with m' | paths <;> dsimp only
     · split
       · simp only [fuel, Phase.stage]; (try split) <;> omega
@@ -118,7 +120,7 @@ theorem Hub.spends : {l : Log} → Goal lim o l →
   | _, .empty => Nat.le_of_eq (Nat.zero_add _)
   | _, .commit h lg => by
     have := Hub.spends h
-    have := allowed_fuel lim o lg
+    have := allowed_fuel lim o lg (Hub.ok lim o h).base
     simp only [List.length_cons, status, Status.next] at *
     omega
 

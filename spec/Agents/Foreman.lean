@@ -71,6 +71,11 @@ inductive Step : State → State → Type
   | accept {a p} : Step (.posted a p) .accepted
   | drop {s} (c : Cause) (h : s.waits = true) : Step s (.dropped c)
 
+/-- The states where the foreman acts. -/
+def State.acts : State → Bool
+  | .toPost _ | .owing .. => true
+  | .posted .. | .unsure .. | .accepted | .dropped _ => false
+
 def State.isStart : State → Bool
   | .toPost _ => true
   | .posted .. | .unsure .. | .owing .. | .accepted | .dropped _ => false

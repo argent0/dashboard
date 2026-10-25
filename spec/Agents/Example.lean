@@ -10,9 +10,9 @@ where each role ends, and where `main` stands.
 namespace HubLog.Example
 open Kernel
 
-/-- The run set fails at the post and at the merge `m1`. -/
+/-- The run set fails `t` at the post, and `u` at the merge `m1`. -/
 def failing (rev : Revision) : List String :=
-  if rev = "post" ∨ rev = "m1" then ["t"] else []
+  if rev = "post" then ["t"] else if rev = "m1" then ["u"] else []
 
 /-- `sub1` merges as `m1`; any other revision as `m2`. -/
 def merge (_main rev : Revision) : Merge :=
@@ -57,8 +57,9 @@ example : (status lim o loopLog).main = "m2" := rfl
 
 -- A merge that breaks the run set --------------------------------------------
 
-/-- The first landing, `m1`, breaks the run set: a suite strike, and the
-worker builds again; its next submission lands as `m2`. -/
+/-- The first landing, `m1`, breaks the run set: a suite strike, since
+`main` held still, and the worker builds again on `main0`, against `u`, the
+check the merge broke; its next submission lands as `m2`. -/
 def brokenLog : Log :=
   honest [.accept "sub", .recommend [], .submit "sub", .accept "sub1", .recommend [],
     .submit "sub1", .post "post", .plan p]
@@ -68,10 +69,10 @@ def brokenLoop : Goal lim o brokenLog :=
     (.plan p)) (.post "post")) (.submit "sub1")) (.recommend [])) .accept)
     (.submit "sub")) (.recommend [])) .accept
 
-/-- After `m1`, the worker builds again, in the same round, and `main`
-stays. -/
+/-- After `m1`, the worker builds again, in the same round, against what
+broke, and `main` stays. -/
 example : workerView lim o (brokenLog.drop 3) =
-    some (.building ⟨p, "post", ["t"], []⟩ 0) := rfl
+    some (.building ⟨p, "post", "main0", ["u"], []⟩ 0) := rfl
 example : (status lim o (brokenLog.drop 3)).main = "main0" := rfl
 example : (status lim o brokenLog).spent.strikes.suite = 1 := rfl
 example : workerView lim o brokenLog = some .accepted := rfl
@@ -86,8 +87,11 @@ def scopeLog : Log := honest [.submit "out", .post "post", .plan p]
 def scope : Goal lim o scopeLog :=
   .commit (.commit (.commit .empty (.plan p)) (.post "post")) (.submit "out")
 
-example : workerView lim o scopeLog = some (.building ⟨p, "post", ["t"], []⟩ 0) := rfl
+example : workerView lim o scopeLog = some (.building ⟨p, "post", "main0", ["t"], []⟩ 0) := rfl
 example : (status lim o scopeLog).spent.strikes.scope = 1 := rfl
+
+/-- After the break, the worker is the one role that acts. -/
+example : (status lim o (brokenLog.drop 3)).phase.turn = some .worker := rfl
 
 -- A design question ------------------------------------------------------------
 
@@ -259,6 +263,19 @@ the log, and `d1` is refused, so the planner still designs.
       ?m.61 = ?m.61
     but is expected to have type
       o.parents "x" = ["sub"]
+
+(viii) After the break, the worker builds against the post's `t`.
+
+    example : workerView lim o (brokenLog.drop 3) =
+        some (.building ⟨p, "post", "main0", ["t"], []⟩ 0) := rfl
+
+    error: Type mismatch
+      rfl
+    has type
+      ?m.13 = ?m.13
+    but is expected to have type
+      workerView lim o (List.drop 3 brokenLog) =
+        some (Worker.State.building { plan := p, prompt := "post", base := "main0", failing := ["t"] } 0)
 -/
 
 end HubLog.Example

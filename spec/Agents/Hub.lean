@@ -159,6 +159,11 @@ def Work.sentBack (w : Work) (note : Revision) (fl : List String) : Work :=
 def Work.replied (w : Work) (rev : Revision) : Work :=
   { w with job := { w.job with notes := w.job.notes ++ [rev] } }
 
+/-- The work after its landing onto `m` broke `fl`: it builds on `m` (spec
+§11). -/
+def Work.merged (w : Work) (m : Revision) (fl : List String) : Work :=
+  { w with job := { w.job with base := m, failing := fl } }
+
 /-- A worker's move the hub holds, with its work: the worker waits on it. -/
 abbrev Held := Option (Work × Worker.Move)
 
@@ -209,6 +214,20 @@ def Phase.final : Phase → Bool
 
 /-- The stop of work `w` for `c`. -/
 def Work.stop (w : Work) (c : Cause) : Phase := .stopping w.assignment w.job.prompt c true
+
+/-- The `main` the work on the hub builds on; `m` where no work is out. -/
+def Phase.base (m : Revision) : Phase → Revision
+  | .serving w | .asking w _ | .deciding w .. | .resolving w .. => w.job.base
+  | .toPlan | .designing _ | .abandoned _ | .posting .. | .doubting .. | .stopping .. | .landed _
+  | .dropped .. => m
+
+/-- Whose turn it is: the one role that may push. The ends have none. -/
+def Phase.turn : Phase → Option Role
+  | .toPlan | .deciding .. | .doubting .. | .stopping .. | .resolving .. => some .planner
+  | .designing _ => some .architect
+  | .posting .. | .asking .. => some .foreman
+  | .serving _ => some .worker
+  | .abandoned _ | .landed _ | .dropped .. => none
 
 /-- Strikes, one counter per reason (spec §10). They never reset. -/
 structure Strikes where
@@ -276,14 +295,18 @@ def Commit.refusal : Commit → Option Reason
   | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _ | .drop _
   | .propose _ | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
-/-- What landing `rev` onto `main` `m` spends. -/
-def Spent.land (s : Spent) (m rev : Revision) : Spent :=
+/-- What landing `rev`, built on `base`, onto `main` `m` spends: a broken
+run set is a strike when `main` held still, and free when `main` brought
+it in (spec §11). -/
+def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
   match o.merge m rev with
-  | .onto m' => if o.failing m' = [] then s else { s with strikes := s.strikes.add .suite }
+  | .onto m' =>
+    if o.failing m' = [] then s
+    else if base = m then { s with strikes := s.strikes.add .suite } else s
   | .conflict _ => { s with conflicts := s.conflicts + 1 }
 
-/-- What a commit the hub takes spends, at `main` `m`. -/
-def Spent.spend (s : Spent) (m : Revision) : Commit → Spent
+/-- What a commit the hub takes at phase `ph` spends, at `main` `m`. -/
+def Spent.spend (s : Spent) (ph : Phase) (m : Revision) : Commit → Spent
   | .ask _ => { s with needs := s.needs + 1, refusals := 0 }
   | .propose rev => match o.archOk rev with
     | .ok _ => s
@@ -291,27 +314,32 @@ def Spent.spend (s : Spent) (m : Revision) : Commit → Spent
   | .contest .. => { s with contests := s.contests + 1 }
   | .sendBack _ => { s with rounds := s.rounds + 1 }
   | .continue _ => { s with continues := s.continues + 1 }
-  | .accept rev | .resolve rev => s.land o m rev
+  | .accept rev | .resolve rev => s.land o (ph.base m) m rev
   | .plan _ | .abandon _ | .trim _ | .drop _ | .decline _ | .post _ | .unsure _ | .recommend _
   | .reply _ | .submit _ | .block _ => s
 
-/-- What a commit spends, at `main` `m`: a strike if refused. -/
-def Spent.add (s : Spent) (m : Revision) (c : Commit) : Spent :=
+/-- What a commit spends at phase `ph`, at `main` `m`: a strike if
+refused. -/
+def Spent.add (s : Spent) (ph : Phase) (m : Revision) (c : Commit) : Spent :=
   match c.refusal o with
   | some r => { s with strikes := s.strikes.add r }
-  | none => s.spend o m c
+  | none => s.spend o ph m c
 
 /-- A strike for `r`: `stay` while strikes are left, else `stop`. -/
 def strike (s : Spent) (r : Reason) (stay stop : Phase) : Phase :=
   if s.strikes.get r + 1 < lim.strike r then stay else stop
 
 /-- Landing `tip` onto `main` `m` for work `w`, whose worker waits on `sub`:
-on `main`, a broken run set, or a conflict recorded against `m`. -/
+on `main`; a broken run set, back to the worker on `m` with what broke; or
+a conflict recorded against `m`. The broken run set is a strike when `main`
+held still since the work's base, and free when `main` brought it in. -/
 def land (s : Spent) (m : Revision) (w : Work) (sub tip : Revision) : Phase :=
   match o.merge m tip with
   | .onto m' =>
     if o.failing m' = [] then .landed w.job.plan
-    else strike lim s .suite (.serving w) (w.stop (.strikes .suite))
+    else if w.job.base = m then
+      strike lim s .suite (.serving (w.merged m (o.failing m'))) (w.stop (.strikes .suite))
+    else .serving (w.merged m (o.failing m'))
   | .conflict paths =>
     if s.conflicts + 1 ≤ lim.conflicts then .resolving w paths sub tip m
     else w.stop .conflicts
@@ -331,7 +359,7 @@ def Phase.next (s : Spent) (m : Revision) : Phase → Commit → Phase
   | .abandoned why, _ => .abandoned why
   | .posting p h, .post rev => match Commit.refusal o (.post rev) with
     | some r => strike lim s r (.posting p h) (.stopping ⟨p, s.rounds⟩ rev (.strikes r) h.isSome)
-    | none => .serving ⟨⟨p, rev, o.failing rev, notesOf h⟩, s.rounds⟩
+    | none => .serving ⟨⟨p, rev, m, o.failing rev, notesOf h⟩, s.rounds⟩
   | .posting p h, .unsure why => .doubting ⟨p, s.rounds⟩ why h
   | .posting p h, _ => .posting p h
   | .serving w, .submit rev => match Commit.refusal o (.submit rev) with
@@ -397,7 +425,7 @@ def Status.next (st : Status) (p : Push) : Status where
     | some a => st.answers ++ [a]
     | none => st.answers
   main := (Commit.main? o st.main p.commit).getD st.main
-  spent := st.spent.add o st.main p.commit
+  spent := st.spent.add o st.phase st.main p.commit
 
 /-- The status of a log. -/
 def status : Log → Status
@@ -456,6 +484,12 @@ abbrev Goal := Hub (Legal lim o)
 theorem Allowed.author (h : Allowed lim o ph s m p) : p.role = p.commit.author := by
   cases h <;> rfl
 
+/-- Every legal push comes from the role whose turn it is. -/
+theorem Allowed.turn (h : Allowed lim o ph s m p) : ph.turn = some p.role := by
+  cases h with
+  | drop why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.turn]
+  | _ => rfl
+
 -- Progress -------------------------------------------------------------------
 
 /-- Every phase short of an end admits a push. -/
@@ -489,29 +523,48 @@ def Phase.workerless : Phase → Bool
   | .dropped _ _ _ wc => wc.isNone
   | .serving _ | .asking .. | .deciding .. | .resolving .. | .landed _ => false
 
-/-- No worker, no round. -/
-def Ok (ph : Phase) (s : Spent) : Prop := ph.workerless = true → s.rounds = 0
+/-- No worker, no round; and the work builds on `main`. Within one goal,
+`main` holds still while work is out, so every broken landing is a
+strike: the free one waits for other goals to land. -/
+structure Ok (ph : Phase) (s : Spent) (m : Revision) : Prop where
+  rounds : ph.workerless = true → s.rounds = 0
+  base : ph.base m = m
 
-theorem allowed_ok (h : Allowed lim o ph s m p) (ok : Ok ph s) :
-    Ok (ph.next lim o s m p.commit) (s.add o m p.commit) := by
+theorem allowed_rounds (h : Allowed lim o ph s m p) (ok : ph.workerless = true → s.rounds = 0) :
+    (ph.next lim o s m p.commit).workerless = true → (s.add o ph m p.commit).rounds = 0 := by
   intro hw
   cases h with
   | drop why hd =>
     cases ph with
     | doubting a w held =>
       cases held <;> simp_all [Phase.next, Spent.add, Spent.spend, Commit.refusal,
-        Phase.workerless, Ok]
+        Phase.workerless]
     | stopping a pr c wk =>
       cases wk <;> simp_all [Phase.next, Spent.add, Spent.spend, Commit.refusal,
-        Phase.workerless, Ok]
-    | _ => simp_all [Phase.next, Phase.workerless, Phase.awaitsPlanner, Ok]
+        Phase.workerless]
+    | _ => simp_all [Phase.next, Phase.workerless, Phase.awaitsPlanner]
   | _ =>
     simp only [Phase.next, Spent.add, Spent.spend, land, Spent.land, strike, Work.stop]
       at hw ⊢ <;>
-      (repeat' split at hw) <;> (repeat' split) <;> simp_all [Phase.workerless, Ok]
+      (repeat' split at hw) <;> (repeat' split) <;> simp_all [Phase.workerless]
 
-theorem Hub.ok : {l : Log} → Goal lim o l → Ok (status lim o l).phase (status lim o l).spent
-  | _, .empty => fun _ => rfl
+theorem allowed_base (h : Allowed lim o ph s m p) (ok : ph.base m = m) :
+    (ph.next lim o s m p.commit).base ((Commit.main? o m p.commit).getD m) =
+      (Commit.main? o m p.commit).getD m := by
+  cases h with
+  | drop why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.next, Phase.base]
+  | _ =>
+    simp only [Phase.next, Commit.main?, land, strike, Work.stop, Work.merged] at ok ⊢ <;>
+      (repeat' split) <;> simp_all [Phase.base, Work.sentBack, Work.replied]
+
+theorem allowed_ok (h : Allowed lim o ph s m p) (ok : Ok ph s m) :
+    Ok (ph.next lim o s m p.commit) (s.add o ph m p.commit)
+      ((Commit.main? o m p.commit).getD m) :=
+  ⟨allowed_rounds lim o h ok.rounds, allowed_base lim o h ok.base⟩
+
+theorem Hub.ok : {l : Log} → Goal lim o l →
+    Ok (status lim o l).phase (status lim o l).spent (status lim o l).main
+  | _, .empty => ⟨fun _ => rfl, rfl⟩
   | _, .commit h lg => allowed_ok lim o lg (Hub.ok h)
 
 end HubLog

@@ -44,6 +44,11 @@ inductive Step : State → State → Type
       Step (.proposing q n rev) (.refused q r)
   | decline {q n} (why : String) : Step (.asked q n) (.declined q why)
 
+/-- The states where the architect acts. -/
+def State.acts : State → Bool
+  | .asked .. => true
+  | .proposing .. | .designed .. | .declined .. | .refused .. => false
+
 def State.isStart : State → Bool
   | .asked _ 0 => true
   | .asked _ (_ + 1) | .proposing .. | .designed .. | .declined .. | .refused .. => false

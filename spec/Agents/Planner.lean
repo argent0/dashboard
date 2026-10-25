@@ -104,6 +104,11 @@ inductive Step : State → State → Type
   /-- The merge broke the run set: the work goes on. -/
   | reopened {g p} : Step (.landing g p) (.running g p)
 
+/-- The states where the planner acts. -/
+def State.acts : State → Bool
+  | .toPlan .. | .advised .. => true
+  | .designing .. | .running .. | .landing .. | .landed _ | .dropped .. | .abandoned .. => false
+
 def State.isStart : State → Bool
   | .toPlan _ [] => true
   | .toPlan _ (_ :: _) | .designing .. | .running .. | .advised .. | .landing .. | .landed _

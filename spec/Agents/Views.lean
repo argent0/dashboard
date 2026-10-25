@@ -7,7 +7,9 @@ the view after (`Peer`, or `Present` for the planner, who is there from
 the start), and `Hub.project` chains the parts along the log. So every
 legal log is, for every role, a run of its own machine (`Goal.worker`,
 `Goal.foreman`, `Goal.planner`, `Goal.architect`): the check is that each
-part type-checks, for every push, once.
+part type-checks, for every push, once. At every status at most one role
+acts, the one whose turn it is (`Status.one_acts`), so a push wakes at most
+one role.
 -/
 namespace HubLog
 open Kernel
@@ -78,9 +80,9 @@ macro "branch " h:ident " : " e:term : tactic =>
 abbrev left (s : Spent) (r : Reason) : Nat := lim.strike r - (s.strikes.get r + 1)
 
 /-- The worker's part in each legal push. -/
-def workerPart (h : Allowed lim o ph s m p) (ok : Ok ph s) :
+def workerPart (h : Allowed lim o ph s m p) (ok : Ok ph s m) :
     Peer Worker.Step Worker.State.isStart (ph.worker s)
-      ((ph.next lim o s m p.commit).worker (s.add o m p.commit)) := by
+      ((ph.next lim o s m p.commit).worker (s.add o ph m p.commit)) := by
   cases h with
   | ask | plan | abandon | decline => exact .inr ⟨rfl⟩
   | propose rev =>
@@ -91,8 +93,8 @@ def workerPart (h : Allowed lim o ph s m p) (ok : Ok ph s) :
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o (.post rev) with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
-      · exact .inl ⟨by simp [Worker.State.isStart, ok rfl]⟩
-      · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, o.failing rev, w.job.notes⟩)))
+      · exact .inl ⟨by simp [Worker.State.isStart, ok.rounds rfl]⟩
+      · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, m, o.failing rev, w.job.notes⟩)))
     · simp only [strike]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
@@ -137,14 +139,17 @@ def workerPart (h : Allowed lim o ph s m p) (ok : Ok ph s) :
       · exact .inl (Steps.one (.answer (.dropped (.strikes r))))
   | @«continue» a why held s m p hs hl => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
   | @accept w t tip sub s m | @resolve w _ sub _ _ s m tip _ _ =>
-    simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land]
+    simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land,
+      Phase.base]
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
     · branch hf : o.failing m' = []
       · exact .inl (Steps.one (.answer .accepted))
-      · simp only [strike, Work.stop]
-        branch hl : s.strikes.get .suite + 1 < lim.strike .suite
-        · exact .inl (Steps.one (.answer (.refused .suite (left lim s .suite))))
-        · exact .inl (Steps.one (.answer (.dropped (.strikes .suite))))
+      · branch hb : w.job.base = m
+        · simp only [strike, Work.stop]
+          branch hl : s.strikes.get .suite + 1 < lim.strike .suite
+          · exact .inl (Steps.one (.answer (.merged m (o.failing m') (some (left lim s .suite)))))
+          · exact .inl (Steps.one (.answer (.dropped (.strikes .suite))))
+        · exact .inl (Steps.one (.answer (.merged m (o.failing m') none)))
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inr ⟨rfl⟩
@@ -162,7 +167,7 @@ def workerPart (h : Allowed lim o ph s m p) (ok : Ok ph s) :
 /-- The foreman's part in each legal push. -/
 def foremanPart (h : Allowed lim o ph s m p) :
     Peer Foreman.Step Foreman.State.isStart (ph.foreman s)
-      ((ph.next lim o s m p.commit).foreman (s.add o m p.commit)) := by
+      ((ph.next lim o s m p.commit).foreman (s.add o ph m p.commit)) := by
   cases h with
   | ask | abandon | decline => exact .inr ⟨rfl⟩
   | plan => exact .inl ⟨rfl⟩
@@ -219,7 +224,7 @@ def foremanPart (h : Allowed lim o ph s m p) :
     · branch hf : o.failing m' = []
       · exact .inl (Steps.one .accept)
       · simp only [strike, Work.stop]
-        branch hl : s.strikes.get .suite + 1 < lim.strike .suite <;> exact .inr ⟨rfl⟩
+        (repeat' split) <;> exact .inr ⟨rfl⟩
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts <;> exact .inr ⟨rfl⟩
   | @drop ph s m why hd =>
@@ -295,11 +300,13 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m p) :
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
     · branch hf : o.failing m' = []
       · exact .inl (Steps.two (.decide .accept) .land)
-      · simp only [strike, Work.stop]
-        branch hl : s.strikes.get .suite + 1 < lim.strike .suite
+      · branch hb : w.job.base = m
+        · simp only [strike, Work.stop]
+          branch hl : s.strikes.get .suite + 1 < lim.strike .suite
+          · exact .inl (Steps.two (.decide .accept) .reopened)
+          · exact .inl (.mk (.decide .accept)
+              (.two .reopened (.report (.stopped (.strikes .suite)) rfl)))
         · exact .inl (Steps.two (.decide .accept) .reopened)
-        · exact .inl (.mk (.decide .accept)
-            (.two .reopened (.report (.stopped (.strikes .suite)) rfl)))
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inl (Steps.two (.decide .accept) (.conflict paths))
@@ -309,11 +316,13 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m p) :
     rcases hm : o.merge m rev with m' | paths' <;> dsimp only
     · branch hf : o.failing m' = []
       · exact .inl (Steps.two (.decide (.resolve rev)) .land)
-      · simp only [strike, Work.stop]
-        branch hl : s.strikes.get .suite + 1 < lim.strike .suite
+      · branch hb : w.job.base = m
+        · simp only [strike, Work.stop]
+          branch hl : s.strikes.get .suite + 1 < lim.strike .suite
+          · exact .inl (Steps.two (.decide (.resolve rev)) .reopened)
+          · exact .inl (.mk (.decide (.resolve rev))
+              (.two .reopened (.report (.stopped (.strikes .suite)) rfl)))
         · exact .inl (Steps.two (.decide (.resolve rev)) .reopened)
-        · exact .inl (.mk (.decide (.resolve rev))
-            (.two .reopened (.report (.stopped (.strikes .suite)) rfl)))
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inl (Steps.two (.decide (.resolve rev)) (.conflict paths'))
@@ -397,6 +406,47 @@ def architectPart (k : Nat) (h : Allowed lim o ph s m p) :
     all_goals (try simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land,
       Spent.land, strike, Work.stop])
     all_goals (repeat' split) <;> rfl
+
+-- One role acts at a time ----------------------------------------------------
+
+/-- Whether role `r` acts at status `st`: its view is one where it acts. -/
+def Status.acts (g : Planner.Goal) (st : Status) : Role → Prop
+  | .worker => ∃ w, st.phase.worker st.spent = some w ∧ w.acts = true
+  | .foreman => ∃ f, st.phase.foreman st.spent = some f ∧ f.acts = true
+  | .planner => (st.planner g).acts = true
+  | .architect => ∃ k a, st.architect k = some a ∧ a.acts = true
+
+/-- A role acts only on its turn. -/
+theorem Status.acts_turn {g : Planner.Goal} {st : Status} {r : Role} (h : st.acts g r) :
+    st.phase.turn = some r := by
+  obtain ⟨ph, ans, m, s⟩ := st
+  cases r with
+  | worker =>
+    obtain ⟨w, hw, ha⟩ := h
+    cases ph <;> simp only [Phase.worker, Phase.turn] at hw ⊢ <;> (repeat' split at hw) <;>
+      (try cases hw) <;> simp_all [Worker.State.acts]
+  | foreman =>
+    obtain ⟨f, hf, ha⟩ := h
+    cases ph <;> simp only [Phase.foreman, Phase.turn] at hf ⊢ <;> (repeat' split at hf) <;>
+      (try cases hf) <;> simp_all [Foreman.State.acts]
+  | planner =>
+    cases ph <;> simp_all [Status.acts, Status.planner, Phase.turn, Planner.State.acts]
+  | architect =>
+    obtain ⟨k, a, hk, ha⟩ := h
+    simp only [Status.architect] at hk
+    split at hk
+    · cases hk; rename_i x _; cases x <;> simp_all [Planner.Answer.final, Architect.State.acts]
+    · split at hk
+      · cases ph <;> simp_all [Phase.asked, Phase.turn]
+      · simp at hk
+
+/-- At every status, at most one role acts: the one whose turn it is. Each
+legal push comes from it (`Allowed.turn`), so a push wakes at most one
+role: the next turn's. -/
+theorem Status.one_acts {g : Planner.Goal} {st : Status} {r r' : Role} (h : st.acts g r)
+    (h' : st.acts g r') : r = r' := by
+  have := (Status.acts_turn h).symm.trans (Status.acts_turn h')
+  simpa using this
 
 -- The projections ------------------------------------------------------------
 
