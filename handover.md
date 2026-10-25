@@ -67,16 +67,14 @@ and `architect-v3.md` as reference for what is still unported.
 
 ### 1. The git layer under the hub log (operator, 2026-10-25)
 
-`spec/Player.lean` was last edited by the foreman rename (`938511d`); the hub log came
-after it. Bring it under the hub log:
+Bring `spec/Player.lean` under the hub log. Next:
 
-- Built: `Author` (`agent (r : Kernel.Role) | player`, operator 2026-10-25) and `Incoming`
-  as a role and an owner, `refs/incoming/<role>/<owner>`. Rust still spells the player's
-  identity three ways (`dashboard-player` in `spike.rs:175`, `git.rs:448`, `player.rs:745`;
-  `dashboard` in `queue.rs:90`; `player` in `checks.rs:854`); `player` is canonical, and
-  Rust's fetch refspecs follow with item 3.
-- `Spec.Reason` repeats `Kernel.Reason`'s six constructors: proposed
-  `reason (r : Kernel.Reason) | history`, the rest joining `Kernel.Reason` with their stage.
+- **The `Reason` fold.** `Spec.Reason` repeats `Kernel.Reason`'s six constructors:
+  proposed `reason (r : Kernel.Reason) | history`, the other six joining `Kernel.Reason`
+  with their stage, marked `Open:` until then.
+
+Then:
+
 - `Spec.Hub` (refs to commits) becomes the store, the codec's target; the domain hub is the
   hub log.
 - The codec: from a log to refs, ledgers, task records and notes, and back, with the round
@@ -91,11 +89,11 @@ after it. Bring it under the hub log:
 - Naming, for the operator: `incoming` or `pushed` for the holding refs (two blind
   readers found `Incoming` clear); the library `Player` and its "the model" label, proposed
   `Git` (`spec/Git.lean`), "the hub as git stores it, under the hub log".
-- `Slug` is `TaskName` in Lean (operator, 2026-10-25); Rust still says `slug` (1,634
-  uses in `src/`) and follows when items 3 and 4 touch those files.
-- Rust fetches into `refs/incoming/director/…` on 11 lines of `src/player.rs` (1674–1702,
-  1949–1952, 4848–4862, 5332); the Lean spelling is `refs/incoming/<role>/<owner>`
-  (refspec `+refs/heads/task/*:refs/incoming/planner/*`).
+- Rust follows the git layer when items 3 and 4 touch those files: `slug` (1,634 uses in
+  `src/`) becomes `TaskName`; the player's identity, spelled `dashboard-player`
+  (`spike.rs:175`, `git.rs:448`, `player.rs:745`) and `dashboard` (`queue.rs:90`), follows
+  `Author.encode`; the fetch refspecs (`src/player.rs` 1674–1702, 1949–1952, 4848–4862,
+  5332) follow `Ref.encode`.
 - Rust stores some facts twice (`src/records.rs`): rejections (ref and note,
   `:154`), impure and flakes (owner twice), escalated, escalation-cleared, the imports
   note's actor, explorations. The codec keeps each once.
