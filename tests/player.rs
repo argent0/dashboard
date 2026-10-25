@@ -592,30 +592,6 @@ fn post_missing_a_task_check_is_rejected_with_post() {
     );
 }
 
-#[test]
-fn plan_with_a_check_in_task_toml_is_rejected_with_plan() {
-    let repo = director_repo();
-    let (_home_dir, home) = init_hub(&repo);
-    let mut player = open_player(&home);
-
-    // The task check lives only in architecture/Tests/<slug>.lean.
-    director_commit_on_branch(
-        repo.path(),
-        "task/dup",
-        "tasks/dup/task.toml",
-        "title = \"Dup\"\nphase = \"p1\"\nmodules = [\"app\"]\n\n[check]\nname = \"dup-check\"\ncmd = \"true\"\n",
-        "plan: dup",
-    );
-    let report = player.tick().expect("tick should succeed");
-    assert_eq!(report.rejected.len(), 1, "{report}");
-    assert_eq!(report.rejected[0].reason, Reason::Plan);
-    assert!(
-        report.rejected[0].message.contains("architecture/Tests/<slug>.lean"),
-        "{}",
-        report.rejected[0].message
-    );
-}
-
 // --------------------------------------------------------------------------
 // Unblock merges
 // --------------------------------------------------------------------------

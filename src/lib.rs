@@ -5,9 +5,7 @@
 pub mod arch;
 pub mod checks;
 pub mod config;
-pub mod draft;
 pub mod events;
-pub mod flaky;
 pub mod frame;
 pub mod fsm;
 pub mod git;
@@ -26,7 +24,6 @@ pub mod render;
 pub mod report;
 pub mod sandbox;
 pub mod scaffold;
-pub mod speedup;
 pub mod spike;
 pub mod trim;
 pub mod state;

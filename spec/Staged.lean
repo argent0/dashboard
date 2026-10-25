@@ -402,11 +402,9 @@ def elaborate (o : Spec.Oracles) (refs : List Spec.Ref) (c : Confined) :
 -- ===========================================================================
 
 /-- The claim of transition `t` on a task declared as `task?` (spec §9,
-§6.3, §6.5, §14, §15). -/
+§6.3, §6.5, §14). -/
 def Transition.claim (task? : Option Dashboard.Task) : Transition → Claim
-  | .post => match task? with
-    | some (.flakyFix ..) => .flakeReproduces
-    | _ => .taskCheckFails
+  | .post => .taskCheckFails
   | .submit => match task? with
     | some (.spike _) => .claimsHold
     | _ => .runSetPasses
@@ -438,8 +436,6 @@ structure CheckResults where
   /-- A spike's first claim that fails, its findings read as a claim (spec
   §14). -/
   failingClaim : Option String := none
-  /-- A flaky-test fix's evidence on `main`: passes, out of runs (spec §15). -/
-  flakeRuns : Nat × Nat := (0, 0)
 
 /-- A transition whose claim the checks bear out (spec §9). `toFix` is what
 the worker is handed: the failing task check of a post, the failing test of
@@ -456,7 +452,7 @@ def Weighed.transition (w : Weighed) : Transition := w.elaborated.transition
 /-- Stage 7. Input: the `Elaborated` transition. Output: `Weighed`. Reads:
 the check results at the commit, against the transition's `Claim`. Replaces
 the "task check fails" / "run set passes" / "run set now fails" columns of
-spec §9, spec §6.5, §14's claims, §15's evidence and §15.1's suite budget. -/
+spec §9, spec §6.5, §14's claims and §15.1's suite budget. -/
 def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :=
   let ok (toFix : List String) : Except Counterevidence Weighed := .ok ⟨e, toFix⟩
   match e.claim with
@@ -465,9 +461,6 @@ def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :
     if r.taskCheckFailing.isEmpty then .error .passes else ok r.taskCheckFailing
   | .runSetFails =>
     if r.runSetFailing.isEmpty then .error .passes else ok r.runSetFailing
-  | .flakeReproduces =>
-    let (p, n) := r.flakeRuns
-    if 0 < p && p < n then ok [] else .error (.steady p n)
   | .trimmedRunSetPasses =>
     if r.runSetFailing.isEmpty then ok [] else .error (.fails r.runSetFailing)
   | .runSetPasses =>
@@ -789,8 +782,6 @@ def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
   | .error (.slow 400) => true | _ => false
 #guard match weigh { runSetFailing := ["new_test"] } (elaborated .sendBack) with
   | .ok w => w.toFix == ["new_test"] | _ => false
-#guard (Transition.claim (some (.flakyFix ⟨"alpha", "", "", [], [], ""⟩ default [] [] []))
-  .post) == .flakeReproduces
 #guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) .submit) == .claimsHold
 
 -- 8. land

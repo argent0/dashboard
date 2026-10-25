@@ -37,7 +37,6 @@ structure Check where
 /-- The `suite where` block of `Tests.lean`. -/
 structure Suite where
   test_paths : List String := []
-  list_cmd : Option String := none
   deriving Repr, DecidableEq, Inhabited
 
 /-- The run set of a task on `components` (spec §6.6): every check covering one

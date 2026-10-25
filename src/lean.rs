@@ -482,7 +482,6 @@ fn parse_suite(json: &serde_json::Value, arch: &ArchConfig) -> Result<config::Su
     #[serde(default)]
     struct Block {
         test_paths: Vec<String>,
-        list_cmd: Option<String>,
     }
     let block: Block = match json.get("suite") {
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("suite: {e}"))?,
@@ -507,7 +506,7 @@ fn parse_suite(json: &serde_json::Value, arch: &ArchConfig) -> Result<config::Su
             });
         }
     }
-    Ok(config::Suite { checks: out, test_paths: block.test_paths, list_cmd: block.list_cmd })
+    Ok(config::Suite { checks: out, test_paths: block.test_paths })
 }
 
 /// Exports `architecture/` trees of a hub in one package directory

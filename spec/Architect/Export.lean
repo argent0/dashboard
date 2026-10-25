@@ -147,7 +147,7 @@ def Check.toJson (c : Check) (file : String) : Json :=
     ("module", file)]
 
 def Suite.toJson (s : Suite) : Json :=
-  Json.mkObj [("test_paths", strs s.test_paths), ("list_cmd", opt s.list_cmd)]
+  Json.mkObj [("test_paths", strs s.test_paths)]
 
 /-- A declaration's place: its module (in import order) and source position. -/
 structure Place where

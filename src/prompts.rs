@@ -19,8 +19,6 @@ const TEMPLATES: &[(&str, &[&str])] = &[
     ("worker.launch", &["slug", "project"]),
     ("worker.queued", &[]),
     ("worker.workspace", &["slug"]),
-    ("worker.flaky", &["slug", "fix_paths", "replacements"]),
-    ("worker.test-speedup", &["slow"]),
     ("worker.finish-accepted", &[]),
     ("worker.rejected", &["message", "recovery"]),
     ("worker.recovery-history", &["slug"]),
@@ -58,13 +56,10 @@ const TEMPLATES: &[(&str, &[&str])] = &[
     ("foreman.sync-rebase", &["slug"]),
     ("foreman.post", &["slug", "sync", "check"]),
     ("foreman.post-check-task", &["slug"]),
-    ("foreman.post-check-flaky", &[]),
-    ("foreman.post-check-speedup", &[]),
     (
         "foreman.review",
-        &["round", "slug", "tip", "base", "sync", "cap", "notes"],
+        &["round", "slug", "tip", "base", "sync", "cap"],
     ),
-    ("foreman.review-notes", &["notes"]),
     ("foreman.review-cap-last", &[]),
     ("foreman.review-cap-over", &["max"]),
     ("foreman.contest", &["n", "slug", "sync", "reason", "remaining"]),
@@ -243,8 +238,7 @@ impl Prompts {
     }
 
     /// A worker's prompt file: its preamble (plus an ordinary task's sparse
-    /// tree, a flaky-test-fix's or a test-speedup's paragraph, already
-    /// rendered), then the task's prompt.md.
+    /// tree paragraph, already rendered), then the task's prompt.md.
     pub fn worker_launch(&self, preamble: &str, kind: Option<&str>, prompt: &str) -> String {
         match kind {
             Some(f) => format!("{preamble}{JOIN}{f}{RULE}{prompt}"),
@@ -291,15 +285,9 @@ impl Prompts {
         };
         let step = forward("foreman")
             + [
-            s("foreman.post")
-                + max(&[
-                    "foreman.post-check-task",
-                    "foreman.post-check-flaky",
-                    "foreman.post-check-speedup",
-                ]),
+            s("foreman.post") + s("foreman.post-check-task"),
             s("foreman.review")
-                + max(&["foreman.review-cap-last", "foreman.review-cap-over"])
-                + s("foreman.review-notes"),
+                + max(&["foreman.review-cap-last", "foreman.review-cap-over"]),
             s("foreman.contest"),
         ]
         .into_iter()
@@ -313,7 +301,7 @@ impl Prompts {
                     + JOIN.len()
                     + s("worker.queued")
                     + JOIN.len()
-                    + max(&["worker.workspace", "worker.flaky", "worker.test-speedup"])
+                    + s("worker.workspace")
                     + RULE.len(),
             ),
             (

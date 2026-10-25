@@ -105,8 +105,7 @@ pub fn workers_root(director: &Path) -> PathBuf {
 }
 
 /// An ordinary task's worker worktree is a sparse checkout holding its
-/// task's files only (spec §21); a spike's, flaky-test-fix's and
-/// test-speedup's is full.
+/// task's files only (spec §21); a spike's is full.
 pub fn worker_clone(director: &Path, slug: &str) -> PathBuf {
     workers_root(director).join(slug)
 }

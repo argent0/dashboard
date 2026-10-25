@@ -19,9 +19,7 @@
 use crate::checks;
 use crate::config::{self, Reason, RoadmapConfig, TaskConfig, TaskKind, path_under_test_paths};
 use crate::events::{self, EventKind};
-use crate::flaky;
 use crate::scaffold;
-use crate::speedup;
 use crate::fsm::{self, Move, Verdict};
 use crate::git::Git;
 use crate::marker::{self, Gate, Marker};
@@ -613,9 +611,6 @@ pub struct TickReport {
     /// Finishes and accepts held because they fail only on checks already
     /// impure or over budget on `main`: (slug, message).
     pub held: Vec<(String, String)>,
-    /// What a test-speedup finish removed or rewired (tests gone, `cmd`s
-    /// changed): (slug, message), for the director's review.
-    pub speedups: Vec<(String, String)>,
     /// Suites over `[budget] suite_warn`: (slug, message); `_main` for main's.
     pub slow: Vec<(String, String)>,
     pub errors: Vec<String>,
@@ -636,7 +631,6 @@ impl TickReport {
             && self.main_over_budget.is_empty()
             && self.main_failing.is_empty()
             && self.held.is_empty()
-            && self.speedups.is_empty()
             && self.slow.is_empty()
             && self.errors.is_empty()
     }
@@ -688,9 +682,6 @@ impl fmt::Display for TickReport {
         }
         for (slug, msg) in &self.held {
             lines.push(format!("held {slug}: {msg}"));
-        }
-        for (slug, msg) in &self.speedups {
-            lines.push(format!("speedup {slug}: {}", first_line(msg)));
         }
         for (slug, msg) in &self.slow {
             lines.push(format!("slow suite {slug}: {msg}"));
@@ -1293,9 +1284,6 @@ impl<S: Sessions> Player<S> {
         for (slug, msg) in &report.held {
             events::append(&self.home, EventKind::Held, Some(slug), msg)?;
         }
-        for (slug, msg) in &report.speedups {
-            events::append(&self.home, EventKind::SpeedupFinish, Some(slug), msg)?;
-        }
         for (slug, msg) in &report.slow {
             let slug = (slug != "_main").then_some(slug.as_str());
             events::append(&self.home, EventKind::SuiteSlow, slug, msg)?;
@@ -1839,9 +1827,7 @@ impl<S: Sessions> Player<S> {
     /// `Runner::run_set_for`.
     fn run_set_for(&self, slug: &str, commit: &str, diff_from: Option<&str>) -> Result<checks::RunSet, String> {
         let tip = self.hub.rev_parse(&format!("refs/heads/task/{slug}")).unwrap_or_else(|| commit.to_string());
-        // A flaky-test-fix and a test-speedup work on the suite itself: no
-        // modules, the whole suite; so does a branch with no plan (a queued
-        // run). A planned task always names its modules.
+        // A branch with no plan (a queued run) runs the whole suite. A planned task always names its modules.
         let modules = match records::task_config_at(&self.hub, &tip, slug) {
             Some(cfg) if cfg.kind == TaskKind::Task && cfg.modules.is_empty() => {
                 return Err(format!("task/{slug}: a task with no modules (validation refuses this plan)"));
@@ -1858,11 +1844,6 @@ impl<S: Sessions> Player<S> {
             Ok(set) => self.runner.run_set(commit, &set),
             Err(e) => checks::SuiteResult::failing(e),
         }
-    }
-
-    /// The suite's `test_paths` at `commit`; none when it doesn't load.
-    fn test_paths_at(&self, commit: &str) -> Vec<String> {
-        self.suite_at(commit).map(|s| s.test_paths).unwrap_or_default()
     }
 
     /// The pinned test side at `commit`: `test_paths` and every fixture's
@@ -2574,21 +2555,11 @@ impl<S: Sessions> Player<S> {
         actor: Actor,
         report: &mut TickReport,
     ) -> Result<(), String> {
-        // A flake that doesn't reproduce is `evidence`, not `post`: the
-        // director made no structural mistake (it has its own strike limit,
-        // 1 by default, and the player retires the task itself).
-        let mut reason = Reason::Post;
         let validated = if records::is_spike_at(&self.hub, candidate, slug) {
             self.validate_spike_post(slug, tip, candidate, status, actor, hub_state)
         } else {
             self.validate_post(slug, candidate, status, actor, hub_state)
                 .and_then(|()| self.fixture_guard(slug, tip, candidate).map_err(|e| format!("post: {e}")))
-                .and_then(|()| {
-                    self.evidence_miss(slug, candidate).map_or(Ok(()), |miss| {
-                        reason = Reason::Evidence;
-                        Err(miss)
-                    })
-                })
         };
         match validated {
             Ok(()) => {
@@ -2606,126 +2577,9 @@ impl<S: Sessions> Player<S> {
                 // now is.
             }
             Err(msg) => {
-                self.reject_by(actor, slug, candidate, reason, msg.clone(), report)?;
-                if reason == Reason::Evidence {
-                    let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
-                    let strikes = hub_state
-                        .tasks
-                        .iter()
-                        .find(|t| t.slug == slug)
-                        .and_then(|t| t.strikes.get(&Reason::Evidence).copied())
-                        .unwrap_or(0);
-                    if strikes >= hub_state.roadmap.limits.strikes.limit(Reason::Evidence) {
-                        self.auto_retire(slug, tip, &msg, report)?;
-                    }
-                }
+                self.reject_by(actor, slug, candidate, Reason::Post, msg, report)?;
             }
         }
-        Ok(())
-    }
-
-    /// For a flaky-test-fix at `commit`: the text of the first `[[evidence]]`
-    /// that doesn't reproduce the flake there (run on `main`'s code plus the
-    /// task's own files, cached by commit). `None` for any other task or
-    /// when every evidence reproduces.
-    fn evidence_miss(&self, slug: &str, commit: &str) -> Option<String> {
-        let cfg = records::task_config_at(&self.hub, commit, slug)?;
-        if cfg.kind == TaskKind::TestSpeedup {
-            return self.slow_miss(&cfg);
-        }
-        if cfg.kind != TaskKind::FlakyTestFix {
-            return None;
-        }
-        cfg.evidence
-            .iter()
-            .find_map(|e| flaky::miss(e, &self.runner.run_evidence(commit, e)))
-    }
-
-    /// For a test-speedup: why its `[[slow]]` evidence doesn't hold on
-    /// `main` now (read from the cached suite run, not re-measured): `main`
-    /// isn't over its budget, a named check isn't slow there (killed, or a
-    /// tenth of `suite_fail` or more), or a check killed there isn't named,
-    /// which the worker could never get the suite passing without.
-    fn slow_miss(&self, cfg: &TaskConfig) -> Option<String> {
-        let main_tip = self.hub.rev_parse("refs/heads/main")?;
-        let Some(over) = &self.main_over else {
-            return Some(format!(
-                "evidence did not reproduce: main's suite is within its [budget] at {}",
-                short(&main_tip)
-            ));
-        };
-        let budget = self.runner.budget();
-        let is_slow = |name: &str| speedup::is_slow(name, over, &budget);
-        for s in &cfg.slow {
-            if !over.millis.contains_key(&s.check) {
-                return Some(format!(
-                    "evidence did not reproduce: {:?} is not a check of main's suite",
-                    s.check
-                ));
-            }
-            if !is_slow(&s.check) {
-                return Some(format!(
-                    "evidence did not reproduce: {:?} is not slow on main ({}; slow means killed, or {}% of suite_fail)",
-                    s.check,
-                    checks::fmt_secs(over.millis[&s.check]),
-                    speedup::SLOW_SHARE_PERCENT
-                ));
-            }
-        }
-        over.timed_out
-            .iter()
-            .find(|t| !cfg.slow.iter().any(|s| &s.check == *t))
-            .map(|t| {
-                format!(
-                    "evidence is incomplete: {t:?} is killed on main too, so name it in a [[slow]] (the suite can't pass until it is faster)"
-                )
-            })
-    }
-
-    /// The player's own retire, for a dead end that needs no director
-    /// judgement (a flake that doesn't reproduce): the branch moves to
-    /// `refs/retired/<slug>` under a player-made marker commit on top of
-    /// `tip` whose body is the post-mortem. There is no worker work to
-    /// review, so no `retire:` commit is needed.
-    fn auto_retire(
-        &mut self,
-        slug: &str,
-        tip: &str,
-        post_mortem: &str,
-        report: &mut TickReport,
-    ) -> Result<(), String> {
-        let tree = self
-            .hub
-            .rev_parse(&format!("{tip}^{{tree}}"))
-            .ok_or_else(|| format!("no tree at {tip}"))?;
-        let subject = post_mortem.split(" (").next().unwrap_or(post_mortem);
-        let marker = self
-            .hub
-            .commit_tree(
-                &tree,
-                &[tip],
-                &format!("retire: {subject}\n\n{post_mortem}"),
-            )
-            .map_err(|e| e.to_string())?;
-
-        self.hub
-            .update_ref(&format!("refs/retired/{slug}"), &marker)
-            .map_err(|e| e.to_string())?;
-        self.hub
-            .delete_ref_cas(&format!("refs/heads/task/{slug}"), tip)
-            .map_err(|e| e.to_string())?;
-        records::record_import(
-            &self.hub,
-            &marker,
-            Actor::Player,
-            Transition::Retire,
-            Some(slug),
-        )?;
-        report
-            .imported
-            .push((format!("refs/retired/{slug}"), marker, Transition::Retire));
-
-        self.end_task_sessions(slug);
         Ok(())
     }
 
@@ -2804,58 +2658,20 @@ impl<S: Sessions> Player<S> {
         let suite = self.suite_at(candidate).map_err(|e| format!("post: task/{slug}: {e}"))?;
         let tests_path = config::tests_file(slug);
         let own = suite.from_file(&tests_path);
-        let has_file = self.hub.blob_hash(candidate, &tests_path).is_some();
-        if cfg.kind == TaskKind::TestSpeedup {
-            // No task check: its evidence is the named checks' times on main
-            // (`evidence_miss`), and it adds nothing to the suite.
-            if has_file {
-                return Err(format!(
-                    "post: task/{slug}: a test-speedup adds no check to the suite ({tests_path})"
-                ));
-            }
-            if suite.list_cmd.is_none() {
-                return Err(format!(
-                    "post: task/{slug}: a test-speedup needs `list_cmd` in the `suite where` block of {} (the player lists the tests it removes with it)",
-                    config::TESTS_LEAN
-                ));
-            }
-            return Ok(());
+        // The task check is the checks of the task's own file, never
+        // Tests.lean, so parallel posts never edit the same file.
+        if own.is_empty() {
+            return Err(format!(
+                "post: task/{slug}: {tests_path} has no check; the task check lives there"
+            ));
         }
-        if cfg.kind == TaskKind::FlakyTestFix {
-            let check = cfg
-                .check
-                .ok_or_else(|| format!("post: task/{slug}: {task_toml_path} has no [check] section"))?;
-            // The stress check is a one-off proof for this task, an exception
-            // to spec §6.3: it must not slow every future suite.
-            if has_file || suite.check(&check.name).is_some() {
-                return Err(format!(
-                    "post: task/{slug}: a flaky-test-fix's check {:?} must not be added to the suite ({} or {tests_path})",
-                    check.name,
-                    config::TESTS_LEAN
-                ));
+        // A task's checks test what it changes: within its modules.
+        for c in &own {
+            if c.covers == config::Covers::All {
+                return Err(format!("post: task/{slug}: check {} in {tests_path} covers all; a task's checks cover its modules ({})", c.name, cfg.modules.join(", ")));
             }
-            if suite.list_cmd.is_none() {
-                return Err(format!(
-                    "post: task/{slug}: a flaky-test-fix needs `list_cmd` in the `suite where` block of {} (the player compares test inventories with it)",
-                    config::TESTS_LEAN
-                ));
-            }
-        } else {
-            // The task check is the checks of the task's own file, never
-            // Tests.lean, so parallel posts never edit the same file.
-            if own.is_empty() {
-                return Err(format!(
-                    "post: task/{slug}: {tests_path} has no check; the task check lives there"
-                ));
-            }
-            // A task's checks test what it changes: within its modules.
-            for c in &own {
-                if c.covers == config::Covers::All {
-                    return Err(format!("post: task/{slug}: check {} in {tests_path} covers all; a task's checks cover its modules ({})", c.name, cfg.modules.join(", ")));
-                }
-                if let Some(n) = c.covers.components().iter().find(|n| !cfg.modules.contains(n)) {
-                    return Err(format!("post: task/{slug}: check {} in {tests_path} covers {n}, outside the task's modules ({})", c.name, cfg.modules.join(", ")));
-                }
+            if let Some(n) = c.covers.components().iter().find(|n| !cfg.modules.contains(n)) {
+                return Err(format!("post: task/{slug}: check {} in {tests_path} covers {n}, outside the task's modules ({})", c.name, cfg.modules.join(", ")));
             }
         }
 
@@ -4313,11 +4129,6 @@ impl<S: Sessions> Player<S> {
                 self.hold_launch(slug, tip, msg, report);
                 return Ok(());
             }
-        } else if records::is_test_speedup_at(&self.hub, tip, slug) {
-            // No task check: it's launched while its evidence still holds.
-            if let Some(miss) = self.evidence_miss(slug, tip) {
-                return self.auto_retire(slug, tip, &miss, report);
-            }
         } else {
             let results = self
                 .runner
@@ -4336,9 +4147,6 @@ impl<S: Sessions> Player<S> {
                 );
                 self.hold_launch(slug, tip, msg, report);
                 return Ok(());
-            }
-            if let Some(miss) = self.evidence_miss(slug, tip) {
-                return self.auto_retire(slug, tip, &miss, report);
             }
         }
 
@@ -4427,11 +4235,11 @@ impl<S: Sessions> Player<S> {
         self.add_worktree(&format!("task/{slug}"), slug, clone_dir, patterns.as_deref())
     }
 
-    /// Whether `slug`'s worker gets a sparse tree (spec §21): a spike, a
-    /// flaky-test-fix and a test-speedup keep a full one.
+    /// Whether `slug`'s worker gets a sparse tree (spec §21): a spike keeps
+    /// a full one.
     fn worker_tree_kind(&self, slug: &str, tip: &str) -> TreeKind {
         match records::task_config_at(&self.hub, tip, slug).map(|c| c.kind) {
-            Some(TaskKind::Spike | TaskKind::FlakyTestFix | TaskKind::TestSpeedup) => TreeKind::Full,
+            Some(TaskKind::Spike) => TreeKind::Full,
             _ => TreeKind::Sparse,
         }
     }
@@ -4632,23 +4440,6 @@ impl<S: Sessions> Player<S> {
                 .kind
             {
                 TaskKind::Task => Some(prompts.render("worker.workspace", &[("slug", slug)])),
-                TaskKind::FlakyTestFix => {
-                    let (fix_paths, replacements) =
-                        flaky::prompt_lists(&cfg.fix_paths, &cfg.replace);
-                    Some(prompts.render(
-                        "worker.flaky",
-                        &[("slug", slug), ("fix_paths", &fix_paths), ("replacements", &replacements)],
-                    ))
-                }
-                TaskKind::TestSpeedup => {
-                    let slow = cfg
-                        .slow
-                        .iter()
-                        .map(|s| format!("  - {}", s.check))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    Some(prompts.render("worker.test-speedup", &[("slow", &slow)]))
-                }
                 _ => None,
             });
             let mut preamble = prompts.render("worker.launch", &vars[..2]);
@@ -4978,38 +4769,15 @@ impl<S: Sessions> Player<S> {
             }
         }
 
-        if let Some(stray) = self.flaky_scope_violations(slug, hub_tip, candidate) {
-            let msg = format!(
-                "pins: task/{slug} is a flaky-test-fix and may only change its fix_paths (or add new test files), not {}. If the flake is in the product code, make a `block:` commit instead: the director replans it as an ordinary task",
-                stray.join(", ")
-            );
-            return self.reject_and_relay(slug, candidate, Reason::Pins, msg, report);
-        }
-
-        let speedup = records::task_config_at(&self.hub, hub_tip, slug)
-            .filter(|c| c.kind == TaskKind::TestSpeedup);
-        if let Some(cfg) = &speedup {
-            let problems = self.test_speedup_scope(hub_tip, candidate, cfg);
-            if !problems.is_empty() {
-                let msg = format!(
-                    "pins: task/{slug} is a test-speedup and may only change the test tree and its checks' cmd / retry_failed / retry_on, not: {}. If the slowness is in the product code, make a `block:` commit instead: the director replans it",
-                    problems.join("; ")
-                );
-                return self.reject_and_relay(slug, candidate, Reason::Pins, msg, report);
-            }
-        }
-
         let suite = self.run_task_set(slug, candidate, Some(hub_tip));
         self.note_ledgers(slug, candidate, &suite);
         if !suite.pass {
             // Failing only where main already fails (impurely, or killed for
             // its timeout): not the worker's doing. Left unimported, it's
             // re-judged every tick (a cache hit) and goes through once main
-            // is clean. A test-speedup is the fix, not the held work.
-            if speedup.is_none() {
-                if let Some(names) = self.held_by_main(&suite) {
-                    return self.hold_finish(slug, candidate, &names, report);
-                }
+            // is clean.
+            if let Some(names) = self.held_by_main(&suite) {
+                return self.hold_finish(slug, candidate, &names, report);
             }
             let reason = Self::suite_failure_reason(&suite);
             let msg = format!("{}: task/{slug}: {}", reason.as_str(), suite.summary());
@@ -5017,19 +4785,7 @@ impl<S: Sessions> Player<S> {
         }
         let budget = self.runner.budget();
         if let Some(why) = suite.over_budget(&budget) {
-            if let (Some(cfg), Some(main)) = (&speedup, &self.main_over) {
-                // Still over, but `main` is too: progress is what counts.
-                let named: Vec<String> = cfg.slow.iter().map(|s| s.check.clone()).collect();
-                let problems = speedup::ratchet_problems(&named, &main.millis, &budget, &suite);
-                if !problems.is_empty() {
-                    let msg = format!(
-                        "budget: task/{slug}: still {}, and not enough progress against main: {}",
-                        why.trim_end_matches('.'),
-                        problems.join("; ")
-                    );
-                    return self.reject_and_relay(slug, candidate, Reason::Budget, msg, report);
-                }
-            } else if let Some(names) = self.held_over_total(&suite) {
+            if let Some(names) = self.held_over_total(&suite) {
                 return self.hold_finish(slug, candidate, &names, report);
             } else {
                 let msg = format!("budget: task/{slug}: {why}");
@@ -5039,21 +4795,6 @@ impl<S: Sessions> Player<S> {
         if let Some(msg) = suite.slow(&budget) {
             report.slow.push((slug.to_string(), msg));
         }
-
-        if let Err(problem) = self.validate_flaky_finish(slug, hub_tip, candidate) {
-            let msg = format!("suite: task/{slug}: {problem}");
-            return self.reject_and_relay(slug, candidate, Reason::Suite, msg, report);
-        }
-        let speedup_notes = match &speedup {
-            Some(_) => match self.test_speedup_notes(slug, hub_tip, candidate) {
-                Ok(notes) => notes,
-                Err(problem) => {
-                    let msg = format!("suite: task/{slug}: {problem}");
-                    return self.reject_and_relay(slug, candidate, Reason::Suite, msg, report);
-                }
-            },
-            None => String::new(),
-        };
 
         let hub_ref = format!("refs/heads/task/{slug}");
         self.hub
@@ -5069,55 +4810,18 @@ impl<S: Sessions> Player<S> {
         report
             .imported
             .push((hub_ref, candidate.to_string(), Transition::Finish));
-        if !speedup_notes.is_empty() {
-            records::record_speedup(&self.hub, candidate, &speedup_notes)?;
-            report.speedups.push((slug.to_string(), speedup_notes));
-        }
         let text = self.prompts()?.render("worker.finish-accepted", &[]);
         self.relay(slug, &text);
         Ok(())
     }
 
-    /// Files every check in `suite` that passed only on a retry into the
-    /// flake ledger, and every impure one into the impurity ledger, under
+    /// Files every impure check in `suite` into the impurity ledger, under
     /// `scope`, so the director can plan a hygiene task with evidence. Best
     /// effort: a ledger write never fails a transition.
     fn note_ledgers(&self, scope: &str, commit: &str, suite: &checks::SuiteResult) {
         for c in &suite.checks {
-            let _ = records::record_flake(&self.hub, scope, commit, c);
             let _ = records::record_impurity(&self.hub, scope, commit, c);
         }
-    }
-
-    /// For a flaky-test-fix: the paths `candidate` changes outside the task's
-    /// `fix_paths`, other than files under `test_paths` that are new to the
-    /// branch (absent at its merge base with `main`, so a file added in one
-    /// round stays the worker's in the next). A flake
-    /// whose cause is in the product code isn't this kind of task (it takes
-    /// the regular path), so touching anything else is refused. `None` for
-    /// any other task, or when nothing strays.
-    fn flaky_scope_violations(
-        &self,
-        slug: &str,
-        hub_tip: &str,
-        candidate: &str,
-    ) -> Option<Vec<String>> {
-        let cfg = records::task_config_at(&self.hub, hub_tip, slug)
-            .filter(|c| c.kind == TaskKind::FlakyTestFix)?;
-        let test_paths = self.test_paths_at(hub_tip);
-        let base = self.hub.run(&["merge-base", "refs/heads/main", candidate]).ok();
-        let new_to_branch = |path: &str| base.as_deref().is_some_and(|b| self.hub.blob_hash(b.trim(), path).is_none());
-        let stray: Vec<String> = self
-            .hub
-            .diff_names(hub_tip, candidate)
-            .into_iter()
-            .filter(|(_, path)| {
-                !cfg.fix_paths.contains(path)
-                    && !(path_under_test_paths(path, &test_paths) && new_to_branch(path))
-            })
-            .map(|(_, path)| path)
-            .collect();
-        (!stray.is_empty()).then_some(stray)
     }
 
     /// Holds a worker's finish `candidate`, not judged: `names` are the
@@ -5145,106 +4849,6 @@ impl<S: Sessions> Player<S> {
             self.relay(slug, &text);
         }
         Ok(())
-    }
-
-    /// For a test-speedup: what `candidate` changes beyond its scope. The
-    /// paths must be the test tree (`test_paths` and fixtures), the suite
-    /// files (`Tests.lean`, `Tests/`) or the named checks' `files`; the suite definition may change only
-    /// in its checks' `cmd` / `retry_*` (`speedup::scope_problems`). Never
-    /// `roadmap.toml`, so never `[budget]`.
-    fn test_speedup_scope(&self, hub_tip: &str, candidate: &str, cfg: &TaskConfig) -> Vec<String> {
-        let (base, cand) = match (self.suite_at(hub_tip), self.suite_at(candidate)) {
-            (Ok(b), Ok(c)) => (b, c),
-            (_, Err(e)) | (Err(e), _) => return vec![format!("the suite doesn't load: {e}")],
-        };
-        let named: Vec<&str> = cfg.slow.iter().map(|s| s.check.as_str()).collect();
-        let files = base.files_of(&named);
-        let test_side = self.test_side_at(hub_tip);
-        let mut problems: Vec<String> = self
-            .hub
-            .diff_names(hub_tip, candidate)
-            .into_iter()
-            .map(|(_, path)| path)
-            .filter(|path| {
-                !(config::is_tests_path(path)
-                    || path_under_test_paths(path, &test_side)
-                    || path_under_test_paths(path, &files))
-            })
-            .collect();
-        problems.extend(speedup::scope_problems(&base, &cand));
-        problems
-    }
-
-    /// A test-speedup's finish: the removed tests (inventory diff against the
-    /// pinned base with `list_cmd`) and rewired `cmd`s, as the text the
-    /// director sees. Removing is allowed, never hidden. Empty if none.
-    fn test_speedup_notes(
-        &self,
-        slug: &str,
-        hub_tip: &str,
-        candidate: &str,
-    ) -> Result<String, String> {
-        let cand = self.suite_at(candidate)?;
-        let base_commit = self
-            .hub
-            .rev_parse(&format!("refs/dashboard/pins/{slug}"))
-            .ok_or("no pins recorded")?;
-        let list_cmd = cand
-            .list_cmd
-            .clone()
-            .ok_or("the suite has no list_cmd")?;
-        let before = self.runner.run_list(&base_commit, &list_cmd)?;
-        let after = self.runner.run_list(candidate, &list_cmd)?;
-        let base = self.suite_at(hub_tip)?;
-        Ok(speedup::removal_text(
-            &flaky::removed(&before, &after),
-            &speedup::changed_checks(&base, &cand),
-        ))
-    }
-
-    /// A flaky-test-fix's finish, on top of the passing suite: the director's
-    /// task check passes (the player, not the worker, decides the new test
-    /// is stable), no test but the replaced ones vanished since the pinned
-    /// base, and every replacement exists. Always `Ok` for other tasks.
-    fn validate_flaky_finish(
-        &self,
-        slug: &str,
-        hub_tip: &str,
-        candidate: &str,
-    ) -> Result<(), String> {
-        let Some(cfg) = records::task_config_at(&self.hub, hub_tip, slug)
-            .filter(|c| c.kind == TaskKind::FlakyTestFix)
-        else {
-            return Ok(());
-        };
-
-        let results = self.runner.run_task_check(candidate, slug)?;
-        if let Some(check) = results.iter().find(|c| !c.pass) {
-            let passed = check.exits.iter().filter(|&&e| e == 0).count();
-            let tail = check
-                .output_tail
-                .as_deref()
-                .map(|t| format!("\n{t}"))
-                .unwrap_or_default();
-            return Err(format!(
-                "the stability check {:?} fails ({passed}/{} runs passed){tail}",
-                check.name, check.runs
-            ));
-        }
-
-        let list_cmd = self.suite_at(candidate)?.list_cmd.ok_or("the suite has no list_cmd")?;
-        let base = self
-            .hub
-            .rev_parse(&format!("refs/dashboard/pins/{slug}"))
-            .ok_or("no pins recorded")?;
-        let before = self.runner.run_list(&base, &list_cmd)?;
-        let after = self.runner.run_list(candidate, &list_cmd)?;
-        let problems = flaky::inventory_problems(&before, &after, &cfg.replace);
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(problems.join("\n"))
-        }
     }
 
     /// Shared by every worker-side rejection: records it, then re-derives
@@ -5814,13 +5418,7 @@ impl<S: Sessions> Player<S> {
         let sync = || self.sync_text(prompts, true, slug, TreeSync::Forward);
         match step {
             ForemanStep::Post => {
-                let check = if task.config.kind == TaskKind::FlakyTestFix {
-                    prompts.render("foreman.post-check-flaky", &[])
-                } else if task.config.kind == TaskKind::TestSpeedup {
-                    prompts.render("foreman.post-check-speedup", &[])
-                } else {
-                    prompts.render("foreman.post-check-task", &[("slug", slug)])
-                };
+                let check = prompts.render("foreman.post-check-task", &[("slug", slug)]);
                 prompts.render(
                     "foreman.post",
                     &[("slug", slug), ("sync", &sync()), ("check", &check)],
@@ -5840,9 +5438,6 @@ impl<S: Sessions> Player<S> {
                 } else {
                     String::new()
                 };
-                let notes = records::speedup_notes(&self.hub, &task.tip)
-                    .map(|n| prompts.render("foreman.review-notes", &[("notes", &n)]))
-                    .unwrap_or_default();
                 prompts.render(
                     "foreman.review",
                     &[
@@ -5852,7 +5447,6 @@ impl<S: Sessions> Player<S> {
                         ("base", &base),
                         ("sync", &sync()),
                         ("cap", &cap),
-                        ("notes", &notes),
                     ],
                 )
             }

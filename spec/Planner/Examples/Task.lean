@@ -34,7 +34,7 @@ elab "#writable " ns:ident* : command => do
     unless bad.isEmpty do
       throwErrorAt n m!"{name}: {bad} are tokens here; a director writes them only as «…»"
 
-#writable Header Replace Evidence Dashboard.Task
+#writable Header Dashboard.Task
 
 #writable StrikeLimits
 
@@ -46,19 +46,11 @@ module core where
   lang = rust
   paths = ["core"]
 
-def stable : Check :=
-  { name := "stable", cmd := "cargo test x", covers := .only [core], runs := 20, min_pass := 20 }
-
 def header (s : TaskName) : Header :=
   { name := s, title := "Title", phase := "p1", dependsOn := ["alpha"],
     components := [core], brief := "Context for the foreman." }
 
 def task : Task := .task (header "beta")
 def spike : Task := .spike { header "probe" with dependsOn := [] }
-def flakyFix : Task :=
-  .flakyFix (h := header "fix-x") (check := stable) (fix_paths := ["tests/x.rs"])
-    (replace := [{ old := "x", new := "x2" }])
-    (evidence := [{ name := "x", cmd := "cargo test x", runs := 20, min_pass := 1, max_pass := 15 }])
-def speedup : Task := .speedup (h := header "faster") (slow := ["stable"])
 
 end Spec.Examples.Task

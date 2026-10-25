@@ -69,12 +69,6 @@ fixture over an in-flight task's check `files` makes that branch unloadable. Pro
 when `main` adds a fixture, check the open branches' checks against it, and make a load
 failure in `pinned_files` an error.
 
-### 8. Flaky-fix baseline
-
-Test files absent at the merge base with `main` count as the worker's, including any the
-post itself added (a repro harness). Proposed: take the baseline from the commit the pins
-were first taken at.
-
 ### 9. Reserved words
 
 The DSL's words (`fixture`, `frame`, `src`, `bindings`, `calls`, `branch`, `record`, beside
@@ -106,11 +100,10 @@ Add to `arch::lint` (findings in `src/lint.rs`), run by `dashboard arch check`:
 
 ### 11. Cleanup plan kind
 
-`dashboard draft dedup [<slug>] [--phase <id>]` in `src/draft.rs`, built like
-`speedup`/`flaky`: read issue 10's findings on `main`, plan a hygiene task whose post moves
-the copies into a fixture, with a brief "helpers first, keep assertions as strong". Add a
-`worker.dedup` prompt like `worker.test-speedup`, spec §15.2, and a skill line under
-"Special task kinds".
+`dashboard draft dedup [<slug>] [--phase <id>]` in a new `src/draft.rs`: read issue 10's
+findings on `main`, plan a hygiene task whose post moves the copies into a fixture, with a
+brief "helpers first, keep assertions as strong". Add a `worker.dedup` prompt, spec §15.2,
+and a skill line under "Special task kinds".
 
 ### 12. Applying it to a project
 

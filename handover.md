@@ -71,11 +71,11 @@ Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `H
 Next:
 
 - **The test runner, what is left.** The machine is in `spec/TestRunner.lean`. Pending,
-  in this order: one run decides (D-002), the flake ledger goes (D-003), the two time
-  limits (D-004), the hub log reads the runner's reports (D-005), the runner as its own
-  process (D-006). Each entry's `Code:` line lists its touch points.
+  in this order: one run decides (D-002), the two time limits (D-004), the hub log reads
+  the runner's reports (D-005), the runner as its own process (D-006). Each entry's
+  `Code:` line lists its touch points.
   - Open: whether the failing checks' names are evidence or reference (`Passing`).
-  - Open: whether `run_list`, `regen_locks` and `build` move into the runner.
+  - Open: whether `regen_locks` and `build` move into the runner.
 - **The staged verification, what is left.** The stages and their failures are in
   `spec/Staged.lean` and `spec/Staged/Rejection.lean`; the hub log reads `Trespass` and
   `Rejection` through its oracles and strikes through `cost`. Pending:
@@ -132,7 +132,7 @@ Then:
   `Author.encode`; the fetch refspecs (`src/player.rs` 1674–1702, 1949–1952, 4848–4862,
   5332) follow `Ref.encode`.
 - Rust stores some facts twice (`src/records.rs`): rejections (ref and note,
-  `:154`), impure and flakes (owner twice), escalated, escalation-cleared, the imports
+  `:154`), impure (owner twice), escalated, escalation-cleared, the imports
   note's actor, explorations. The codec keeps each once.
 - The `arch` and `runsets` notes are oracle memos keyed by the `architecture/` tree, and
   the `test`/`queue` refs are retention handles: they belong to the codec alone.
@@ -170,7 +170,7 @@ Open points:
 - The author check is a new `Reason`; the race on `main` shows and is never counted (§10);
   staleness shows in §12 and a sync merge clears it.
 - Size: "director" on 505 lines in 28 files of `src/` (player 140, main 53, init 43,
-  draft 41, fsm 30, prompts.kdl 29, marker 25, paths 21, records 20), `Actor::Director`
+  fsm 30, prompts.kdl 29, marker 25, paths 21, records 20), `Actor::Director`
   48 uses, tests 628 lines in 24 files, the skill 13 lines; the skill
   `~/.claude/skills/dashboard` becomes an architect skill and a planner skill.
 

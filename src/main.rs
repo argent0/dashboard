@@ -103,35 +103,6 @@ enum ArchAction {
 }
 
 #[derive(Subcommand)]
-enum DraftKind {
-    /// A test-speedup naming, in `[[slow]]`, every check slow on main's
-    /// recorded over-budget suite run (every killed one, then each at 10%
-    /// of suite_fail or more). Refuses while main is within its [budget].
-    Speedup {
-        /// The new task's slug (default: test-speedup, or test-speedup-<n>).
-        slug: Option<String>,
-        /// The phase (default: the first phase of roadmap.toml with open
-        /// tasks, else the last).
-        #[arg(long)]
-        phase: Option<String>,
-    },
-    /// A flaky-test-fix for suite check <check>, from its passes on retry in
-    /// the flake ledger: `[[replace]]` from the tests its failing output
-    /// names (the inventory of `list_cmd`, run on main), `fix_paths` from
-    /// the files naming them, `[[evidence]]` and the stability `[check]`
-    /// from its `cmd`. Refuses a check with no recorded flaky pass.
-    Flaky {
-        /// The flaky suite check.
-        check: String,
-        /// The new task's slug (default: fix-flaky-<check>).
-        slug: Option<String>,
-        /// The phase (default: as for speedup).
-        #[arg(long)]
-        phase: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
 enum Command {
     /// Create this project's hub from the director clone containing (or
     /// above) the current directory.
@@ -225,16 +196,6 @@ enum Command {
         /// The checks to drop, each declared in the task's own Lean files.
         #[arg(required = true, num_args = 1..)]
         checks: Vec<String>,
-    },
-    /// From the director clone: draft the plan of a test-speedup or a
-    /// flaky-test-fix (spec.md §15, §15.1) from what the player recorded.
-    /// Fetches the hub and creates task/<slug> on the hub's main with one
-    /// plan commit adding tasks/<slug>/task.toml; the player imports it on
-    /// its next tick. Prints what it derived and any field left as a
-    /// `TODO(director)` placeholder: review, replan if needed, then stage.
-    Draft {
-        #[command(subcommand)]
-        kind: DraftKind,
     },
     /// From the director clone: release a ready task (spec.md §17): its
     /// foreman launches. Fetches the hub and commits `stage: <slug>` on
@@ -363,7 +324,6 @@ fn main() {
             dashboard::report::Draft { verdict, why, check, suite, concerns },
         ),
         Some(Command::Trim { slug, checks }) => run_trim(args.home, &slug, &checks),
-        Some(Command::Draft { kind }) => run_draft(args.home, kind),
         Some(Command::Stage { slug, why }) => run_marker(args.home, Marker::Stage, &slug, MarkerArgs { answer: None, why }),
         Some(Command::Unstage { slug, why }) => run_marker(args.home, Marker::Unstage, &slug, MarkerArgs { answer: None, why }),
         Some(Command::Accept { slug, why }) => run_marker(args.home, Marker::Accept, &slug, MarkerArgs { answer: None, why }),
@@ -840,49 +800,6 @@ fn run_trim(home: Option<PathBuf>, slug: &str, checks: &[String]) {
         println!("  kept    {path} ({why})");
     }
     println!("the player imports it on its next tick and runs the run set; then `dashboard accept {slug}`");
-}
-
-// --------------------------------------------------------------------------
-// dashboard draft
-// --------------------------------------------------------------------------
-
-fn run_draft(home: Option<PathBuf>, kind: DraftKind) {
-    let (home, hub, director) = director_clone(home, "draft");
-    let runner = cli_runner(&home, &hub_roadmap(&hub));
-    let out = match &kind {
-        DraftKind::Speedup { slug, phase } => {
-            dashboard::draft::speedup(&hub, &director, slug.as_deref(), phase.as_deref(), runner.exporter())
-        }
-        DraftKind::Flaky { check, slug, phase } => {
-            dashboard::draft::flaky(&hub, &director, check, slug.as_deref(), phase.as_deref(), &runner)
-        }
-    }
-    .unwrap_or_else(|e| fail(e));
-    let d = &out.draft;
-    println!(
-        "planned task/{} ({}) in {}: tasks/{}/task.toml",
-        d.slug,
-        if d.phase.is_empty() { "no phase" } else { d.phase.as_str() },
-        &out.commit[..out.commit.len().min(12)],
-        d.slug
-    );
-    for line in &d.derived {
-        println!("  derived {line}");
-    }
-    for line in &d.todo {
-        println!("  TODO    {line}");
-    }
-    println!();
-    print!("{}", d.toml);
-    println!();
-    if d.todo.is_empty() {
-        println!("the player imports it on its next tick; review it (`git show task/{}`), replan with a commit if needed, then stage", d.slug);
-    } else {
-        println!(
-            "the player imports it on its next tick; complete the TODO(director) fields with a replan commit on task/{} (`git checkout task/{}`), then stage",
-            d.slug, d.slug
-        );
-    }
 }
 
 // --------------------------------------------------------------------------

@@ -36,15 +36,13 @@ inductive Reason
   | retire
   /-- A spike's finish whose findings or claims fail to validate (§14). -/
   | claims
-  /-- A flaky-test-fix post whose evidence shows no flake (§15). -/
-  | evidence
   /-- A suite past its `[budget]` (architect-v3 budgets). -/
   | budget
   deriving Repr, DecidableEq, Inhabited
 
 def Reason.all : List Reason :=
   [.history, .ownership, .pins, .scope, .suite, .plan, .post, .review, .accept,
-   .retire, .claims, .evidence, .budget]
+   .retire, .claims, .budget]
 
 def _root_.Dashboard.StrikeLimits.limit (l : StrikeLimits) : Reason → Nat
   | .history => l.history
@@ -58,14 +56,13 @@ def _root_.Dashboard.StrikeLimits.limit (l : StrikeLimits) : Reason → Nat
   | .accept => l.accept
   | .retire => l.retire
   | .claims => l.claims
-  | .evidence => l.evidence
   | .budget => l.budget
 
 def Reason.encode : Reason → String
   | .history => "history" | .ownership => "ownership" | .pins => "pins"
   | .scope => "scope" | .suite => "suite" | .plan => "plan" | .post => "post"
   | .review => "review" | .accept => "accept" | .retire => "retire"
-  | .claims => "claims" | .evidence => "evidence" | .budget => "budget"
+  | .claims => "claims" | .budget => "budget"
 
 def Reason.decode? (s : String) : Option Reason := Reason.all.find? (·.encode == s)
 

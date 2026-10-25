@@ -32,8 +32,6 @@ inductive LedgerKind
   | rejected
   /-- A commit whose check wrote outside its view (§20). -/
   | impure
-  /-- A check that passed only on retry (§16). -/
-  | flakes
   deriving Repr, DecidableEq, Inhabited
 
 /-- The player's per-task records: `refs/dashboard/<kind>/<task>`. -/
@@ -57,13 +55,11 @@ inductive NoteKind
   | checks
   /-- Check results per view tree (§9, §20). -/
   | views
-  | speedups
   | runsets
   | relaunches
   | rejections
   | impurities
   | imports
-  | flakes
   | explorations
   | escalations
   | escalationsCleared
@@ -157,7 +153,7 @@ def _root_.Kernel.Role.decode? (s : String) : Option Kernel.Role :=
   Kernel.Role.all.find? (·.encode == s)
 
 def LedgerKind.encode : LedgerKind → String
-  | .rejected => "rejected" | .impure => "impure" | .flakes => "flakes"
+  | .rejected => "rejected" | .impure => "impure"
 
 def DashKind.encode : DashKind → String
   | .pins => "pins" | .held => "held" | .escalated => "escalated"
@@ -166,21 +162,21 @@ def DashKind.encode : DashKind → String
 
 def NoteKind.encode : NoteKind → String
   | .checks => "dashboard" | .views => "dashboard-views"
-  | .speedups => "dashboard-speedups" | .runsets => "dashboard-runsets"
+  | .runsets => "dashboard-runsets"
   | .relaunches => "dashboard-relaunches" | .rejections => "dashboard-rejections"
   | .impurities => "dashboard-impurities" | .imports => "dashboard-imports"
-  | .flakes => "dashboard-flakes" | .explorations => "dashboard-explorations"
+  | .explorations => "dashboard-explorations"
   | .escalations => "dashboard-escalations"
   | .escalationsCleared => "dashboard-escalations-cleared"
   | .conflicts => "dashboard-conflicts" | .budgetRaises => "dashboard-budget-raises"
   | .arch => "dashboard-arch" | .foremanReports => "dashboard-foreman-reports"
 
-def LedgerKind.all : List LedgerKind := [.rejected, .impure, .flakes]
+def LedgerKind.all : List LedgerKind := [.rejected, .impure]
 def DashKind.all : List DashKind :=
   [.pins, .held, .escalated, .released, .base, .foremanTip, .foremanAsked]
 def NoteKind.all : List NoteKind :=
-  [.checks, .views, .speedups, .runsets, .relaunches, .rejections, .impurities,
-   .imports, .flakes, .explorations, .escalations, .escalationsCleared, .conflicts,
+  [.checks, .views, .runsets, .relaunches, .rejections, .impurities,
+   .imports, .explorations, .escalations, .escalationsCleared, .conflicts,
    .budgetRaises, .arch, .foremanReports]
 
 namespace Ref

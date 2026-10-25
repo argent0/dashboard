@@ -34,7 +34,8 @@ Clients read reports alone.
 - memory: the runner's private state across requests, `μ`.
 
 Replaces: spec §6.2 "The project suite", §6.6 "Scoped runs", §16 retries
-(gone: one run decides), §15 flaky-test fixes (gone with them).
+(gone: one run decides), §15 flaky-test fixes (gone with them), §15.1
+test-speedups (gone with them).
 -/
 namespace TestRunner
 open Kernel

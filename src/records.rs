@@ -260,103 +260,6 @@ pub fn rejections(hub: &Git) -> Vec<RejectionRecord> {
 }
 
 // --------------------------------------------------------------------------
-// Flake ledger: refs/flakes/<scope>/<n> (feature request: retry_failed)
-// --------------------------------------------------------------------------
-
-const FLAKES_NOTES_REF: &str = "refs/notes/dashboard-flakes";
-
-/// What the player saw when a check passed only after a retry. The note on a
-/// commit is a JSON array of these (one per scope and check).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FlakeRecord {
-    pub scope: String,
-    pub check: String,
-    pub retries: u32,
-    pub retry_failed: u32,
-    /// Output tail of each failing attempt before the passing one.
-    pub outputs: Vec<String>,
-    pub at: u64,
-    #[serde(default)]
-    pub commit: String,
-}
-
-fn read_flake_note(hub: &Git, commit: &str) -> Vec<FlakeRecord> {
-    hub.notes_show(FLAKES_NOTES_REF, commit)
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
-}
-
-/// Records that `result` (a cached check result at `commit`) passed only on a
-/// retry, under `scope` (a task slug, or `_main`). A no-op for a result that
-/// didn't, and for a (scope, check, commit) already recorded — the player
-/// re-reads cached suites, so this is called repeatedly.
-pub fn record_flake(
-    hub: &Git,
-    scope: &str,
-    commit: &str,
-    result: &crate::checks::CheckResult,
-) -> Result<(), String> {
-    if !result.flaky() {
-        return Ok(());
-    }
-    let mut entries = read_flake_note(hub, commit);
-    if entries
-        .iter()
-        .any(|e| e.scope == scope && e.check == result.name)
-    {
-        return Ok(());
-    }
-    entries.push(FlakeRecord {
-        scope: scope.to_string(),
-        check: result.name.clone(),
-        retries: result.retries,
-        retry_failed: result.retry_failed,
-        outputs: result.retry_outputs.clone(),
-        at: now_unix(),
-        commit: String::new(),
-    });
-    let json = serde_json::to_string(&entries).map_err(|e| e.to_string())?;
-    hub.notes_add(FLAKES_NOTES_REF, commit, &json)
-        .map_err(|e| e.to_string())?;
-
-    let existing = hub.for_each_ref(&format!("refs/flakes/{scope}/*"));
-    if !existing.iter().any(|(_, sha)| sha == commit) {
-        let n = existing
-            .iter()
-            .filter_map(|(r, _)| r.rsplit('/').next()?.parse::<u32>().ok())
-            .max()
-            .unwrap_or(0)
-            + 1;
-        hub.update_ref(&format!("refs/flakes/{scope}/{n}"), commit)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-/// Every recorded flake, oldest first.
-pub fn flakes(hub: &Git) -> Vec<FlakeRecord> {
-    let mut out = Vec::new();
-    for (refname, sha) in hub.for_each_ref("refs/flakes/*/*") {
-        let scope = refname
-            .trim_start_matches("refs/flakes/")
-            .rsplit_once('/')
-            .map(|(s, _)| s.to_string())
-            .unwrap_or_default();
-        out.extend(
-            read_flake_note(hub, &sha)
-                .into_iter()
-                .filter(|e| e.scope == scope)
-                .map(|e| FlakeRecord {
-                    commit: sha.clone(),
-                    ..e
-                }),
-        );
-    }
-    out.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.check.cmp(&b.check)));
-    out
-}
-
-// --------------------------------------------------------------------------
 // Impurity ledger: refs/impure/<scope>/<n> (spec §20)
 // --------------------------------------------------------------------------
 
@@ -364,7 +267,7 @@ const IMPURITIES_NOTES_REF: &str = "refs/notes/dashboard-impurities";
 
 /// A check the player found impure: it left files in its worktree, or the
 /// sandbox stopped it. The note on a commit is a JSON array of these (one per
-/// scope and check), like the flake ledger's.
+/// scope and check).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImpurityRecord {
     pub scope: String,
@@ -759,24 +662,6 @@ pub fn conflict(hub: &Git, tip: &str) -> Option<ConflictRecord> {
 }
 
 // --------------------------------------------------------------------------
-// test-speedup finishes: refs/notes/dashboard-speedups
-// --------------------------------------------------------------------------
-
-const SPEEDUPS_NOTES_REF: &str = "refs/notes/dashboard-speedups";
-
-/// Notes what a test-speedup finish `commit` removed or rewired (spec
-/// §15.1), for the review the foreman and director make of it.
-pub fn record_speedup(hub: &Git, commit: &str, text: &str) -> Result<(), String> {
-    hub.notes_add(SPEEDUPS_NOTES_REF, commit, text)
-        .map_err(|e| e.to_string())
-}
-
-/// The note `record_speedup` left on `commit`, if any.
-pub fn speedup_notes(hub: &Git, commit: &str) -> Option<String> {
-    hub.notes_show(SPEEDUPS_NOTES_REF, commit)
-}
-
-// --------------------------------------------------------------------------
 // Budget raises (architect-v3.md): refs/notes/dashboard-budget-raises
 // --------------------------------------------------------------------------
 
@@ -907,12 +792,9 @@ pub fn pinned_files(hub: &Git, slug: &str) -> Option<BTreeMap<String, String>> {
     let commit = hub.rev_parse(&format!("refs/dashboard/pins/{slug}"))?;
     let mut map = BTreeMap::new();
 
-    // A spike pins no suite; a test-speedup unpins it (the whole test side
-    // is its to change): the player's scope check (`test_speedup_scope`)
-    // fences it in instead.
-    let speedup = is_test_speedup_at(hub, &commit, slug);
+    // A spike pins no suite.
     let worker_file = config::worker_tests_file(slug);
-    if !is_spike_at(hub, &commit, slug) && !speedup {
+    if !is_spike_at(hub, &commit, slug) {
         if let Ok(suite) = suite_at(hub, &commit, None) {
             for test_path in &suite.test_paths {
                 add_pinned_path(hub, &commit, test_path, &mut map);
@@ -929,13 +811,9 @@ pub fn pinned_files(hub: &Git, slug: &str) -> Option<BTreeMap<String, String>> {
 
     // The architecture (architect-v3.md): the whole Lean package with its
     // suite files and every API's paths are the
-    // director's and foreman's, never a worker's. A spike never merges;
-    // a test-speedup owns the suite files.
+    // director's and foreman's, never a worker's. A spike never merges.
     if !is_spike_at(hub, &commit, slug) {
         add_pinned_path(hub, &commit, &format!("{}/", config::ARCH_DIR), &mut map);
-        if speedup {
-            map.retain(|p, _| !config::is_tests_path(p));
-        }
         // The worker's own checks are its to write (spec §8.3).
         map.remove(&worker_file);
         if let Some(arch) = arch_at(hub, &commit) {
@@ -947,29 +825,9 @@ pub fn pinned_files(hub: &Git, slug: &str) -> Option<BTreeMap<String, String>> {
             for fr in &arch.frames {
                 add_pinned_path(hub, &commit, &fr.gen_dir(), &mut map);
             }
-            // Fixtures are test side: a test-speedup's to change, like
-            // `test_paths`.
-            if !speedup {
-                for f in arch.fixture_paths() {
-                    add_pinned_path(hub, &commit, &f, &mut map);
-                }
+            for f in arch.fixture_paths() {
+                add_pinned_path(hub, &commit, &f, &mut map);
             }
-        }
-    }
-
-    // A flaky-test-fix unpins exactly its `fix_paths` (plain files): the
-    // worker replaces the flaky test there. The test files new to the branch
-    // (absent at its merge base with `main`) are the worker's own
-    // replacement, so a re-pin leaves them out too. Everything else stays
-    // pinned.
-    if let Some(cfg) =
-        task_config_at(hub, &commit, slug).filter(|c| c.kind == TaskKind::FlakyTestFix)
-    {
-        for p in &cfg.fix_paths {
-            map.remove(p);
-        }
-        if let (Ok(base), Ok(suite)) = (hub.run(&["merge-base", "refs/heads/main", &commit]), suite_at(hub, &commit, None)) {
-            map.retain(|p, _| !config::path_under_test_paths(p, &suite.test_paths) || hub.blob_hash(base.trim(), p).is_some());
         }
     }
 
@@ -1096,10 +954,7 @@ pub fn is_spike_at(hub: &Git, commit: &str, slug: &str) -> bool {
         .is_some_and(|cfg| cfg.kind == TaskKind::Spike)
 }
 
-/// Whether `tasks/<slug>/task.toml` at `commit` declares `kind = "test-speedup"`.
-pub fn is_test_speedup_at(hub: &Git, commit: &str, slug: &str) -> bool {
-    task_config_at(hub, commit, slug).is_some_and(|cfg| cfg.kind == TaskKind::TestSpeedup)
-}
+
 
 /// Every pinned path that `candidate_commit` leaves missing or changed. A
 /// slug with no recorded pins has nothing to violate. A new file is never a

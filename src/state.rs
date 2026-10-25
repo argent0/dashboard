@@ -7,7 +7,7 @@
 use crate::checks::{self, SuiteResult};
 use crate::config::{self, Reason, RoadmapConfig, TaskConfig, TaskKind};
 use crate::git::Git;
-use crate::records::{self, FlakeRecord, ImpurityRecord, RejectionRecord, Transition};
+use crate::records::{self, ImpurityRecord, RejectionRecord, Transition};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
@@ -103,8 +103,6 @@ pub struct TaskState {
     pub relaunches: u32,
     /// Only for `kind = "spike"` tasks.
     pub spike: Option<SpikeState>,
-    /// How many flake-ledger entries this task has.
-    pub flaky: u32,
     /// Impurity-ledger entries under this task's scope (spec §20).
     pub impure: u32,
     /// The conflict to resolve, set only when `status == Conflicted`.
@@ -140,8 +138,6 @@ pub struct HubState {
     pub main_tip: String,
     pub tasks: Vec<TaskState>,
     pub rejections: Vec<RejectionRecord>,
-    /// Checks that passed only on a retry (the flake ledger).
-    pub flakes: Vec<FlakeRecord>,
     /// Checks the player found impure (the impurity ledger, spec §20).
     pub impurities: Vec<ImpurityRecord>,
     /// Checks cached as impure on `main`'s tip under main's own `[sandbox]`
@@ -184,7 +180,6 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
     let accepted = records::accepted_tasks(hub, &main_tip);
     let retired: Vec<String> = records::retired_slugs(hub);
     let rejections = records::rejections(hub);
-    let flakes = records::flakes(hub);
     let impurities = records::impurities(hub);
     let isolation = crate::sandbox::Sandbox::from_config(&roadmap.sandbox)
         .map(|s| s.fingerprint())
@@ -247,7 +242,6 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
             &accepted,
             &retired,
             &rejections,
-            &flakes,
             &impurities,
             live_session,
         )?);
@@ -294,7 +288,6 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         main_tip,
         tasks,
         rejections,
-        flakes,
         impurities,
         main_impure,
         main_over_budget,
@@ -306,8 +299,8 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
 }
 
 /// `main`'s cached suite run at `main_tip` under the roadmap's current
-/// policy (its sandbox and `check_timeout`): what `main_over_budget` and
-/// `dashboard draft speedup` read. Never runs anything.
+/// policy (its sandbox and `check_timeout`): what `main_over_budget`
+/// reads. Never runs anything.
 pub fn main_suite(hub: &Git, main_tip: &str, roadmap: &RoadmapConfig) -> checks::SuiteResult {
     let isolation = crate::sandbox::Sandbox::from_config(&roadmap.sandbox)
         .map(|s| s.fingerprint())
@@ -368,7 +361,6 @@ fn derive_task(
     accepted: &BTreeMap<String, String>,
     retired: &[String],
     rejections: &[RejectionRecord],
-    flakes: &[FlakeRecord],
     impurities: &[ImpurityRecord],
     live_session: &dyn Fn(&str) -> bool,
 ) -> Result<TaskState, String> {
@@ -426,7 +418,6 @@ fn derive_task(
     };
 
     let contest_round = contest_files(hub, &tip, slug).len() as u32;
-    let flaky = flakes.iter().filter(|f| f.scope == slug).count() as u32;
     let impure = impurities.iter().filter(|i| i.scope == slug).count() as u32;
     let suite = cached_suite_summary(hub, &tip);
     let note = records::import_note(hub, &tip);
@@ -521,7 +512,6 @@ fn derive_task(
         alive,
         relaunches,
         spike,
-        flaky,
         impure,
         conflict,
         foreman,

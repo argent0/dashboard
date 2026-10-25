@@ -1,21 +1,19 @@
 /-
-The plan's data (spec §8.2, §10, §14, §15): the types a project's tasks
+The plan's data (spec §8.2, §10, §14): the types a project's tasks
 package writes, `tasks/Roadmap.lean` (phases, milestones, limits, the player's settings)
 and `tasks/<task>/Task.lean` (one task). It names the architecture's nodes,
-so it imports `Architect.Types` (and `Architect.Tests.Types` for a flaky
-fix's check); it imports no syntax, so
+so it imports `Architect.Types`; it imports no syntax, so
 `tasks/Roadmap.lean`, importing it alone, writes every field by its name
 (`strikes := { suite := 3 }`).
 
 Vendored as `architecture/Planner/Types.lean`.
 -/
 import Architect.Types
-import Architect.Tests.Types
 
 namespace Dashboard
 
 -- ---------------------------------------------------------------------------
--- The tasks package (spec §8.2, §10, §14, §15): `tasks/Roadmap.lean` and
+-- The tasks package (spec §8.2, §10, §14): `tasks/Roadmap.lean` and
 -- `tasks/<task>/Task.lean`
 -- ---------------------------------------------------------------------------
 
@@ -55,9 +53,6 @@ structure StrikeLimits where
   accept : Nat := 2
   retire : Nat := 2
   claims : Nat := 2
-  /-- A flaky-test-fix post whose evidence shows no flake: the first miss
-  retires the task. -/
-  evidence : Nat := 1
   /-- A suite past its `[budget]`. -/
   budget : Nat := 2
   deriving Repr, DecidableEq, Inhabited
@@ -135,23 +130,7 @@ structure Header where
   brief : String := ""
   deriving Repr, DecidableEq, Inhabited
 
-/-- One replacement of a flaky-test-fix: the flaky test and its stable twin. -/
-structure Replace where
-  old : String
-  new : String
-  deriving Repr, DecidableEq, Inhabited
-
-/-- Evidence of a flake on `main` (spec §15): of `runs` runs of `cmd`,
-between `min_pass` and `max_pass` pass. -/
-structure Evidence where
-  name : String
-  cmd : String
-  runs : Nat := 1
-  min_pass : Nat := 1
-  max_pass : Nat
-  deriving Repr, DecidableEq, Inhabited
-
-/-- A task declaration, one constructor per kind (spec §8.2, §14, §15, §15.1).
+/-- A task declaration, one constructor per kind (spec §8.2, §14).
 A kind's own fields live only on its constructor. -/
 inductive Task
   /-- Ordinary code that merges into `main`; its task check is the checks its
@@ -159,16 +138,9 @@ inductive Task
   | task (h : Header)
   /-- An answer to a pinned question, backed by claims; never merges (§14). -/
   | spike (h : Header)
-  /-- Replaces a flaky test with a stable one (§15): `fix_paths` are unpinned,
-  `check` is the check proving the replacement stable, `evidence` proves
-  the flake. -/
-  | flakyFix (h : Header) (check : Check) (fix_paths : List String)
-      (replace : List Replace) (evidence : List Evidence)
-  /-- Makes the `slow` suite checks faster (§15.1). -/
-  | speedup (h : Header) (slow : List String)
   deriving Repr, DecidableEq, Inhabited
 
 def Task.header : Task → Header
-  | .task h | .spike h | .flakyFix h .. | .speedup h _ => h
+  | .task h | .spike h => h
 
 end Dashboard

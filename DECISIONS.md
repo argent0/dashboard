@@ -7,15 +7,7 @@ and `retry_on` leave `Check`, in Lean and in Rust.
 **Why:** the test runner's machine (`spec/TestRunner.lean`) runs each check once.
 **Code:** contradicts `spec/Architect/Tests/Types.lean:29`; `Architect/Rules.lean`,
 `Architect/Export.lean`, `src/config.rs`, `src/checks.rs`, `src/player.rs`,
-`src/render.rs`, `src/draft.rs`, `src/speedup.rs`, `src/records.rs`, `prompts.kdl`.
-
-## D-003 — The flake ledger and the flaky-test-fix task go (2026-10-25)
-
-**Decision:** with one run deciding (D-002), the flake ledger and the flaky-test-fix task
-kind go.
-**Why:** a flake is visible only across several runs of one check.
-**Code:** contradicts `spec/Player/Identify.lean:35`, `:65`; `Spec.Reason.evidence`,
-`Planner/Types.lean`, `src/flaky.rs`, `Runner::run_evidence`.
+`src/render.rs`, `src/records.rs`, `prompts.kdl`.
 
 ## D-004 — Two time limits: T and t (2026-10-25)
 

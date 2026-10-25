@@ -153,8 +153,6 @@ inductive Claim
   | nothing
   /-- A post: the task check fails, so work is left to do (spec §6.3). -/
   | taskCheckFails
-  /-- A flaky-test fix's post: its evidence shows the flake (spec §15). -/
-  | flakeReproduces
   /-- A submission: the run set passes within its budget (spec §6.6). -/
   | runSetPasses
   /-- A trim: the run set passes without the dropped checks (spec §6.5). -/
@@ -165,7 +163,7 @@ inductive Claim
   | claimsHold
   deriving Repr, DecidableEq
 
-/-- Check results that contradict the claim (spec §9, §6.5, §14, §15, the
+/-- Check results that contradict the claim (spec §9, §6.5, §14, the
 suite budget of spec §15.1). -/
 inductive Counterevidence
   /-- The checks pass where the transition claims a failure (spec §6.3,
@@ -176,9 +174,6 @@ inductive Counterevidence
   /-- These checks fail where the transition claims a pass, and fail on
   `main` too: the work waits for `main` (spec §11). -/
   | mainFailsToo (checks : List String)
-  /-- The evidence passes every run, or none: the check runs steady (spec
-  §15). -/
-  | steady (passes runs : Nat)
   /-- The suite runs `ms` past its `[budget]` (spec §15.1). -/
   | slow (ms : Nat)
   /-- A spike's claim fails (spec §14). -/
@@ -205,7 +200,7 @@ inductive Rejection
   | trespass (e : Trespass)
   /-- Stage 6, `elaborate` (spec §9, architect-v3). -/
   | malformed (e : Malformed)
-  /-- Stage 7, `weigh` (spec §6, §9, §14, §15). -/
+  /-- Stage 7, `weigh` (spec §6, §9, §14). -/
   | counterevidence (claim : Claim) (e : Counterevidence)
   deriving Repr
 
@@ -240,7 +235,6 @@ def Rejection.cost : Rejection → Cost
   | .counterevidence c (.fails _) =>
     .strike (if c == .trimmedRunSetPasses then .accept else .suite)
   | .counterevidence _ (.mainFailsToo _) => .wait
-  | .counterevidence _ (.steady ..) => .strike .evidence
   | .counterevidence _ (.slow _) => .strike .budget
   | .counterevidence _ (.claimFails _) => .strike .claims
 
@@ -253,7 +247,7 @@ def kernelReason? : Spec.Reason → Option Kernel.Reason
   | .post => some .post
   | .review => some .review
   | .suite => some .suite
-  | .history | .plan | .accept | .retire | .claims | .evidence | .budget => none
+  | .history | .plan | .accept | .retire | .claims | .budget => none
 
 /-- A rejection's strike in the hub log: its `cost`, read through
 `kernelReason?` (spec §10). -/
@@ -286,7 +280,7 @@ def everyRejection : List Rejection :=
     .counterevidence .taskCheckFails .passes, .counterevidence .runSetFails .passes,
     .counterevidence .runSetPasses (.fails []), .counterevidence .trimmedRunSetPasses (.fails []),
     .counterevidence .runSetPasses (.mainFailsToo []),
-    .counterevidence .flakeReproduces (.steady 5 5), .counterevidence .runSetPasses (.slow 1),
+    .counterevidence .runSetPasses (.slow 1),
     .counterevidence .claimsHold (.claimFails "c") ]
 
 -- Every `Spec.Reason` is some rejection's strike.

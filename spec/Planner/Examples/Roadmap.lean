@@ -16,7 +16,7 @@ def roadmap : Roadmap :=
       { max_review_rounds := 2, max_contest_rounds := 2, max_relaunches := 2,
         strikes :=
           { history := 2, ownership := 2, pins := 2, scope := 2, suite := 3, plan := 2,
-            post := 2, review := 2, accept := 2, retire := 2, claims := 2, evidence := 1,
+            post := 2, review := 2, accept := 2, retire := 2, claims := 2,
             budget := 2 } },
     player :=
       { agent_cmd := "claude", foreman_cmd := "claude", idle_after := 900,

@@ -46,7 +46,7 @@ def realRefs : List (String × Ref) :=
    ("refs/rejected/alpha/3", .ledger .rejected (.task "alpha") 3),
    ("refs/rejected/_main/0", .ledger .rejected .main 0),
    ("refs/impure/alpha/1", .ledger .impure (.task "alpha") 1),
-   ("refs/flakes/_main/2", .ledger .flakes .main 2),
+   ("refs/impure/_main/2", .ledger .impure .main 2),
    ("refs/incoming/architect/_main", .incoming ⟨.architect, .main⟩),
    ("refs/incoming/planner/_main", .incoming ⟨.planner, .main⟩),
    ("refs/incoming/planner/alpha", .incoming ⟨.planner, .task "alpha"⟩),
@@ -93,10 +93,10 @@ def authors : List Author := .player :: Kernel.Role.all.map .agent
 #guard Author.decode? "director" == none
 example : (Kernel.Role.worker : Author) = .agent .worker := rfl
 
--- Reasons: the thirteen of `config::Reason`, spelled as Rust spells them.
-#guard Reason.all.length == 13
+-- Reasons: the twelve of `config::Reason`, spelled as Rust spells them.
+#guard Reason.all.length == 12
 #guard Reason.all.all fun r => Reason.decode? r.encode == some r
-example : ({} : StrikeLimits).limit .evidence = 1 := by decide
+example : ({} : StrikeLimits).limit .claims = 2 := by decide
 
 -- Trees: equal snapshots are equal values, whatever the listing order.
 def b (s : String) : Blob := ⟨s⟩

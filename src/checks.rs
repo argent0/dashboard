@@ -5,7 +5,7 @@
 // commit already seen. A view check's verdict is also noted on its view's
 // tree, so a later commit whose view is the same reuses it.
 
-use crate::config::{self, BudgetConfig, Check, Claim, Covers, Evidence};
+use crate::config::{self, BudgetConfig, Check, Claim, Covers};
 use crate::git::Git;
 use crate::lean::Exporter;
 use crate::paths::Home;
@@ -35,10 +35,6 @@ pub struct CheckResult {
     pub cmd: String,
     pub runs: u32,
     pub min_pass: u32,
-    /// Upper bound on passing runs, set only for flaky-test-fix evidence
-    /// (the check *must* fail sometimes). Absent from older cached notes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_pass: Option<u32>,
     /// The check's `retry_failed` / `retry_on` when it ran, so a changed
     /// policy never reuses an old verdict. Absent from older cached notes.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -48,10 +44,6 @@ pub struct CheckResult {
     /// How many times the check was re-run after a failing attempt.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub retries: u32,
-    /// Output tail of each failing attempt that was retried (the flake
-    /// ledger's evidence). `exits`/`runs`/`pass` describe the last attempt.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub retry_outputs: Vec<String>,
     pub exits: Vec<i32>,
     pub pass: bool,
     pub output_tail: Option<String>,
@@ -137,11 +129,6 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl CheckResult {
-    /// Passed, but only on a retry: a flake the director should know about.
-    pub fn flaky(&self) -> bool {
-        self.pass && self.retries > 0
-    }
-
     /// `Some(why)` if a run left files in the worktree or was stopped by the
     /// sandbox: the check failed because it's impure, not because the code
     /// under test is wrong, so a caller that wants it to fail (a post, a
@@ -179,20 +166,13 @@ impl CheckResult {
     /// A cached result is reusable for `check` only if the name, cmd and
     /// threshold all still match — otherwise it's evidence for a different
     /// check that happens to share a name.
-    fn reusable_for(
-        &self,
-        check: &Check,
-        max_pass: Option<u32>,
-        isolation: &str,
-        timeout: Option<Duration>,
-    ) -> bool {
+    fn reusable_for(&self, check: &Check, isolation: &str, timeout: Option<Duration>) -> bool {
         self.isolation == isolation
             && self.timeout == timeout.map_or(0, |t| t.as_secs())
             && self.name == check.name
             && self.cmd == check.cmd
             && self.runs == check.runs
             && self.min_pass == check.min_pass
-            && self.max_pass == max_pass
             && self.retry_failed == check.retry_failed
             && self.retry_on == check.retry_on
             && self.covers == check.covers
@@ -592,30 +572,7 @@ impl Runner {
     /// Runs `check` at `commit`, using the notes cache first. Returns
     /// without preparing the worktree at all on a cache hit.
     pub fn run_check(&self, commit: &str, check: &Check) -> CheckResult {
-        self.run_check_timed(commit, check, None, None)
-    }
-
-    /// Runs a flaky-test-fix's evidence at `commit`: every run executes (no
-    /// early stop, so the cached result and its k/N are exact), and the
-    /// verdict is `pass` when between `min_pass` and `max_pass` runs passed,
-    /// i.e. the flake reproduced.
-    pub fn run_evidence(&self, commit: &str, evidence: &Evidence) -> CheckResult {
-        self.run_check_timed(commit, &evidence.as_check(), None, Some(evidence.max_pass))
-    }
-
-    /// Runs `cmd` at `commit` and returns its stdout as trimmed, non-empty
-    /// lines: the project's test inventory (the suite's `list_cmd`).
-    pub fn run_list(&self, commit: &str, cmd: &str) -> Result<Vec<String>, String> {
-        self.prepare(commit)?;
-        let (code, stdout, combined) = run_command(&self.sandbox, cmd, &self.work, None);
-        if code != 0 {
-            return Err(format!("list_cmd exited {code}: {}", tail_str(&combined)));
-        }
-        Ok(String::from_utf8_lossy(&stdout)
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect())
+        self.run_check_timed(commit, check, None)
     }
 
     /// Resolves the conflicts of merging `theirs` into `ours` when every
@@ -664,26 +621,15 @@ impl Runner {
     /// Runs a spike claim at `commit` (cached like any check, under the
     /// claim's prefixed name), killing any run that exceeds its timeout.
     pub fn run_claim(&self, commit: &str, claim: &Claim) -> CheckResult {
-        self.run_check_timed(
-            commit,
-            &claim.as_check(),
-            Some(Duration::from_secs(claim.timeout_secs())),
-            None,
-        )
+        self.run_check_timed(commit, &claim.as_check(), Some(Duration::from_secs(claim.timeout_secs())))
     }
 
-    fn run_check_timed(
-        &self,
-        commit: &str,
-        check: &Check,
-        timeout: Option<Duration>,
-        max_pass: Option<u32>,
-    ) -> CheckResult {
+    fn run_check_timed(&self, commit: &str, check: &Check, timeout: Option<Duration>) -> CheckResult {
         if let Some(cached) = self
             .read_note(commit)
             .checks
             .get(&check.name)
-            .filter(|r| r.reusable_for(check, max_pass, &self.sandbox.fingerprint(), timeout))
+            .filter(|r| r.reusable_for(check, &self.sandbox.fingerprint(), timeout))
             .cloned()
         {
             return cached;
@@ -699,14 +645,14 @@ impl Runner {
                 .read_note_at(VIEW_NOTES_REF, tree)
                 .checks
                 .get(&check.name)
-                .filter(|r| r.pass && r.reusable_for(check, max_pass, &self.sandbox.fingerprint(), timeout))
+                .filter(|r| r.pass && r.reusable_for(check, &self.sandbox.fingerprint(), timeout))
                 .cloned()
         {
             let _ = self.write_result(commit, &cached);
             return cached;
         }
 
-        let result = self.execute(commit, check, timeout, max_pass, inputs);
+        let result = self.execute(commit, check, timeout, inputs);
         // Only cache a result backed by at least one real run — a worktree
         // that couldn't even be prepared is an infra problem, not evidence,
         // and shouldn't be remembered as a verdict on `commit`.
@@ -728,7 +674,6 @@ impl Runner {
         commit: &str,
         check: &Check,
         timeout: Option<Duration>,
-        max_pass: Option<u32>,
         inputs: Option<Result<ViewInputs, String>>,
     ) -> CheckResult {
         let base = CheckResult {
@@ -736,11 +681,9 @@ impl Runner {
             cmd: check.cmd.clone(),
             runs: check.runs,
             min_pass: check.min_pass,
-            max_pass,
             retry_failed: check.retry_failed,
             retry_on: check.retry_on.clone(),
             retries: 0,
-            retry_outputs: Vec::new(),
             exits: Vec::new(),
             pass: false,
             output_tail: None,
@@ -773,7 +716,7 @@ impl Runner {
             None => None,
         };
         let dir = view.clone().unwrap_or_else(|| self.work.clone());
-        let result = self.attempts(check, timeout, max_pass, base, &dir, view.is_some());
+        let result = self.attempts(check, timeout, base, &dir, view.is_some());
         if let Some(v) = view {
             let _ = std::fs::remove_dir_all(v);
         }
@@ -874,16 +817,14 @@ impl Runner {
         &self,
         check: &Check,
         timeout: Option<Duration>,
-        max_pass: Option<u32>,
         base: CheckResult,
         dir: &std::path::Path,
         view: bool,
     ) -> CheckResult {
         let mut retries = 0;
-        let mut retry_outputs = Vec::new();
         let started = Instant::now();
         loop {
-            let (mut result, failed_output) = self.attempt(check, timeout, max_pass, base.clone(), dir, view);
+            let (mut result, failed_output) = self.attempt(check, timeout, base.clone(), dir, view);
             let retry = !result.pass
                 && !result.timed_out
                 && result.impurity().is_none()
@@ -891,12 +832,10 @@ impl Runner {
                 && (check.retry_on.is_empty() || check.retry_on.iter().any(|s| failed_output.contains(s.as_str())));
             if !retry {
                 result.retries = retries;
-                result.retry_outputs = retry_outputs;
                 result.millis = started.elapsed().as_millis() as u64;
                 return result;
             }
             retries += 1;
-            retry_outputs.push(result.output_tail.unwrap_or_default());
         }
     }
 
@@ -907,7 +846,6 @@ impl Runner {
         &self,
         check: &Check,
         timeout: Option<Duration>,
-        max_pass: Option<u32>,
         mut result: CheckResult,
         dir: &std::path::Path,
         view: bool,
@@ -986,15 +924,12 @@ impl Runner {
 
             // Stop early once the verdict can't change: enough passes
             // already, or not enough runs left to ever reach min_pass.
-            // Bounded (evidence) checks always run in full.
-            if max_pass.is_none()
-                && (passes >= check.min_pass || passes + remaining_after_this < check.min_pass)
-            {
+            if passes >= check.min_pass || passes + remaining_after_this < check.min_pass {
                 break;
             }
         }
 
-        result.pass = passes >= check.min_pass && max_pass.is_none_or(|m| passes <= m);
+        result.pass = passes >= check.min_pass;
         result.runs = exits.len() as u32;
         result.exits = exits;
         (result, failed_output)
@@ -1032,7 +967,7 @@ impl Runner {
         let mut checks = Vec::with_capacity(set.checks.len());
         let mut pass = true;
         for check in &set.checks {
-            let result = self.run_check_timed(commit, check, timeout, None);
+            let result = self.run_check_timed(commit, check, timeout);
             pass &= result.pass;
             checks.push(result);
         }
@@ -1140,28 +1075,15 @@ impl Runner {
 
 
     /// The task check of `slug` at `commit` (spec §6.3), run once: every
-    /// check in `architecture/Tests/<slug>.lean`, or a flaky-test-fix's
-    /// `[check]` in `task.toml` (kept out of the suite, spec §15). Errors
-    /// (not a `CheckResult`) when there's nothing to run.
+    /// check in `architecture/Tests/<slug>.lean`. Errors (not a
+    /// `CheckResult`) when there's nothing to run.
     pub fn run_task_check(&self, commit: &str, slug: &str) -> Result<Vec<CheckResult>, String> {
-        let path = format!("tasks/{slug}/task.toml");
-        let text = self
-            .hub
-            .show_file(commit, &path)
-            .ok_or_else(|| format!("{path} not found at {commit}"))?;
-        let cfg = config::task_config_from_str(&text).map_err(|e| format!("{path}: {e}"))?;
-        let checks = match cfg.check {
-            Some(check) => vec![check],
-            None => {
-                let tests_path = config::tests_file(slug);
-                let suite = crate::records::suite_at(&self.hub, commit, Some(&self.exporter))?;
-                let own: Vec<Check> = suite.from_file(&tests_path).into_iter().cloned().collect();
-                if own.is_empty() {
-                    return Err(format!("{tests_path} has no check: the task check lives there"));
-                }
-                own
-            }
-        };
+        let tests_path = config::tests_file(slug);
+        let suite = crate::records::suite_at(&self.hub, commit, Some(&self.exporter))?;
+        let checks: Vec<Check> = suite.from_file(&tests_path).into_iter().cloned().collect();
+        if checks.is_empty() {
+            return Err(format!("{tests_path} has no check: the task check lives there"));
+        }
         // A task check that fails must keep meaning "fails for the reason
         // the task exists" (spec §6.3): no retries here.
         Ok(checks.iter().map(|c| self.run_check(commit, &c.without_retries())).collect())
@@ -1333,11 +1255,9 @@ mod tests {
             cmd: "true".into(),
             runs: 3,
             min_pass: 2,
-            max_pass: None,
             retry_failed: 0,
             retry_on: vec![],
             retries: 0,
-            retry_outputs: vec![],
             exits: vec![0, 0, 0],
             pass: true,
             output_tail: None,
@@ -1345,19 +1265,18 @@ mod tests {
             view: "v1 worktree".into(),
             ..Default::default()
         };
-        assert!(result.reusable_for(&check, None, "", None));
-        assert!(!result.reusable_for(&check, Some(2), "", None));
-        assert!(!result.reusable_for(&check, None, "v1 jail=off", None));
+        assert!(result.reusable_for(&check, "", None));
+        assert!(!result.reusable_for(&check, "v1 jail=off", None));
         let in_view = Check { covers: Covers::Only(vec!["a".into()]), ..check.clone() };
-        assert!(!result.reusable_for(&in_view, None, "", None), "another scope");
+        assert!(!result.reusable_for(&in_view, "", None), "another scope");
 
         let mut other_cmd = check.clone();
         other_cmd.cmd = "false".into();
-        assert!(!result.reusable_for(&other_cmd, None, "", None));
+        assert!(!result.reusable_for(&other_cmd, "", None));
 
         let mut other_threshold = check.clone();
         other_threshold.min_pass = 3;
-        assert!(!result.reusable_for(&other_threshold, None, "", None));
+        assert!(!result.reusable_for(&other_threshold, "", None));
     }
 
     #[test]
@@ -1416,9 +1335,9 @@ mod tests {
             view: "v1 worktree".into(),
             ..Default::default()
         };
-        assert!(result.reusable_for(&check, None, "", Some(Duration::from_secs(5))));
-        assert!(!result.reusable_for(&check, None, "", Some(Duration::from_secs(9))));
-        assert!(!result.reusable_for(&check, None, "", None));
+        assert!(result.reusable_for(&check, "", Some(Duration::from_secs(5))));
+        assert!(!result.reusable_for(&check, "", Some(Duration::from_secs(9))));
+        assert!(!result.reusable_for(&check, "", None));
     }
 
     #[test]
@@ -1430,8 +1349,7 @@ mod tests {
                 cmd: "false".into(),
                 runs: 1,
                 min_pass: 1,
-                max_pass: None,
-                exits: vec![1],
+                    exits: vec![1],
                 pass: false,
                 output_tail: Some("boom".into()),
                 ..Default::default()

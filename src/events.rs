@@ -50,9 +50,6 @@ pub enum EventKind {
     /// A finish or accept held, not judged, because it fails only on checks
     /// that are already impure or over budget on `main`.
     Held,
-    /// A test-speedup finish passed the ratchet: what it removed and
-    /// rewired, for the director to weigh at `accept`.
-    SpeedupFinish,
     /// A suite took longer than `[budget] suite_warn`; informational.
     SuiteSlow,
     Ready,
@@ -89,7 +86,6 @@ impl EventKind {
             EventKind::MainOverBudget => "main_over_budget",
             EventKind::MainFailing => "main_failing",
             EventKind::Held => "held",
-            EventKind::SpeedupFinish => "speedup_finish",
             EventKind::SuiteSlow => "suite_slow",
             EventKind::Ready => "ready",
             EventKind::Accepted => "accepted",
@@ -171,16 +167,13 @@ impl Event {
                 "plan a task that makes these checks leave their worktree clean; until it lands, work failing only on them is held".to_string(),
             ),
             EventKind::MainOverBudget => Some(
-                "`dashboard draft speedup` in the director clone plans the `test-speedup` naming the slow checks; review and stage it, or raise [budget] in roadmap.toml instead; until it lands, work failing only on them (or slow only because main is) is held".to_string(),
+                "plan a task that makes these checks faster, or raise [budget] in roadmap.toml; until it lands, work failing only on them (or slow only because main is) is held".to_string(),
             ),
             EventKind::MainFailing => Some(
                 "fix main (a director commit, or a task on the failing checks' modules); until it passes, work failing only on those checks is held".to_string(),
             ),
             EventKind::Held => Some(
                 "nothing to do on this task: it's re-judged once main's failing, impure or over-budget checks are fixed".to_string(),
-            ),
-            EventKind::SpeedupFinish => Some(
-                "read what it removed before accepting: removing tests is allowed, but it's your call at `accept`".to_string(),
             ),
             EventKind::SuiteSlow => None, // informational
             EventKind::Ready => Some(format!(

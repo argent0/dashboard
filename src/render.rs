@@ -562,7 +562,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
         if state.main_impure.is_empty() && !state.held.is_empty() {
             out.push(format!("  held: {}", state.held.join(", ")));
         }
-        out.push("  plan the fix: dashboard draft speedup".to_string());
+        out.push("  plan a task that makes them faster, or raise [budget]".to_string());
         out.push(String::new());
     }
 
@@ -609,32 +609,6 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
                 truncate(&i.evidence.join(", "), width.saturating_sub(30).max(10))
             ));
         }
-        out.push(String::new());
-    }
-
-    // ---- flaky checks (the flake ledger) ----
-    if !state.flakes.is_empty() {
-        out.push(style(
-            &format!("Flaky checks ({})", state.flakes.len()),
-            &[c::BOLD, c::YELLOW],
-            color,
-        ));
-        for f in state.flakes.iter().rev().take(5) {
-            let seen = f
-                .outputs
-                .iter()
-                .find_map(|o| o.lines().rev().find(|l| !l.trim().is_empty()))
-                .unwrap_or("(no output)");
-            out.push(format!(
-                "  {} {} passed on retry {}/{} — {}",
-                f.scope,
-                f.check,
-                f.retries,
-                f.retry_failed,
-                truncate(seen.trim(), width.saturating_sub(40).max(10))
-            ));
-        }
-        out.push("  plan a fix: dashboard draft flaky <check>".to_string());
         out.push(String::new());
     }
 
@@ -728,14 +702,11 @@ fn render_phase(
         let slug = format!("{:<24}", t.slug);
         let status_label = format!("{:<11}", t.status.as_str());
         let title_w = width.saturating_sub(46).max(10);
-        let mut badges = if t.flaky > 0 {
-            style(&format!("  flaky: {}", t.flaky), &[c::YELLOW], color)
+        let badges = if t.impure > 0 {
+            style(&format!("  impure: {}", t.impure), &[c::RED], color)
         } else {
             String::new()
         };
-        if t.impure > 0 {
-            badges.push_str(&style(&format!("  impure: {}", t.impure), &[c::RED], color));
-        }
         out.push(format!(
             "  {} {} {}   {}{}",
             ss.icon,
@@ -989,7 +960,6 @@ mod tests {
                 title: format!("Title for {slug}"),
                 phase: phase.to_string(),
                 depends_on: vec![],
-                check: None,
                 kind: TaskKind::Task,
                 ..Default::default()
             },
@@ -1005,7 +975,6 @@ mod tests {
             alive: false,
             relaunches: 0,
             spike: None,
-            flaky: 0,
             impure: 0,
             conflict: None,
             foreman: None,
@@ -1018,7 +987,6 @@ mod tests {
             main_tip: "deadbeef".to_string(),
             tasks,
             rejections: vec![],
-            flakes: vec![],
             impurities: vec![],
             main_impure: vec![],
             main_over_budget: vec![],
@@ -1142,7 +1110,6 @@ mod tests {
                 cmd: "true".to_string(),
                 runs: 1,
                 min_pass: 1,
-                max_pass: None,
                 exits: vec![0],
                 pass: true,
                 output_tail: None,

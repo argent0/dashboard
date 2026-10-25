@@ -249,14 +249,14 @@ fn run_task_check_runs_the_checks_of_the_tasks_suite_file() {
 }
 
 #[test]
-fn run_task_check_errors_when_task_toml_is_missing() {
+fn run_task_check_errors_when_the_task_has_no_check() {
     let repo = director_repo();
     let (_home_dir, home) = init_hub(&repo);
     let runner = Runner::new(&home);
     let commit = repo.git().rev_parse("HEAD").unwrap();
 
     let err = runner.run_task_check(&commit, "nonexistent").unwrap_err();
-    assert!(err.contains("task.toml"), "unexpected error: {err}");
+    assert!(err.contains("architecture/Tests/nonexistent.lean has no check"), "unexpected error: {err}");
 }
 
 // --------------------------------------------------------------------------
@@ -366,15 +366,14 @@ fn a_failing_check_passes_on_retry_and_says_so() {
     let commit = repo.git().rev_parse("HEAD").unwrap();
 
     let c = retrying(
-        "flaky",
+        "retried",
         &fails_first(home_dir.path(), 1, "Text file busy"),
         1,
         &[],
     );
     let result = runner.run_check(&commit, &c);
-    assert!(result.pass && result.flaky(), "{result:?}");
+    assert!(result.pass, "{result:?}");
     assert_eq!(result.retries, 1);
-    assert!(result.retry_outputs[0].contains("Text file busy"));
     // Cached: no third run.
     assert_eq!(runner.run_check(&commit, &c).retries, 1);
 }
@@ -387,9 +386,8 @@ fn a_check_failing_every_attempt_fails_once_after_n_retries() {
     let commit = repo.git().rev_parse("HEAD").unwrap();
 
     let result = runner.run_check(&commit, &retrying("bad", "false", 2, &[]));
-    assert!(!result.pass && !result.flaky());
+    assert!(!result.pass);
     assert_eq!(result.retries, 2);
-    assert_eq!(result.retry_outputs.len(), 2);
 }
 
 #[test]
@@ -419,7 +417,8 @@ fn retry_on_only_retries_matching_failures() {
         3,
         &["Text file busy", "os error 26"],
     );
-    assert!(runner.run_check(&commit, &env).flaky());
+    let result = runner.run_check(&commit, &env);
+    assert!(result.pass && result.retries == 1, "{result:?}");
 }
 
 #[test]

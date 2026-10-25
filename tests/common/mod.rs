@@ -318,7 +318,7 @@ fn lean_strs(xs: &[String]) -> String {
     format!("[{}]", xs.iter().map(|x| lean_str(x)).collect::<Vec<_>>().join(", "))
 }
 
-/// The checks of a TOML suite text (`test_paths`, `list_cmd`, `[[check]]`
+/// The checks of a TOML suite text (`test_paths`, `[[check]]`
 /// tables, as the fixtures wrote them before the suite moved to Lean) as
 /// Lean declarations; a check without `covers` gets `default_covers`.
 fn lean_checks(toml_text: &str, with_block: bool, default_covers: &str) -> String {
@@ -331,9 +331,6 @@ fn lean_checks(toml_text: &str, with_block: bool, default_covers: &str) -> Strin
             .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
             .unwrap_or_default();
         out.push_str(&format!("suite where\n  test_paths = {}\n", lean_strs(&paths)));
-        if let Some(l) = t.get("list_cmd").and_then(|v| v.as_str()) {
-            out.push_str(&format!("  list_cmd = some {}\n", lean_str(l)));
-        }
         out.push('\n');
     }
     for c in t.get("check").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
@@ -363,8 +360,8 @@ fn lean_checks(toml_text: &str, with_block: bool, default_covers: &str) -> Strin
     out
 }
 
-/// `Tests.lean` from a TOML suite text (its `[[check]]`s, `test_paths`
-/// and `list_cmd`).
+/// `Tests.lean` from a TOML suite text (its `[[check]]`s and
+/// `test_paths`).
 pub fn suite_lean(toml_text: &str) -> String {
     lean_checks(toml_text, true, "all")
 }

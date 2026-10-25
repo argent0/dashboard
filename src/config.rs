@@ -164,9 +164,6 @@ pub struct StrikeLimits {
     pub accept: u32,
     pub retire: u32,
     pub claims: u32,
-    /// A `flaky-test-fix` post whose evidence doesn't reproduce the flake.
-    /// Defaults to 1: the player retires the task on the first miss.
-    pub evidence: u32,
     /// A suite that timed out or exceeded `[budget] suite_fail`.
     pub budget: u32,
     /// A worker's finish writing outside its task's modules (spec §8.3).
@@ -186,7 +183,6 @@ impl Default for StrikeLimits {
             accept: 2,
             retire: 2,
             claims: 2,
-            evidence: 1,
             budget: 2,
             scope: 2,
         }
@@ -206,7 +202,6 @@ impl StrikeLimits {
             Reason::Accept => self.accept,
             Reason::Retire => self.retire,
             Reason::Claims => self.claims,
-            Reason::Evidence => self.evidence,
             Reason::Budget => self.budget,
             Reason::Scope => self.scope,
         }
@@ -295,9 +290,6 @@ pub enum Reason {
     Retire,
     /// A spike's finish claim whose findings or claims don't validate (spec §14).
     Claims,
-    /// A `flaky-test-fix` post whose evidence shows no flake (not a
-    /// structural mistake by the director).
-    Evidence,
     /// The suite ran past its `[budget]`: a check timed out, or the total
     /// exceeded `suite_fail`.
     Budget,
@@ -307,7 +299,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 13] = [
+    pub const ALL: [Reason; 12] = [
         Reason::History,
         Reason::Ownership,
         Reason::Pins,
@@ -318,7 +310,6 @@ impl Reason {
         Reason::Accept,
         Reason::Retire,
         Reason::Claims,
-        Reason::Evidence,
         Reason::Budget,
         Reason::Scope,
     ];
@@ -335,7 +326,6 @@ impl Reason {
             Reason::Accept => "accept",
             Reason::Retire => "retire",
             Reason::Claims => "claims",
-            Reason::Evidence => "evidence",
             Reason::Budget => "budget",
             Reason::Scope => "scope",
         }
@@ -357,7 +347,6 @@ impl FromStr for Reason {
             "accept" => Ok(Reason::Accept),
             "retire" => Ok(Reason::Retire),
             "claims" => Ok(Reason::Claims),
-            "evidence" => Ok(Reason::Evidence),
             "budget" => Ok(Reason::Budget),
             "scope" => Ok(Reason::Scope),
             other => Err(format!("unknown rejection reason: {other:?}")),
@@ -484,36 +473,6 @@ fn default_min_pass() -> u32 {
 }
 
 impl Check {
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.runs < 1 {
-            return Err(format!(
-                "check {:?}: runs must be >= 1 (got {})",
-                self.name, self.runs
-            ));
-        }
-        if self.min_pass < 1 || self.min_pass > self.runs {
-            return Err(format!(
-                "check {:?}: min_pass must be between 1 and runs ({}), got {}",
-                self.name, self.runs, self.min_pass
-            ));
-        }
-        if self.retry_on.iter().any(|s| s.is_empty()) {
-            return Err(format!("check {:?}: a retry_on entry is a non-empty substring", self.name));
-        }
-        if !self.retry_on.is_empty() && self.retry_failed == 0 {
-            return Err(format!(
-                "check {:?}: retry_on needs retry_failed >= 1",
-                self.name
-            ));
-        }
-        for f in &self.files {
-            if f.is_empty() || f.starts_with('/') || f.split('/').any(|c| c == "..") {
-                return Err(format!("check {:?}: files {f:?} must be a relative path without ..", self.name));
-            }
-        }
-        Ok(())
-    }
-
     /// A copy that never retries.
     pub fn without_retries(&self) -> Check {
         Check {
@@ -552,9 +511,6 @@ pub fn is_tests_path(path: &str) -> bool {
 pub struct Suite {
     pub checks: Vec<Check>,
     pub test_paths: Vec<String>,
-    /// Prints the project's test inventory, one test per line (e.g. `cargo
-    /// test -- --list`). Only a `flaky-test-fix` task needs it.
-    pub list_cmd: Option<String>,
 }
 
 impl Suite {
@@ -594,77 +550,6 @@ pub enum TaskKind {
     #[default]
     Task,
     Spike,
-    /// Replaces a flaky test with a stable one: `fix_paths` are unpinned for
-    /// this task, and the director's `evidence` proves the flake on `main`.
-    #[serde(rename = "flaky-test-fix")]
-    FlakyTestFix,
-    /// Makes slow suite checks faster (spec §15.1): the test tree and the
-    /// checks' `cmd`s are unpinned for this task, the code stays out of
-    /// reach, and the finish is judged by a ratchet against `main`'s
-    /// recorded timings while `main` is over its `[budget]`.
-    #[serde(rename = "test-speedup")]
-    TestSpeedup,
-}
-
-/// One `[[slow]]` of a test-speedup: a suite check that is slow on `main`
-/// (killed for its timeout, or with a recorded wall time).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct Slow {
-    pub check: String,
-}
-
-/// One `[[replace]]` of a flaky-test-fix: the flaky test and its replacement.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct Replace {
-    pub old: String,
-    pub new: String,
-}
-
-/// One `[[evidence]]` of a flaky-test-fix: the command is run `runs` times
-/// on `main`, and between `min_pass` and `max_pass` of them must pass —
-/// it works sometimes and fails sometimes.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Evidence {
-    pub name: String,
-    pub cmd: String,
-    #[serde(default = "default_runs")]
-    pub runs: u32,
-    #[serde(default = "default_min_pass")]
-    pub min_pass: u32,
-    pub max_pass: u32,
-}
-
-impl Evidence {
-    /// The runner's view of this evidence. Prefixed so it can't share a
-    /// result-cache slot with a suite check of the same name.
-    pub fn as_check(&self) -> Check {
-        Check {
-            name: format!("evidence:{}", self.name),
-            cmd: self.cmd.clone(),
-            runs: self.runs,
-            min_pass: self.min_pass,
-            covers: Covers::All,
-            ..Check::default()
-        }
-    }
-
-    fn validate(&self) -> Result<(), String> {
-        self.as_check()
-            .validate()
-            .map_err(|e| e.replacen("check", "evidence", 1))?;
-        if self.max_pass < self.min_pass || self.max_pass >= self.runs {
-            return Err(format!(
-                "evidence {:?}: max_pass must be between min_pass ({}) and runs - 1 ({}), got {}: a flake fails sometimes",
-                self.name,
-                self.min_pass,
-                self.runs.saturating_sub(1),
-                self.max_pass
-            ));
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -677,18 +562,9 @@ pub struct TaskConfig {
     /// The modules and roots the task changes (spec §8.2): its worker's
     /// scope and its run set. Required for `kind = "task"`.
     pub modules: Vec<String>,
-    pub check: Option<Check>,
     /// The director's context for the foreman (spec §17): pasted into
     /// its prompt verbatim.
     pub brief: String,
-    /// flaky-test-fix only: the files unpinned for this task.
-    pub fix_paths: Vec<String>,
-    /// flaky-test-fix only.
-    pub replace: Vec<Replace>,
-    /// flaky-test-fix only.
-    pub evidence: Vec<Evidence>,
-    /// test-speedup only: the slow checks the task is to speed up.
-    pub slow: Vec<Slow>,
 }
 
 impl TaskConfig {
@@ -701,89 +577,8 @@ impl TaskConfig {
                 return Err(format!("modules: {m:?} is named twice"));
             }
         }
-        if let Some(c) = &self.check {
-            if self.kind == TaskKind::Task {
-                return Err("a task has no [check] in task.toml: its task check is the checks its post adds to architecture/Tests/<slug>.lean".to_string());
-            }
-            c.validate()?;
-        }
-        for e in &self.evidence {
-            e.validate()?;
-        }
-        if self.kind == TaskKind::TestSpeedup {
-            if self.slow.is_empty() {
-                return Err(
-                    "a test-speedup needs at least one [[slow]] naming a suite check".to_string(),
-                );
-            }
-            for s in &self.slow {
-                if s.check.trim().is_empty() {
-                    return Err("[[slow]] check must name a suite check".to_string());
-                }
-            }
-            if self.check.is_some() {
-                return Err("a test-speedup has no task [check]: its evidence is the [[slow]] checks' recorded times on main".to_string());
-            }
-        } else if !self.slow.is_empty() {
-            return Err("[[slow]] is only for kind = \"test-speedup\"".to_string());
-        }
-        if self.kind == TaskKind::TestSpeedup {
-            if !self.fix_paths.is_empty() || !self.replace.is_empty() || !self.evidence.is_empty() {
-                return Err("fix_paths, [[replace]] and [[evidence]] are only for kind = \"flaky-test-fix\"".to_string());
-            }
-        } else if self.kind != TaskKind::FlakyTestFix {
-            if !self.fix_paths.is_empty() || !self.replace.is_empty() || !self.evidence.is_empty() {
-                return Err("fix_paths, [[replace]] and [[evidence]] are only for kind = \"flaky-test-fix\"".to_string());
-            }
-        } else {
-            if self.check.is_none() {
-                return Err(
-                    "a flaky-test-fix needs a [check] proving the replacement is stable"
-                        .to_string(),
-                );
-            }
-            if self.replace.is_empty() {
-                return Err("a flaky-test-fix needs at least one [[replace]]".to_string());
-            }
-            for r in &self.replace {
-                if r.old.trim().is_empty() || r.new.trim().is_empty() || r.old == r.new {
-                    return Err(format!(
-                        "replace {:?} -> {:?}: old and new must be different, non-empty test names",
-                        r.old, r.new
-                    ));
-                }
-            }
-            if self.evidence.is_empty() {
-                return Err(
-                    "a flaky-test-fix needs at least one [[evidence]] showing the flake on main"
-                        .to_string(),
-                );
-            }
-            if self.fix_paths.is_empty() {
-                return Err(
-                    "a flaky-test-fix needs fix_paths: the files the worker may change".to_string(),
-                );
-            }
-            for p in &self.fix_paths {
-                if p.trim().is_empty() || p.contains(['*', '?', '[']) || p.ends_with('/') {
-                    return Err(format!(
-                        "fix_paths entry {p:?} must be a plain file path, never a directory or a wildcard"
-                    ));
-                }
-                if p.starts_with("architecture/") || p.starts_with("tasks/") {
-                    return Err(format!(
-                        "fix_paths entry {p:?} may not be under architecture/ or tasks/"
-                    ));
-                }
-            }
-        }
-        if self.kind == TaskKind::Spike {
-            if self.check.is_some() {
-                return Err("a spike has no task [check]: its evidence is its claims".to_string());
-            }
-            if !self.depends_on.is_empty() {
-                return Err("a spike can't depend on other tasks".to_string());
-            }
+        if self.kind == TaskKind::Spike && !self.depends_on.is_empty() {
+            return Err("a spike can't depend on other tasks".to_string());
         }
         Ok(())
     }
@@ -1346,26 +1141,16 @@ mod tests {
     }
 
     fn check_from_str(s: &str) -> Result<Check, String> {
-        let c: Check = toml::from_str(s).map_err(|e| e.to_string())?;
-        c.validate()?;
-        Ok(c)
+        toml::from_str(s).map_err(|e| e.to_string())
     }
 
     #[test]
-    fn checks_default_and_validate() {
+    fn checks_default() {
         let c = check_from_str("name = \"unit\"\ncmd = \"true\"\n").unwrap();
         assert_eq!((c.runs, c.min_pass, c.covers), (1, 1, Covers::default()));
-        let err = check_from_str("name = \"b\"\ncmd = \"true\"\nruns = 3\nmin_pass = 4\n").unwrap_err();
-        assert!(err.contains("min_pass"), "unexpected error: {err}");
-        let err = check_from_str("name = \"b\"\ncmd = \"true\"\nruns = 0\n").unwrap_err();
-        assert!(err.contains("runs"), "unexpected error: {err}");
         assert_eq!(check_from_str("name = \"b\"\ncmd = \"true\"\ncovers = \"all\"\n").unwrap().covers, Covers::All);
         let err = check_from_str("name = \"b\"\ncmd = \"true\"\ncovers = \"some\"\n").unwrap_err();
         assert!(err.contains("covers is \"all\" or a list"), "{err}");
-        for bad in ["../x", "/abs", "a/../b", ""] {
-            let err = check_from_str(&format!("name = \"b\"\ncmd = \"true\"\ncovers = [\"a\"]\nfiles = [{bad:?}]\n")).unwrap_err();
-            assert!(err.contains("relative path"), "{bad}: {err}");
-        }
     }
 
     #[test]
@@ -1406,7 +1191,6 @@ mod tests {
         assert!(err.contains("named twice"), "{err}");
         assert_eq!(cfg.phase, "");
         assert_eq!(cfg.depends_on, vec!["a".to_string(), "b".to_string()]);
-        assert!(cfg.check.is_none());
     }
 
     #[test]
@@ -1436,10 +1220,6 @@ mod tests {
             TaskKind::Task
         );
         assert!(task_config_from_str("kind = \"spike\"\ndepends_on = [\"a\"]\n").is_err());
-        assert!(
-            task_config_from_str("kind = \"spike\"\n[check]\nname = \"c\"\ncmd = \"true\"\n")
-                .is_err()
-        );
     }
 
     #[test]
@@ -1518,101 +1298,4 @@ mod tests {
         assert_eq!("budget".parse::<Reason>(), Ok(Reason::Budget));
     }
 
-    #[test]
-    fn retry_policy_is_parsed_and_validated() {
-        let ok = check_from_str("name = \"u\"\ncmd = \"x\"\nretry_failed = 2\nretry_on = [\"Text file busy\", \"os error \"]\n").unwrap();
-        assert_eq!(ok.retry_failed, 2);
-        assert_eq!(ok.retry_on.len(), 2);
-        assert_eq!(check_from_str("name = \"u\"\ncmd = \"x\"\n").unwrap().retry_failed, 0);
-        assert!(check_from_str("name = \"u\"\ncmd = \"x\"\nretry_failed = 1\nretry_on = [\"\"]\n").is_err(), "empty substring");
-        assert!(check_from_str("name = \"u\"\ncmd = \"x\"\nretry_on = [\"a\"]\n").is_err(), "retry_on alone");
-    }
-
-    #[test]
-    fn evidence_strike_limit_defaults_to_one() {
-        assert_eq!(StrikeLimits::default().limit(Reason::Evidence), 1);
-        let cfg = roadmap_config_from_str("[limits.strikes]\nevidence = 3\n").unwrap();
-        assert_eq!(cfg.limits.strikes.limit(Reason::Evidence), 3);
-    }
-
-    const FLAKY: &str = r#"
-        kind = "flaky-test-fix"
-        title = "t"
-        fix_paths = ["tests/a.rs", "tests/common/stub.rs"]
-
-        [[replace]]
-        old = "a"
-        new = "a_stable"
-
-        [[evidence]]
-        name = "flaky"
-        cmd = "stress a"
-        runs = 100
-        min_pass = 1
-        max_pass = 99
-
-        [check]
-        name = "stable"
-        cmd = "stress a_stable"
-        runs = 100
-        min_pass = 100
-    "#;
-
-    #[test]
-    fn flaky_test_fix_config_parses() {
-        let cfg = task_config_from_str(FLAKY).unwrap();
-        assert_eq!(cfg.kind, TaskKind::FlakyTestFix);
-        assert_eq!(cfg.fix_paths.len(), 2);
-        assert_eq!(cfg.replace[0].new, "a_stable");
-        assert_eq!(cfg.evidence[0].max_pass, 99);
-        assert_eq!(cfg.evidence[0].as_check().name, "evidence:flaky");
-    }
-
-    #[test]
-    fn flaky_test_fix_config_is_validated() {
-        let bad = |from: &str, to: &str| {
-            assert!(
-                task_config_from_str(&FLAKY.replace(from, to)).is_err(),
-                "{from} -> {to}"
-            )
-        };
-        bad("max_pass = 99", "max_pass = 100"); // never fails: not a flake
-        bad(
-            "min_pass = 1\n        max_pass",
-            "min_pass = 5\n        max_pass = 4\n        #",
-        ); // empty window
-        bad(
-            "fix_paths = [\"tests/a.rs\", \"tests/common/stub.rs\"]",
-            "fix_paths = [\"tests/\"]",
-        );
-        bad(
-            "fix_paths = [\"tests/a.rs\", \"tests/common/stub.rs\"]",
-            "fix_paths = [\"tests/*.rs\"]",
-        );
-        bad(
-            "fix_paths = [\"tests/a.rs\", \"tests/common/stub.rs\"]",
-            "fix_paths = []",
-        );
-        bad("new = \"a_stable\"", "new = \"a\"");
-        bad("[[evidence]]", "[[unused]]");
-        // The new fields are rejected on any other kind.
-        assert!(
-            task_config_from_str(&FLAKY.replace("kind = \"flaky-test-fix\"", "kind = \"task\"\nmodules = [\"a\"]"))
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn a_task_keeps_its_check_in_its_suite_file() {
-        let toml = r#"
-            title = "Do the thing"
-            modules = ["a"]
-
-            [check]
-            name = "t"
-            cmd = "true"
-        "#;
-        let err = task_config_from_str(toml).unwrap_err();
-        assert!(err.contains("architecture/Tests/<slug>.lean"), "{err}");
-    }
 }
