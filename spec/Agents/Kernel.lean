@@ -2,7 +2,7 @@ import Architect.Rules
 import Planner.Types
 
 /-!
-Words every role shares. A task is named by its `Slug`; a commit by its
+Words every role shares. A task is named by its `TaskName`; a commit by its
 `Revision`. A check is one entry of the suite: a named command run in a
 view of the components it covers.
 
@@ -18,15 +18,15 @@ stay few: a role's view of a shared thing is its own type, in its own
 words.
 -/
 namespace Kernel
-export Dashboard (Slug Component Check Manifest)
+export Dashboard (TaskName Component Check Manifest)
 
 /-- A commit's id in the hub. -/
 abbrev Revision := String
 
-/-- A task as planned: the slug, the components it changes, the planner's
+/-- A task as planned: its name, the components it changes, the planner's
 brief to its foreman, and the goal of its phase. -/
 structure Plan where
-  slug : Slug
+  name : TaskName
   components : List Component := []
   brief : String := ""
   goal : String := ""

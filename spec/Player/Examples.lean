@@ -6,14 +6,14 @@ import Player
 namespace Spec.Examples
 open Dashboard Spec
 
--- Slugs: freshness reads like the hub.
+-- Task names: freshness reads like the hub.
 example : fresh [.main, .task "alpha", .retired "beta"] "beta" = false := by decide
 example : fresh [.main, .task "alpha", .retired "beta"] "gamma" = true := by decide
 
--- The slug grammar.
-#guard validSlug "foo-bar-2" && validSlug "2foo"
-#guard !validSlug "" && !validSlug "-foo" && !validSlug "Foo" && !validSlug "foo_bar"
-  && !validSlug "a.b" && !validSlug "a/b"
+-- The task name grammar.
+#guard validTaskName "foo-bar-2" && validTaskName "2foo"
+#guard !validTaskName "" && !validTaskName "-foo" && !validTaskName "Foo" && !validTaskName "foo_bar"
+  && !validTaskName "a.b" && !validTaskName "a/b"
 
 -- Paths: `encode (decode p) = p` on real paths, the decoded value as named.
 def realPaths : List (String × Path) :=
@@ -98,8 +98,8 @@ example : directorMainOk [["docs", "adr"]] (.other ["docs", "adr", "0001.md"]) =
 example : directorMainOk [["docs", "adr"]] (.other ["docs", "adr-other", "0001.md"]) = false := by decide
 example : directorMainOk [] (.taskDecl "alpha") = false := by decide
 
--- `is_trim`: the commit leaves `tasks/<slug>/` alone.
-def isTrim (s : Slug) (changed : List Path) : Bool := changed.all (·.task? != some s)
+-- `is_trim`: the commit leaves `tasks/<task>/` alone.
+def isTrim (s : TaskName) (changed : List Path) : Bool := changed.all (·.task? != some s)
 
 example : isTrim "alpha" [.tests "alpha", .other ["tests", "a.rs"]] = true := by decide
 example : isTrim "alpha" [.review "alpha" 1] = false := by decide

@@ -1,5 +1,5 @@
 /-
-Tasks as `tasks/<slug>/Task.lean` writes them: it imports `Architecture`
+Tasks as `tasks/<task>/Task.lean` writes them: it imports `Architecture`
 to name modules, so the architecture's syntax is open and its words are
 tokens. `#writable` fails when a field or constructor argument of the
 named types is spelled like a token; one example per kind writes every
@@ -49,8 +49,8 @@ module core where
 def stable : Check :=
   { name := "stable", cmd := "cargo test x", covers := .only [core], runs := 20, min_pass := 20 }
 
-def header (s : Slug) : Header :=
-  { slug := s, title := "Title", phase := "p1", dependsOn := ["alpha"],
+def header (s : TaskName) : Header :=
+  { name := s, title := "Title", phase := "p1", dependsOn := ["alpha"],
     components := [core], brief := "Context for the foreman." }
 
 def task : Task := .task (header "beta")

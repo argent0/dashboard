@@ -462,7 +462,7 @@ inductive Allowed : Phase → Spent → Revision → Push → Type
   /-- The planner lands the tip the hub holds. -/
   | accept {w t tip sub s m} : Allowed (.deciding w t tip sub) s m ⟨.planner, .accept tip⟩
   /-- The same task goes on, with a revised plan. -/
-  | continue {a why h s m} (p : Plan) (hs : p.slug = a.plan.slug)
+  | continue {a why h s m} (p : Plan) (hs : p.name = a.plan.name)
       (hl : s.continues + 1 ≤ lim.continues) :
       Allowed (.doubting a why h) s m ⟨.planner, .continue p⟩
   /-- The resolution merges exactly the recorded `main` into the tip, and

@@ -16,7 +16,7 @@ inductive Goal
   /-- A task that was dropped for `cause`, to plan again. The planner starts
   this machine from a `dropped` end it chooses to replan (`State.replan`);
   the operator may hand it one too. -/
-  | replan (slug : Slug) (cause : Cause)
+  | replan (task : TaskName) (cause : Cause)
 
 /-- How the architect answered a need. -/
 inductive Answer
@@ -116,7 +116,7 @@ def State.isStart : State → Bool
 
 /-- What a dropped end hands a new planner machine to start from. -/
 def State.replan : State → Option Goal
-  | .dropped _ p c _ => some (.replan p.slug c)
+  | .dropped _ p c _ => some (.replan p.name c)
   | .toPlan .. | .designing .. | .running .. | .advised .. | .landing .. | .landed _
   | .abandoned .. => none
 
@@ -129,7 +129,7 @@ theorem decision_moves_on (g : Goal) (p : Plan) (a : Advice) (d : Decision a) :
 
 /-- A stop's cause reaches the dropped end, and so the replan. -/
 theorem drop_keeps_cause (g : Goal) (p : Plan) (c : Cause) (why : String) :
-    (after g p (.stopped c) (.drop why)).replan = some (.replan p.slug c) := rfl
+    (after g p (.stopped c) (.drop why)).replan = some (.replan p.name c) := rfl
 
 theorem landed_is_final : Step (.landed p) t → False := nofun
 theorem dropped_is_final : Step (.dropped g p c w) t → False := nofun

@@ -1,7 +1,7 @@
 /-
 The vocabulary (spec §2, §4, §8, §10): what the hub holds and who writes to
 it. Git is abstract here: a commit is parents plus a tree, a tree a snapshot
-of files, the hub a map from ref to commit. The model compares slugs, refs
+of files, the hub a map from ref to commit. The model compares task names, refs
 and paths; their git spelling lives in the decoders at the end.
 
 The architecture and the plan at a commit come from two oracles applied to
@@ -34,7 +34,7 @@ inductive Source
 (spelled `_main`), which is shown and never counted (§10). -/
 inductive Owner
   | main
-  | task (s : Slug)
+  | task (s : TaskName)
   deriving Repr, DecidableEq, Inhabited
 
 -- ---------------------------------------------------------------------------
@@ -49,27 +49,27 @@ inductive Path
   | roadmap
   /-- `prompts.kdl`: every prompt the player sends (§19). -/
   | prompts
-  /-- `tasks/<slug>/Task.lean`: the task's declaration. -/
-  | taskDecl (s : Slug)
-  /-- `tasks/<slug>/prompt.md`: director → worker instructions. -/
-  | prompt (s : Slug)
-  /-- `tasks/<slug>/reviews/r<round>.md`: a send-back's note. -/
-  | review (s : Slug) (round : Nat)
-  /-- Any other file under `tasks/<slug>/`: a spike's questions, baselines,
+  /-- `tasks/<task>/Task.lean`: the task's declaration. -/
+  | taskDecl (s : TaskName)
+  /-- `tasks/<task>/prompt.md`: director → worker instructions. -/
+  | prompt (s : TaskName)
+  /-- `tasks/<task>/reviews/r<round>.md`: a send-back's note. -/
+  | review (s : TaskName) (round : Nat)
+  /-- Any other file under `tasks/<task>/`: a spike's questions, baselines,
   claims and findings (§14), a contest (§18). -/
-  | taskFile (s : Slug) (rel : List String)
-  /-- `architecture/Tests/<slug>.lean`: the checks a task's post adds (§6.3). -/
-  | tests (s : Slug)
-  /-- `architecture/Tests/<slug>.worker.lean`: the checks its worker adds. -/
-  | workerTests (s : Slug)
+  | taskFile (s : TaskName) (rel : List String)
+  /-- `architecture/Tests/<task>.lean`: the checks a task's post adds (§6.3). -/
+  | tests (s : TaskName)
+  /-- `architecture/Tests/<task>.worker.lean`: the checks its worker adds. -/
+  | workerTests (s : TaskName)
   /-- Any other file under `architecture/`. -/
   | arch (rel : List String)
   /-- Module sources, docs, test files: everything else, by its full path. -/
   | other (rel : List String)
   deriving Repr, DecidableEq, Inhabited
 
-/-- The task a file under `tasks/<slug>/` belongs to. -/
-def Path.task? : Path → Option Slug
+/-- The task a file under `tasks/<task>/` belongs to. -/
+def Path.task? : Path → Option TaskName
   | .taskDecl s | .prompt s | .review s _ | .taskFile s _ => some s
   | _ => none
 
@@ -117,7 +117,7 @@ theorem Tree.restrict_sub (t : Tree) {p q : Path → Bool} (h : ∀ x, q x → p
   cases hq : q x <;> simp [h x, hq]
 
 /-- A commit: who made it, its parents, its tree and its message (markers,
-§5, are read from the subject; the player's merge carries `Task: <slug>`). -/
+§5, are read from the subject; the player's merge carries `Task: <task>`). -/
 structure Commit where
   id : String
   author : Source
@@ -140,7 +140,7 @@ inductive LedgerKind
   | flakes
   deriving Repr, DecidableEq, Inhabited
 
-/-- The player's per-task records: `refs/dashboard/<kind>/<slug>`. -/
+/-- The player's per-task records: `refs/dashboard/<kind>/<task>`. -/
 inductive DashKind
   /-- The commit the pins were taken from (§8.3). -/
   | pins
@@ -181,12 +181,12 @@ inductive NoteKind
 inductive Incoming
   /-- `refs/incoming/director/main`. -/
   | directorMain
-  /-- `refs/incoming/director/task/<slug>`. -/
-  | directorTask (s : Slug)
-  /-- `refs/incoming/worker/<slug>`. -/
-  | worker (s : Slug)
-  /-- `refs/incoming/foreman/<slug>`: the foreman's. -/
-  | foreman (s : Slug)
+  /-- `refs/incoming/director/task/<task>`. -/
+  | directorTask (s : TaskName)
+  /-- `refs/incoming/worker/<task>`. -/
+  | worker (s : TaskName)
+  /-- `refs/incoming/foreman/<task>`: the foreman's. -/
+  | foreman (s : TaskName)
   deriving Repr, DecidableEq, Inhabited
 
 /-- Who made the commits fetched into an incoming ref. -/
@@ -199,17 +199,17 @@ def Incoming.source : Incoming → Source
 inductive Ref
   /-- `refs/heads/main`. -/
   | main
-  /-- `refs/heads/task/<slug>`: one per task, created at plan (§8.1). -/
-  | task (s : Slug)
-  /-- `refs/retired/<slug>`: a retired task's branch; the slug stays used. -/
-  | retired (s : Slug)
-  /-- `refs/explored/<slug>`: a concluded spike's branch (§14). -/
-  | explored (s : Slug)
+  /-- `refs/heads/task/<task>`: one per task, created at plan (§8.1). -/
+  | task (s : TaskName)
+  /-- `refs/retired/<task>`: a retired task's branch; its name stays used. -/
+  | retired (s : TaskName)
+  /-- `refs/explored/<task>`: a concluded spike's branch (§14). -/
+  | explored (s : TaskName)
   | ledger (k : LedgerKind) (o : Owner) (n : Nat)
   | incoming (i : Incoming)
-  | dashboard (k : DashKind) (s : Slug)
-  /-- `refs/dashboard/escalation-cleared/<slug>/<n>`. -/
-  | escalationCleared (s : Slug) (n : Nat)
+  | dashboard (k : DashKind) (s : TaskName)
+  /-- `refs/dashboard/escalation-cleared/<task>/<n>`. -/
+  | escalationCleared (s : TaskName) (n : Nat)
   /-- `refs/dashboard/test/<id>`, `refs/dashboard/queue/<id>`: a run's
   snapshot, deleted after the run. -/
   | test (id : String)
@@ -235,9 +235,9 @@ def Hub.ref? (h : Hub) (r : Ref) : Option String :=
 def Hub.tip? (h : Hub) (r : Ref) : Option Commit :=
   h.ref? r >>= h.commit?
 
-/-- A slug is fresh when no task branch, retired or explored ref uses it
+/-- A task name is fresh when no task branch, retired or explored ref uses it
 (§8.1, §9's plan row). -/
-def fresh (refs : List Ref) (s : Slug) : Bool :=
+def fresh (refs : List Ref) (s : TaskName) : Bool :=
   refs.all fun
     | .task t | .retired t | .explored t => t != s
     | _ => true
@@ -258,7 +258,7 @@ inductive Reason
   | scope
   /-- A finish whose run set fails (§6.6). -/
   | suite
-  /-- An invalid plan or replan: bad slug, bad dependency, cycle. -/
+  /-- An invalid plan or replan: bad task name, bad dependency, cycle. -/
   | plan
   /-- A post whose task check passes, or whose dependencies are unmet. -/
   | post
@@ -300,7 +300,7 @@ def _root_.Dashboard.StrikeLimits.limit (l : StrikeLimits) : Reason → Nat
 -- ---------------------------------------------------------------------------
 
 /-- The pinned files and their blobs at launch: a tree, the same map
-`refs/dashboard/pins/<slug>` yields. A worker commit keeps each present
+`refs/dashboard/pins/<task>` yields. A worker commit keeps each present
 and equal. Stage 3 computes it from the manifest. -/
 abbrev Pins := Tree
 
@@ -370,10 +370,10 @@ end Oracles
 -- The decoder: git names to the model's values
 -- ---------------------------------------------------------------------------
 
-/-- The slug grammar (§8.1): a lowercase letter or digit, then lowercase
+/-- The task name grammar (§8.1): a lowercase letter or digit, then lowercase
 letters, digits and `-`. Its alphabet holds no `.` and no `/`, so every
 decode below is unambiguous. -/
-def validSlug (s : String) : Bool :=
+def validTaskName (s : String) : Bool :=
   match s.toList with
   | c :: cs => (c.isLower || c.isDigit) && cs.all fun c => c.isLower || c.isDigit || c == '-'
   | [] => false
@@ -382,20 +382,20 @@ def validSlug (s : String) : Bool :=
 def canonNat? (s : String) : Option Nat :=
   s.toNat?.filter (toString · == s)
 
-def slug? (s : String) : Option Slug :=
-  if validSlug s then some ⟨s⟩ else none
+def taskName? (s : String) : Option TaskName :=
+  if validTaskName s then some ⟨s⟩ else none
 
 namespace Path
 
 def encodeSegs : Path → List String
   | .roadmap => ["tasks", "Roadmap.lean"]
   | .prompts => ["prompts.kdl"]
-  | .taskDecl s => ["tasks", s.name, "Task.lean"]
-  | .prompt s => ["tasks", s.name, "prompt.md"]
-  | .review s n => ["tasks", s.name, "reviews", s!"r{n}.md"]
-  | .taskFile s rel => "tasks" :: s.name :: rel
-  | .tests s => ["architecture", "Tests", s.name ++ ".lean"]
-  | .workerTests s => ["architecture", "Tests", s.name ++ ".worker.lean"]
+  | .taskDecl s => ["tasks", s.text, "Task.lean"]
+  | .prompt s => ["tasks", s.text, "prompt.md"]
+  | .review s n => ["tasks", s.text, "reviews", s!"r{n}.md"]
+  | .taskFile s rel => "tasks" :: s.text :: rel
+  | .tests s => ["architecture", "Tests", s.text ++ ".lean"]
+  | .workerTests s => ["architecture", "Tests", s.text ++ ".worker.lean"]
   | .arch rel => "architecture" :: rel
   | .other rel => rel
 
@@ -408,8 +408,8 @@ def reviewRound? (f : String) : Option Nat :=
 
 /-- `x.lean` or `x.worker.lean` under `architecture/Tests/`. -/
 def testsFile? (f : String) : Option Path :=
-  if f.endsWith ".worker.lean" then (slug? (f.dropEnd 12).toString).map .workerTests
-  else if f.endsWith ".lean" then (slug? (f.dropEnd 5).toString).map .tests
+  if f.endsWith ".worker.lean" then (taskName? (f.dropEnd 12).toString).map .workerTests
+  else if f.endsWith ".lean" then (taskName? (f.dropEnd 5).toString).map .tests
   else none
 
 /-- Total: a path outside every role is `.other`, a malformed name under
@@ -418,7 +418,7 @@ def decodeSegs : List String → Path
   | ["tasks", "Roadmap.lean"] => .roadmap
   | ["prompts.kdl"] => .prompts
   | "tasks" :: s :: rel@(_ :: _) =>
-    match slug? s, rel with
+    match taskName? s, rel with
     | some s, ["Task.lean"] => .taskDecl s
     | some s, ["prompt.md"] => .prompt s
     | some s, ["reviews", f] => match reviewRound? f with
@@ -442,8 +442,8 @@ def Tree.ofList (fs : List (Path × Blob)) : Tree :=
 
 /-- Why a ref name stays outside the model. -/
 inductive NameError
-  /-- A task branch whose slug breaks the grammar: §10's `plan` rejection. -/
-  | malformed (slug : String)
+  /-- A task branch whose name breaks the grammar: §10's `plan` rejection. -/
+  | malformed (name : String)
   /-- A ref the player neither writes nor reads. -/
   | foreign
   deriving Repr, DecidableEq, Inhabited
@@ -456,10 +456,10 @@ namespace Owner
 
 def encode : Owner → String
   | .main => "_main"
-  | .task s => s.name
+  | .task s => s.text
 
 def decode? (s : String) : Option Owner :=
-  if s == "_main" then some .main else (slug? s).map .task
+  if s == "_main" then some .main else (taskName? s).map .task
 
 end Owner
 
@@ -494,48 +494,48 @@ namespace Ref
 
 def encodeSegs : Ref → List String
   | .main => ["refs", "heads", "main"]
-  | .task s => ["refs", "heads", "task", s.name]
-  | .retired s => ["refs", "retired", s.name]
-  | .explored s => ["refs", "explored", s.name]
+  | .task s => ["refs", "heads", "task", s.text]
+  | .retired s => ["refs", "retired", s.text]
+  | .explored s => ["refs", "explored", s.text]
   | .ledger k o n => ["refs", k.encode, o.encode, toString n]
   | .incoming .directorMain => ["refs", "incoming", "director", "main"]
-  | .incoming (.directorTask s) => ["refs", "incoming", "director", "task", s.name]
-  | .incoming (.worker s) => ["refs", "incoming", "worker", s.name]
-  | .incoming (.foreman s) => ["refs", "incoming", "foreman", s.name]
-  | .dashboard k s => ["refs", "dashboard", k.encode, s.name]
-  | .escalationCleared s n => ["refs", "dashboard", "escalation-cleared", s.name, toString n]
+  | .incoming (.directorTask s) => ["refs", "incoming", "director", "task", s.text]
+  | .incoming (.worker s) => ["refs", "incoming", "worker", s.text]
+  | .incoming (.foreman s) => ["refs", "incoming", "foreman", s.text]
+  | .dashboard k s => ["refs", "dashboard", k.encode, s.text]
+  | .escalationCleared s n => ["refs", "dashboard", "escalation-cleared", s.text, toString n]
   | .test id => ["refs", "dashboard", "test", id]
   | .queue id => ["refs", "dashboard", "queue", id]
   | .note k => ["refs", "notes", k.encode]
 
 def encode (r : Ref) : String := "/".intercalate r.encodeSegs
 
-/-- A slug where the hub holds only well-formed ones. -/
-def slugE (s : String) : Except NameError Slug :=
-  match slug? s with
+/-- A task name where the hub holds only well-formed ones. -/
+def taskNameE (s : String) : Except NameError TaskName :=
+  match taskName? s with
   | some s => .ok s
   | none => .error .foreign
 
 def decodeSegs : List String → Except NameError Ref
   | ["refs", "heads", "main"] => .ok .main
-  | ["refs", "heads", "task", s] => match slug? s with
+  | ["refs", "heads", "task", s] => match taskName? s with
     | some s => .ok (.task s)
     | none => .error (.malformed s)
-  | ["refs", "retired", s] => .retired <$> slugE s
-  | ["refs", "explored", s] => .explored <$> slugE s
+  | ["refs", "retired", s] => .retired <$> taskNameE s
+  | ["refs", "explored", s] => .explored <$> taskNameE s
   | ["refs", "incoming", "director", "main"] => .ok (.incoming .directorMain)
-  | ["refs", "incoming", "director", "task", s] => match slug? s with
+  | ["refs", "incoming", "director", "task", s] => match taskName? s with
     | some s => .ok (.incoming (.directorTask s))
     | none => .error (.malformed s)
-  | ["refs", "incoming", "worker", s] => (.incoming ∘ .worker) <$> slugE s
-  | ["refs", "incoming", "foreman", s] => (.incoming ∘ .foreman) <$> slugE s
+  | ["refs", "incoming", "worker", s] => (.incoming ∘ .worker) <$> taskNameE s
+  | ["refs", "incoming", "foreman", s] => (.incoming ∘ .foreman) <$> taskNameE s
   | ["refs", "dashboard", "escalation-cleared", s, n] => match canonNat? n with
-    | some n => (.escalationCleared · n) <$> slugE s
+    | some n => (.escalationCleared · n) <$> taskNameE s
     | none => .error .foreign
   | ["refs", "dashboard", "test", id] => if id.isEmpty then .error .foreign else .ok (.test id)
   | ["refs", "dashboard", "queue", id] => if id.isEmpty then .error .foreign else .ok (.queue id)
   | ["refs", "dashboard", k, s] => match DashKind.all.find? (·.encode == k) with
-    | some k => .dashboard k <$> slugE s
+    | some k => .dashboard k <$> taskNameE s
     | none => .error .foreign
   | ["refs", "notes", k] => match NoteKind.all.find? (·.encode == k) with
     | some k => .ok (.note k)

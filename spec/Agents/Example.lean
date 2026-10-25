@@ -32,7 +32,7 @@ def owns (_ : Role) (rev : Revision) : Option Reason :=
 
 def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns⟩
 def lim : Limits := {}
-def p : Plan := { slug := ⟨"a"⟩ }
+def p : Plan := { name := ⟨"a"⟩ }
 def g : Planner.Goal := .fromOperator "ship a"
 
 /-- Each commit pushed by its author. -/
@@ -240,7 +240,7 @@ the log, and `d1` is refused, so the planner still designs.
 
 (vi) A doubt continued as another task.
 
-    example : Goal lim o (honest [.continue { slug := ⟨"b"⟩ }, .unsure "?", .plan p]) :=
+    example : Goal lim o (honest [.continue { name := ⟨"b"⟩ }, .unsure "?", .plan p]) :=
       .commit (.commit (.commit .empty (.plan p)) (.postUnsure "?")) (.continue _ rfl (by decide))
 
     error: Application type mismatch: The argument
@@ -248,7 +248,7 @@ the log, and `d1` is refused, so the planner still designs.
     has type
       ?m.37 = ?m.37
     but is expected to have type
-      { slug := { name := "b" } }.slug = { plan := p, round := … }.plan.slug
+      { name := { text := "b" } }.name = { plan := p, round := … }.plan.name
 
 (vii) A trim off the tip: `x` sits on no commit, the tip is `sub`.
 

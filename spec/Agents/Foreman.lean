@@ -103,11 +103,11 @@ theorem dropped_is_final : Step (.dropped c) t → False := by
 
 -- The scope ------------------------------------------------------------------
 
-/-- The task's checks: `architecture/Tests/<slug>.lean`. -/
-def testsFile (s : Slug) : String := s!"architecture/Tests/{s.name}.lean"
+/-- The task's checks: `architecture/Tests/<task>.lean`. -/
+def testsFile (s : TaskName) : String := s!"architecture/Tests/{s.text}.lean"
 
-/-- The task's plan: `tasks/<slug>/Task.lean`, the planner's. -/
-def taskFile (s : Slug) : String := s!"tasks/{s.name}/Task.lean"
+/-- The task's plan: `tasks/<task>/Task.lean`, the planner's. -/
+def taskFile (s : TaskName) : String := s!"tasks/{s.text}/Task.lean"
 
 /-- An API's IDL file. -/
 def apiFile (a : Api) : String := s!"architecture/Apis/{a.name}.lean"
@@ -127,11 +127,11 @@ manifest is `m`, with the roadmap's `lockFiles`: the task's checks file,
 the task directory, the run set's check files, the APIs with both ends in
 `cs` and their files, the frames of `cs`, the fixtures they use, the
 suite's `test_paths` and the lock files. `inBounds` takes `Task.lean` out. -/
-def writable (m : Manifest) (lockFiles : List String) (s : Slug) (cs : List Component) :
+def writable (m : Manifest) (lockFiles : List String) (s : TaskName) (cs : List Component) :
     List String :=
   let apis := m.apis.filter fun a => names cs a.generator && names cs a.consumer
   let mods := cs.filterMap fun | .ofModule md => some md.name | .ofRoot _ => none
-  [testsFile s, s!"tasks/{s.name}"] ++
+  [testsFile s, s!"tasks/{s.text}"] ++
   (impacted m.checks cs).flatMap (·.files) ++
   apis.flatMap (fun a => apiFile a :: a.paths) ++
   mods.map frameFile ++
@@ -142,7 +142,7 @@ def writable (m : Manifest) (lockFiles : List String) (s : Slug) (cs : List Comp
 /-- Whether a path a foreman commit changes lies in its scope. `added`: the
 commit creates the path. `own` are the checks of the task's checks file at
 that commit: a new file under their `files` is in scope too. -/
-def inBounds (m : Manifest) (lockFiles : List String) (s : Slug) (cs : List Component)
+def inBounds (m : Manifest) (lockFiles : List String) (s : TaskName) (cs : List Component)
     (own : List Check) (path : String) (added : Bool) : Bool :=
   !(path == taskFile s) &&
     (under path (writable m lockFiles s cs) || (added && under path (own.flatMap (·.files))))

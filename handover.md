@@ -88,7 +88,9 @@ after it. Bring it under the hub log:
   architect's paths.
 - Naming, for the operator: `Incoming` was to become `Work`, and the hub log's `Work` is
   the task's live work; the lakefile names the library `Player` and calls it "the model".
-- Proposed ref spelling: `refs/work/<role>/<owner>` with owner `_main` or a slug (refspec
+- `Slug` is `TaskName` in Lean (operator, 2026-10-25); Rust still says `slug` (1,634
+  uses in `src/`) and follows when items 3 and 4 touch those files.
+- Proposed ref spelling: `refs/work/<role>/<owner>` with owner `_main` or a task name (refspec
   `+refs/heads/task/*:refs/work/planner/*`); `refs/incoming` sits on 11 lines of
   `src/player.rs` (1674–1702, 1949–1952, 4848–4862, 5332).
 - Rust stores some facts twice (`src/records.rs`): rejections (ref and note,
@@ -116,7 +118,7 @@ Open points:
 - Interrupts (pause, questions to the foreman): a request served in any live phase. A
   probe of pause over the hub log cost ~110 errors over ~8 proofs; every match over
   `Phase` names each constructor, so a new phase shows every place it reaches.
-- The foreman's reply file: `tasks/<slug>/contests/c<N>.md` today (`prompts.kdl:423`),
+- The foreman's reply file: `tasks/<task>/contests/c<N>.md` today (`prompts.kdl:423`),
   `replies/c<N>.md` proposed (readers took it for the worker's contest).
 - Limits with no roadmap key yet: `continues`, `conflicts`, `proposals`, `needs`
   (`HubLog.Limits`).
@@ -148,9 +150,9 @@ The director becomes the architect and the planner, as in `Kernel.Role`:
 ### 4. The tasks package in Rust (decision 6)
 
 `roadmap.toml` and `tasks/<slug>/task.toml` become `tasks/Roadmap.lean` and
-`tasks/<slug>/Task.lean` (types built: `Planner.Types`). Missing: the `task … where`
+`tasks/<task>/Task.lean` (types built: `Planner.Types`). Missing: the `task … where`
 syntax, the exporter, the runner (each task module listed in `roots`, `«gamma-x».Task`
-for a slug with `-`), and the player's readers. With it:
+for a task name with `-`), and the player's readers. With it:
 
 - `TaskConfig.modules` and the `task.toml` key become `components`.
 - `config::Sandbox` (`enabled`, `network` booleans, `config.rs:59`) takes the Lean shape
@@ -160,7 +162,7 @@ for a slug with `-`), and the player's readers. With it:
 
 ### 5. Foreman with several workers (frames stage, operator, 2026-10-24)
 
-- `Work.worker` gains a worker id beside the slug.
+- `Work.worker` gains a worker id beside the task name.
 - Strikes and escalation count per worker: a ledger owner is `_main`, a task, or a task's
   worker; `StrikeLimits` apply per worker.
 - A worker at its strike limit goes to the foreman, which relaunches it or hands its piece
