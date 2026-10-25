@@ -108,8 +108,9 @@ structure Push where
 abbrev Log := List Push
 
 /-- What the hub reads a commit through. `base`: `main` when the goal
-starts. `parents rev`: the commits `rev` sits on, as git records them. `failing rev`: the checks
-of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
+starts. `parents rev`: the commits `rev` sits on, as git records them. `runSet rev`: the
+run set at `rev`, the checks a task posted at `rev` is weighed against (spec §6.6). `failing
+rev`: the checks of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
 `main`. `archOk rev`: the architect's design at `rev` passes `confine`
 and `elaborate` (spec §5 "`main` is player-only", `arch check`), or the
 rejection they give. `owns r rev`: how `rev`, pushed by `r`, leaves `r`'s
@@ -124,6 +125,7 @@ structure Oracles where
   merge : Revision → Revision → Merge
   archOk : Revision → Except Staged.Rejection Unit
   owns : Role → Revision → Option Staged.Trespass
+  runSet : Revision → List String := fun _ => []
 
 /-- The hub's limits; `strikes` is the roadmap's `[limits.strikes]`. Open:
 `continues`, `conflicts`, `proposals` and `needs` have no roadmap key yet. -/
@@ -434,7 +436,7 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
   | .posting pl h, .post => match Commit.refusal o p.rev .post with
     | some r =>
       strike lim s r (.posting pl h) (.stopping ⟨pl, s.rounds⟩ p.rev (.strikes r) h.isSome)
-    | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h⟩, s.rounds⟩
+    | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h, o.runSet p.rev⟩, s.rounds⟩
   | .posting pl h, .unsure why => .doubting ⟨pl, s.rounds⟩ why h
   | .posting pl h, _ => .posting pl h
   | .serving w, .submit => match Commit.refusal o p.rev .submit with

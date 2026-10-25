@@ -31,7 +31,7 @@ the worker, a scope strike. -/
 def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
   if rev = "out" then some (.writtenByNobody r [.other ["out"]]) else none
 
-def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns⟩
+def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns, fun _ => []⟩
 def lim : Limits := {}
 def p : Plan := { name := ⟨"a"⟩ }
 def g : Planner.Goal := .fromOperator "ship a"
@@ -77,7 +77,7 @@ def brokenLoop : Goal lim o brokenLog :=
 /-- After `m1`, the worker builds again, in the same round, against what
 broke, and `main` stays. -/
 example : workerView lim o (brokenLog.drop 3) =
-    some (.building ⟨p, "post", "main0", ["u"], []⟩ 0) := rfl
+    some (.building ⟨p, "post", "main0", ["u"], [], []⟩ 0) := rfl
 example : (status lim o (brokenLog.drop 3)).main = "main0" := rfl
 example : (status lim o brokenLog).spent.strikes.suite = 1 := rfl
 example : workerView lim o brokenLog = some .accepted := rfl
@@ -92,7 +92,7 @@ def scopeLog : Log := honest [("out", .submit), ("post", .post), ("plan", .plan 
 def scope : Goal lim o scopeLog :=
   .commit (.commit (.commit .empty (.plan "plan" p)) (.post "post")) (.submit "out")
 
-example : workerView lim o scopeLog = some (.building ⟨p, "post", "main0", ["t"], []⟩ 0) := rfl
+example : workerView lim o scopeLog = some (.building ⟨p, "post", "main0", ["t"], [], []⟩ 0) := rfl
 example : (status lim o scopeLog).spent.strikes.scope = 1 := rfl
 
 /-- After the break, the worker is the one role that acts. -/
@@ -284,7 +284,7 @@ is at the recommendation `rec`.
 (viii) After the break, the worker builds against the post's `t`.
 
     example : workerView lim o (brokenLog.drop 3) =
-        some (.building ⟨p, "post", "main0", ["t"], []⟩ 0) := rfl
+        some (.building ⟨p, "post", "main0", ["t"], [], []⟩ 0) := rfl
 
     error: Type mismatch
       rfl

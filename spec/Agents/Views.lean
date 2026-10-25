@@ -94,7 +94,7 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
       · exact .inl ⟨by simp [Machine.isStart, Worker.Live.isStart, ok.rounds rfl]⟩
-      · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, m, o.failing rev, w.job.notes⟩)))
+      · exact .inl (Steps.one (.answer (.restarted ⟨p, rev, m, o.failing rev, w.job.notes, o.runSet rev⟩)))
     · simp only [strike]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
@@ -105,17 +105,17 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
   | @submit w s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
-    · exact .inl (Steps.one (.move (.submit rev)))
+    · exact .inl (Worker.submitThen .stay)
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
-      · exact .inl (Steps.two (.move (.submit rev)) (.answer (.refused r (left lim s r))))
-      · exact .inl (Steps.two (.move (.submit rev)) (.answer (.dropped (.strikes r))))
+      · exact .inl (Worker.submitThen (rev := rev) (.one (.answer (.refused r (left lim s r)))))
+      · exact .inl (Worker.submitThen (rev := rev) (.one (.answer (.dropped (.strikes r)))))
   | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
-    · exact .inl (Steps.one (.move (.contest t why)))
-    · exact .inl (Steps.two (.move (.contest t why)) (.answer (.dropped .contestRounds)))
-  | block rev why => exact .inl (Steps.two (.move (.block why)) (.answer (.dropped .blocked)))
+    · exact .inl (Steps.one (.move (.contest t why) rfl))
+    · exact .inl (Steps.two (.move (.contest t why) rfl) (.answer (.dropped .contestRounds)))
+  | block rev why => exact .inl (Steps.two (.move (.block why) rfl) (.answer (.dropped .blocked)))
   | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
