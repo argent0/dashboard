@@ -137,10 +137,10 @@ Then:
 
 Recommended order A, B, C:
 
-- **A. The Rust mapping**: a table of each function in `fsm.rs`, `player.rs`, `report.rs`
-  and `records::foreman_scope_at` beside the machine, oracle or theorem covering it, and
-  what is missing on either side. A read, no code. The Rust player runs many tasks on one
-  `main`, so A shows what B must cover.
+- **A. Rust follows Lean**: `rust-mapping.md` maps every function of `fsm.rs`,
+  `player.rs`, `report.rs` and `records::foreman_scope_at` to its Lean counterpart; its
+  §7 lists the divergences D1–D14, each a Rust change or an operator decision. Pending:
+  the operator's calls on D1, D5, D6, D8, D9, D12; then the Rust changes.
 - **B. A log of many goals and the operator**: `main` moves under a goal, so the free
   re-pin of a broken landing goes live (`Ok.base` goes, the fuel gains a term for it);
   fuel per goal; the operator as a role (`Question.goal` and `Goal.replan` gain a source).
