@@ -29,3 +29,7 @@ merges or retires work, and renders a status derived purely from the hub. Greenf
 1. Single source of truth: The source code. That is not "the comments in the source code".
 2. Documentation is built from the code.
 3. Source code -> Source code comments -> Documentation
+
+## Lean code smells
+
+1. **A type with too many constructors**: Should we split the process into more parts?
