@@ -11,7 +11,7 @@ the targets it touches, `scripts/e2e.sh` when the ref layout changes, and one co
 through the `commit` skill (2 lines, 60 chars each).
 
 Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `Hub.lean`),
-`spec/Player.lean`, `spec/Staged.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md`
+`spec/Player.lean` (with `spec/Player/`), `spec/Staged.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md`
 and `architect-v3.md` as reference for what is still unported.
 
 ## Jargon
@@ -19,7 +19,7 @@ and `architect-v3.md` as reference for what is still unported.
 - **Hub log**: the shape of the hub (decision 12, built in `spec/Agents/`). A goal is a
   log of commits, each pushed by one of four roles; `Phase`, `Allowed` and `Spent` are the
   hub's rules; each role's state is a view of the log.
-- **Git layer**: `spec/Player.lean`, the hub as git stores it: `Path`, `Tree`, `Blob`,
+- **Git layer**: `spec/Player/`, one file per stage that reads it, the hub as git stores it: `Path`, `Tree`, `Blob`,
   `Commit`, `Ref`, ledgers, task records, note kinds, their spellings, the decoders, and the
   tree oracles `arch` and `plan` with their locality theorems. It sits under the hub log
   (operator, 2026-10-25).
@@ -67,7 +67,7 @@ and `architect-v3.md` as reference for what is still unported.
 
 ### 1. The git layer under the hub log (operator, 2026-10-25)
 
-Bring `spec/Player.lean` under the hub log. Next:
+Bring `spec/Player/` under the hub log. Next:
 
 - **The staged verification, what is left.** The stages and their failures are in
   `spec/Staged.lean` and `spec/Staged/Rejection.lean`; the hub log reads `Trespass` and
