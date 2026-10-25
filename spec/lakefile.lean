@@ -7,6 +7,9 @@ architecture (handover.md), one library per domain. `Architect` and
 `Planner` hold what a director writes with; `dashboard arch gen` vendors
 `Architect`, `Architect.*` and `Planner.Types` into a project under these
 same module names. `Player` is the model, importing their data alone.
+`Staged` is the player's verification of a pushed commit, in eight stages:
+its failures (`Staged.Rejection`) sit under the hub log (`Agents`), which
+reads them, and its stages (`Staged`) over it.
 -/
 package spec
 
@@ -25,3 +28,7 @@ lean_lib Player where
 @[default_target]
 lean_lib Agents where
   globs := #[.submodules `Agents]
+
+@[default_target]
+lean_lib Staged where
+  globs := #[.andSubmodules `Staged]

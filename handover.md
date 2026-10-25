@@ -11,7 +11,7 @@ the targets it touches, `scripts/e2e.sh` when the ref layout changes, and one co
 through the `commit` skill (2 lines, 60 chars each).
 
 Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `Hub.lean`),
-`spec/Player.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md`
+`spec/Player.lean`, `spec/Staged.lean`, `spec/Architect/Rules.lean`, `src/lean.rs`, `open-issues.md`; `spec.md`
 and `architect-v3.md` as reference for what is still unported.
 
 ## Jargon
@@ -69,28 +69,31 @@ and `architect-v3.md` as reference for what is still unported.
 
 Bring `spec/Player.lean` under the hub log. Next:
 
-- **The `Reason` fold becomes the staged verification.** The player goes from a pushed
-  commit to a verdict in one step; that pressure flattens `Reason` (13 and 6 constructors,
-  docstrings joining two failures with "or") and shapes `Path` as a static ownership map.
-  Three blind designs agreed on eight stages, each taking the previous one's output with its
-  own failure type: `identify`, `trace`, `recognize`, `admit`, `confine`, `elaborate`,
-  `weigh`, `land`; `Rejection.cost` maps each failure to `strike r | wait | ignore`. The
-  merged probe is `probes/staged/Staged.lean` (git-excluded, local), waiting on the
-  operator's read. Open points, for the operator:
-  - A broken landing strikes `suite` in `Hub.lean`, `accept` in spec §11.
-  - A trim's stray paths strike `accept` in Rust, `ownership` in the probe.
-  - A worker's empty commit with no marker strikes `suite` in Rust, `ownership` in the probe.
-  - `othersTurn` costs nothing in the probe; one design struck `ownership`; the spec is
-    silent.
-  - Renames blind readers asked for: `HubLog.Commit` → `Transition`, `drop` → `retire`,
-    `Limits.needs` (clashes with "asks").
+- **The staged verification, what is left.** The stages and their failures are in
+  `spec/Staged.lean` and `spec/Staged/Rejection.lean`; the hub log reads `Trespass` and
+  `Rejection` through its oracles and strikes through `cost`. Pending:
+  - The operator decides the `Open:` lines there: a broken landing (`suite` or
+    `accept`), a trim's stray paths, a worker's empty commit, `othersTurn`'s cost, and
+    the renames `HubLog.Commit` → `Transition`, `drop` → `retire`, `Limits.needs`.
+  - `HubLog.land` and `Spent.land` keep their own four outcomes; reading
+    `Staged.Landing` reshapes the `split`s in `Views` and `Bounded`. Best done with the
+    landing decision above.
+  - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (13) once `Spec.Reason` sits
+    under `Kernel` (`Cause.strikes` holds a reason, and `Player` imports `Kernel`). The
+    spelled-out bound in `Bounded.lean` then grows to 13 strike limits.
+  - `HubLog.Allowed` and `Staged.admit` stay two readings of one rule, tied by
+    `phaseTakes_of_allowed`; `OutOfTurn` has no counterpart in the hub log.
+  - `writers` reads stand-ins (`pins`, `scope`, `foremanBounds`, `rideAlong`) until the
+    `Path` split gives it the manifest. `recognize` reads a planner commit with no
+    `tasks/<task>/` path as a trim; Rust's `is_trim` looks at the sender's task alone.
+  - The Rust player (`src/player.rs`) follows the stages, one stage per function.
 - **`Path` splits by concern.** Today one type holds the spelling, the package, the task
   and the part a file plays; its catch-alls alias the specific constructors, so
   `decode (encode p) = p` fails and a `Tree` can hold one git file under two keys. Proposed:
   `Path` as plain segments (the `Tree` key, shared with `Agents/` in place of `String`), a
-  `Slot` for files whose part their spelling fixes, and one `writers` map that pins, scope,
-  `Foreman.inBounds`, `directorMainOk` and `isTrim` all read (pins are the foreman's
-  territory seen from the worker). Module name proposed: `Layout`.
+  `Slot` for files whose part their spelling fixes; `Staged.writers` then reads pins,
+  scope and `Foreman.inBounds` from it (pins are the foreman's territory seen from the
+  worker). Module name proposed: `Layout`.
 
 Then:
 
@@ -102,9 +105,9 @@ Then:
   and `owns` read the manifest through `arch`, so the locality theorems
   (`arch_of_tasks_only`, `plan_of_rest`) reach the hub log.
 - `main` takes commits from the architect (`architecture/`, `prompts.kdl`) and the planner
-  (`tasks/Roadmap.lean`): `directorMainOk` splits into `architectMainOk` and
-  `plannerMainOk`. Tension: `docs_paths` lives in `tasks/Roadmap.lean` and decides the
-  architect's paths.
+  (`tasks/Roadmap.lean`): `Staged.writers` on `main` names the two apart, and Rust's
+  `path_allowed` follows. Tension: `docs_paths` lives in `tasks/Roadmap.lean` and decides
+  the planner's paths.
 - Naming, for the operator: `incoming` or `pushed` for the holding refs (two blind
   readers found `Incoming` clear); the library `Player` and its "the model" label, proposed
   `Git` (`spec/Git.lean`), "the hub as git stores it, under the hub log".

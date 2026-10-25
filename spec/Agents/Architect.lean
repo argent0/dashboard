@@ -1,4 +1,5 @@
 import Agents.Kernel
+import Staged.Rejection
 
 /-!
 The architect's work. It designs the architecture on `main`: components,
@@ -27,8 +28,9 @@ inductive State
   | designed (q : Question) (rev : Revision)
   /-- Declined, with why. An end. -/
   | declined (q : Question) (why : String)
-  /-- The hub refused the last proposal it judges, for `r`. An end. -/
-  | refused (q : Question) (r : Reason)
+  /-- The hub refused the last proposal it judges with `r` (`confine` or
+  `elaborate`, spec §5, architect-v3). An end. -/
+  | refused (q : Question) (r : Staged.Rejection)
 
 variable (maxProposals : Nat)
 
@@ -37,10 +39,10 @@ inductive Step : State → State → Type
   | propose {q n} (rev : Revision) : Step (.asked q n) (.proposing q n rev)
   | accepted {q n rev} : Step (.proposing q n rev) (.designed q rev)
   /-- Refused, with proposals left: design again. -/
-  | refusedAgain {q n rev} (r : Reason) (h : n + 1 < maxProposals) :
+  | refusedAgain {q n rev} (r : Staged.Rejection) (h : n + 1 < maxProposals) :
       Step (.proposing q n rev) (.asked q (n + 1))
   /-- Refused, with no proposal left. -/
-  | refusedLast {q n rev} (r : Reason) (h : maxProposals ≤ n + 1) :
+  | refusedLast {q n rev} (r : Staged.Rejection) (h : maxProposals ≤ n + 1) :
       Step (.proposing q n rev) (.refused q r)
   | decline {q n} (why : String) : Step (.asked q n) (.declined q why)
 

@@ -320,8 +320,9 @@ structure Plan where
   deriving Repr, DecidableEq, Inhabited
 
 /-- The oracles for elaborating a tree's packages and exporting them, with
-their stated assumptions. A failing `arch` is an `ownership` rejection, a
-failing `plan` a `plan` one. -/
+their stated assumptions. `Staged.elaborate` reads them: a failure is a
+`Staged.Malformed`, whose cost (`Staged.Rejection.cost`) is `ownership` for
+`arch` and `plan` for `plan`. -/
 structure Oracles where
   arch : Tree → Except String Manifest
   plan : Tree → Except String Plan
@@ -441,18 +442,15 @@ def Tree.ofList (fs : List (Path × Blob)) : Tree :=
   let sorted := fs.mergeSort fun a b => decide (a.1.encode ≤ b.1.encode)
   ⟨sorted.foldr (fun f acc => if acc.any (·.1 == f.1) then acc else f :: acc) []⟩
 
-/-- Why a ref name stays outside the model. -/
+/-- Why a ref name stays outside the model (§8.1). -/
 inductive NameError
   /-- A task branch, or the planner's fetched one, whose name breaks the
-  grammar: §10's `plan` rejection. -/
+  grammar (§8.1): `Staged.identify` reads it as `Staged.Misnamed`, whose cost
+  is §10's `plan` strike. -/
   | malformed (name : String)
   /-- A ref the player neither writes nor reads. -/
   | foreign
   deriving Repr, DecidableEq, Inhabited
-
-def NameError.reason? : NameError → Option Reason
-  | .malformed _ => some .plan
-  | .foreign => none
 
 namespace Owner
 

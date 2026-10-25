@@ -1,4 +1,5 @@
 import Agents.Kernel
+import Staged.Rejection
 
 /-!
 The planner's work. It starts with something to plan: a goal, or a
@@ -22,8 +23,9 @@ inductive Goal
 inductive Answer
   /-- `rev` is on `main`. -/
   | designed (what : String) (rev : Revision)
-  /-- The hub refused its last proposal, for `r`. -/
-  | refused (what : String) (r : Reason)
+  /-- The hub refused its last proposal with `r`: `confine` or `elaborate`
+  rejected it (spec §5, architect-v3). -/
+  | refused (what : String) (r : Staged.Rejection)
   | declined (what : String) (why : String)
 
 /-- What the hub reports about a running plan. -/
@@ -92,7 +94,8 @@ inductive Step : State → State → Type
   /-- The architect answered: designed, refused, or declined. -/
   | designed {g w hs} (rev : Revision) :
       Step (.designing g w hs) (.toPlan g (hs ++ [.designed w rev]))
-  | refused {g w hs} (r : Reason) : Step (.designing g w hs) (.toPlan g (hs ++ [.refused w r]))
+  | refused {g w hs} (r : Staged.Rejection) :
+      Step (.designing g w hs) (.toPlan g (hs ++ [.refused w r]))
   | declined {g w hs} (why : String) :
       Step (.designing g w hs) (.toPlan g (hs ++ [.declined w why]))
   | plan {g hs} (p : Plan) : Step (.toPlan g hs) (.running g p)

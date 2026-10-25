@@ -2,6 +2,7 @@ import Agents.Planner
 import Agents.Architect
 import Agents.Foreman
 import Agents.Worker
+import Staged.Rejection
 
 /-!
 The hub of one goal (decision 12). Every event of the loop is a commit to
@@ -14,11 +15,15 @@ effect into where the goal stands, the architect's answers, `main`, and
 the counters (spec §10). A commit is legal when its author may make it at
 the status of the log before it (`Allowed`): the role that pushes it, a
 design on `main`, a trim on the tip, a resolution of the recorded merge,
-a continuation of the same task. Its effect then reads the oracles: a
-commit outside its author's paths, a post whose tests pass, a submission
-that fails the run set and a send-back whose test passes are refused for a
-strike (`Commit.refusal`); a landing merges onto `main` through `merge`;
-a proposal passes `archOk` or is refused. Past a limit, the effect is the
+a continuation of the same task. Its effect then reads the oracles
+through two stages of the staged verification (`Staged.lean`): `confine`,
+a commit outside its author's paths (`owns`, a `Staged.Trespass`), and
+`weigh`, a post whose tests pass, a submission that fails the run set and
+a send-back whose test passes (`failing`, a `Staged.Counterevidence`).
+`Commit.rejection` is what they find, and `Commit.refusal` the strike it
+costs, through `Staged.Rejection.cost`. A landing merges onto `main`
+through `merge`; a proposal passes `archOk` or is refused with the
+rejection `confine` or `elaborate` gives. Past a limit, the effect is the
 stop. `Hub Legal l` is a legal log: each commit is legal at the log before
 it. Each role's state is a view of it (`Agents/Views.lean`).
 -/
@@ -31,7 +36,10 @@ inductive Merge
   | onto (merge : Revision)
   | conflict (paths : List String)
 
-/-- A commit to the hub of one goal. -/
+/-- A commit to the hub of one goal: what it asks of the hub (spec §9).
+
+Open: readers asked to rename `HubLog.Commit` → `Transition` (as
+`Staged.Transition` reads it) and `drop` → `retire` (spec §9's word). -/
 inductive Commit
   -- the planner's
   /-- Names a need to the architect. -/
@@ -80,19 +88,20 @@ abbrev Log := List Push
 /-- What the hub reads a commit through. `base`: `main` when the goal
 starts. `parents rev`: the commits `rev` sits on. `failing rev`: the checks
 of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
-`main`. `archOk rev`: `arch check` and the ownership rules at `rev`.
-`owns r rev`: the reason `rev`, pushed by `r`, leaves `r`'s paths, if it
-does (spec §5, §8.3, §17): the foreman's `Foreman.inBounds`, the worker's
-pins (`pins`) and scope (`scope`), the planner's trim and resolution
-(`ownership`). Open: these path rules become rules over the tree in
-stage 3. -/
+`main`. `archOk rev`: the architect's design at `rev` passes `confine`
+and `elaborate` (spec §5 "`main` is player-only", `arch check`), or the
+rejection they give. `owns r rev`: how `rev`, pushed by `r`, leaves `r`'s
+paths, if it does: `confine`'s `Staged.Trespass` over `Staged.writers`
+(spec §5 "Path ownership", §8.3, §17), whose cost is the worker's `pins`
+and `scope` and the others' `ownership`. Open: these path rules become
+rules over the tree when the hub log's oracles meet the git layer's. -/
 structure Oracles where
   base : Revision
   parents : Revision → List Revision
   failing : Revision → List String
   merge : Revision → Revision → Merge
-  archOk : Revision → Except Reason Unit
-  owns : Role → Revision → Option Reason
+  archOk : Revision → Except Staged.Rejection Unit
+  owns : Role → Revision → Option Staged.Trespass
 
 /-- The hub's limits; `strikes` is the roadmap's `[limits.strikes]`. Open:
 `continues`, `conflicts`, `proposals` and `needs` have no roadmap key yet. -/
@@ -109,7 +118,9 @@ structure Limits where
   conflicts : Nat := 2
   /-- Proposals judged per architect question. -/
   proposals : Nat := 3
-  /-- Questions to the architect per goal. -/
+  /-- Questions to the architect per goal.
+
+  Open: readers asked to rename `needs`, which clashes with "asks". -/
   needs : Nat := 2
 
 /-- The strike limit of reason `r`. -/
@@ -278,26 +289,52 @@ structure Status where
 
 variable (lim : Limits) (o : Oracles)
 
-/-- The reason the hub refuses commit `c`, if any (spec §10): its author's
-paths first (`owns`), then its evidence. A refused commit counts a strike
-for its reason. -/
-def Commit.refusal : Commit → Option Reason
+/-- What the hub finds wrong with commit `c`, if anything (spec §5, §9's last
+column): `confine` first, its author's paths (`owns`), then `weigh`, its
+claim against the run set (`failing`). -/
+def Commit.rejection : Commit → Option Staged.Rejection
   | .post rev => match o.owns .foreman rev with
-    | some r => some r
-    | none => if o.failing rev = [] then some .post else none
+    | some t => some (.trespass t)
+    | none =>
+      if o.failing rev = [] then some (.counterevidence .taskCheckFails .passes) else none
   | .submit rev => match o.owns .worker rev with
-    | some r => some r
-    | none => if o.failing rev = [] then none else some .suite
+    | some t => some (.trespass t)
+    | none =>
+      if o.failing rev = [] then none
+      else some (.counterevidence .runSetPasses (.fails (o.failing rev)))
   | .sendBack note => match o.owns .foreman note with
-    | some r => some r
-    | none => if o.failing note = [] then some .review else none
-  | .reply rev => o.owns .foreman rev
+    | some t => some (.trespass t)
+    | none => if o.failing note = [] then some (.counterevidence .runSetFails .passes) else none
+  | .reply rev => (o.owns .foreman rev).map .trespass
   | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _ | .drop _
   | .propose _ | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
+/-- The strike the hub counts for commit `c`, if refused (spec §10): its
+rejection's cost (`Staged.Rejection.kernelStrike?`). The four commits that
+run `confine` and `weigh` are the ones refused. -/
+def Commit.refusal (c : Commit) : Option Reason :=
+  match c with
+  | .post _ | .submit _ | .sendBack _ | .reply _ =>
+    (c.rejection o).bind Staged.Rejection.kernelStrike?
+  | .ask _ | .plan _ | .abandon _ | .accept _ | .trim _ | .continue _ | .resolve _ | .drop _
+  | .propose _ | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
+
+/-- Every rejection the hub finds costs a strike it counts (spec §10): the
+stages lose no refusal on the way to `Kernel.Reason`. -/
+theorem Commit.refusal_of_rejection (c : Commit) (h : (c.rejection o).isSome) :
+    (c.refusal o).isSome := by
+  cases c <;> simp only [Commit.rejection, Commit.refusal] at h ⊢
+  all_goals first
+    | (cases ho : o.owns _ _ with
+        | some t => simpa [ho, Option.bind] using Staged.Trespass.kernelStrike t
+        | none => simp only [ho, Option.map] at h ⊢; (try split) <;> simp_all <;> rfl)
+    | simp at h
+
 /-- What landing `rev`, built on `base`, onto `main` `m` spends: a broken
 run set is a strike when `main` held still, and free when `main` brought
-it in (spec §11). -/
+it in (spec §11; `Staged.land`, `Staged.Landing.kernelStrike?`).
+
+Open: a broken landing strikes `suite` here, `accept` in spec §11. -/
 def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
   match o.merge m rev with
   | .onto m' =>
@@ -332,7 +369,10 @@ def strike (s : Spent) (r : Reason) (stay stop : Phase) : Phase :=
 /-- Landing `tip` onto `main` `m` for work `w`, whose worker waits on `sub`:
 on `main`; a broken run set, back to the worker on `m` with what broke; or
 a conflict recorded against `m`. The broken run set is a strike when `main`
-held still since the work's base, and free when `main` brought it in. -/
+held still since the work's base, and free when `main` brought it in (spec
+§11; `Staged.land` gives the same four outcomes as a `Staged.Landing`).
+
+Open: a broken landing strikes `suite` here, `accept` in spec §11. -/
 def land (s : Spent) (m : Revision) (w : Work) (sub tip : Revision) : Phase :=
   match o.merge m tip with
   | .onto m' =>

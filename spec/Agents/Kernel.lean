@@ -31,19 +31,30 @@ structure Plan where
   brief : String := ""
   goal : String := ""
 
-/-- What a refused commit did wrong. -/
+/-- The hub log's strike counters: the six `Spec.Reason`s it counts (spec
+§10). What a refused commit did wrong is its `Staged.Rejection`; this is the
+counter its cost (`Staged.Rejection.kernelStrike?`) adds one to. -/
 inductive Reason
-  /-- It writes outside its author's paths, or breaks the architecture. -/
+  /-- A foreman's or a planner's commit outside its paths: `confine`'s
+  `Trespass` (spec §5 "Path ownership"). -/
   | ownership
-  /-- A worker commit that changes a pinned file (spec §8.3). -/
+  /-- A worker commit that changes a pinned file: `confine`'s `Trespass`
+  (spec §8.3). -/
   | pins
-  /-- A worker commit outside the task's scope (spec §8.3). -/
+  /-- A worker commit outside the task's scope: `confine`'s `Trespass` (spec
+  §8.3). -/
   | scope
-  /-- A post whose task check already passes. -/
+  /-- A post whose task check already passes: `weigh`'s `Counterevidence`
+  (spec §6.3). -/
   | post
-  /-- A send-back whose new test already passes on the worker's code. -/
+  /-- A send-back whose new test already passes on the worker's code:
+  `weigh`'s `Counterevidence` (spec §9). -/
   | review
-  /-- A submission or a merge that fails the run set. -/
+  /-- A submission whose run set fails: `weigh`'s `Counterevidence` (spec
+  §6.6). The hub log's broken landing counts here too (`HubLog.land`).
+
+  Open: a broken landing strikes `suite` in `Hub.lean`, `accept` in spec
+  §11. -/
   | suite
   deriving Repr, DecidableEq, Inhabited
 

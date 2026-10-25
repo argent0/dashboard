@@ -77,12 +77,12 @@ def fails (s : String) (e : NameError) : Bool :=
 #guard NoteKind.all.all fun k => decodes (Ref.note k).encode (.note k)
 #guard DashKind.all.all fun k => decodes (Ref.dashboard k "a").encode (.dashboard k "a")
 
--- A malformed task branch is §10's `plan` rejection; a foreign ref none.
+-- A malformed task branch; a foreign ref. `Staged.identify` reads the first
+-- as `Staged.Misnamed`, a `plan` strike.
 #guard fails "refs/heads/task/Alpha" (.malformed "Alpha")
 #guard fails "refs/incoming/planner/a.b" (.malformed "a.b")
 #guard fails "refs/incoming/worker/a.b" .foreign
 #guard fails "refs/incoming/director/alpha" .foreign
-#guard (NameError.malformed "Alpha").reason? == some .plan
 #guard fails "refs/x/from" .foreign
 #guard fails "refs/rejected/alpha/03" .foreign
 
@@ -97,23 +97,6 @@ example : (Kernel.Role.worker : Author) = .agent .worker := rfl
 #guard Reason.all.length == 13
 #guard Reason.all.all fun r => Reason.decode? r.encode == some r
 example : ({} : StrikeLimits).limit .evidence = 1 := by decide
-
--- Rules read as pattern matches: `path_allowed` (`src/player.rs`).
-def directorMainOk (docs : List (List String)) : Path → Bool
-  | .roadmap | .prompts | .arch _ | .tests _ | .workerTests _ => true
-  | .other rel => docs.any (·.isPrefixOf rel)
-  | _ => false
-
-example : directorMainOk [["docs", "adr"]] (.other ["docs", "adr", "0001.md"]) = true := by decide
-example : directorMainOk [["docs", "adr"]] (.other ["docs", "adr-other", "0001.md"]) = false := by decide
-example : directorMainOk [] (.taskDecl "alpha") = false := by decide
-
--- `is_trim`: the commit leaves `tasks/<task>/` alone.
-def isTrim (s : TaskName) (changed : List Path) : Bool := changed.all (·.task? != some s)
-
-example : isTrim "alpha" [.tests "alpha", .other ["tests", "a.rs"]] = true := by decide
-example : isTrim "alpha" [.review "alpha" 1] = false := by decide
-example : isTrim "alpha" [.taskFile "alpha" ["reviews", "notes.md"]] = false := by decide
 
 -- Trees: equal snapshots are equal values, whatever the listing order.
 def b (s : String) : Blob := ⟨s⟩

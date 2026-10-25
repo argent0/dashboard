@@ -18,17 +18,18 @@ def failing (rev : Revision) : List String :=
 def merge (_main rev : Revision) : Merge :=
   if rev = "sub1" then .onto "m1" else .onto "m2"
 
-/-- The architecture refuses `d1` for ownership. -/
-def archOk (rev : Revision) : Except Reason Unit :=
-  if rev = "d1" then .error .ownership else .ok ()
+/-- The architecture refuses `d1`: it fails `arch check` (`elaborate`). -/
+def archOk (rev : Revision) : Except Staged.Rejection Unit :=
+  if rev = "d1" then .error (.malformed (.architecture "d1")) else .ok ()
 
 /-- The designs sit on `main0`. -/
 def parents (rev : Revision) : List Revision :=
   if rev = "d1" ∨ rev = "d2" then ["main0"] else []
 
-/-- `out` leaves the worker's scope. -/
-def owns (_ : Role) (rev : Revision) : Option Reason :=
-  if rev = "out" then some .scope else none
+/-- `out` leaves the pusher's paths: a file nobody writes (`confine`). For
+the worker, a scope strike. -/
+def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
+  if rev = "out" then some (.writtenByNobody r [.other ["out"]]) else none
 
 def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns⟩
 def lim : Limits := {}
@@ -95,8 +96,8 @@ example : (status lim o (brokenLog.drop 3)).phase.turn = some .worker := rfl
 
 -- A design question ------------------------------------------------------------
 
-/-- The planner asks for `api`; the hub refuses `d1` for ownership and
-takes `d2`, which becomes `main`. -/
+/-- The planner asks for `api`; the hub refuses `d1`, which fails `arch
+check`, and takes `d2`, which becomes `main`. -/
 def designLog : Log := honest [.propose "d2", .propose "d1", .ask "api"]
 
 def design : Goal lim o designLog :=
