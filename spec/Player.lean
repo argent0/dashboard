@@ -13,25 +13,29 @@ import Architect.Types
 import Architect.Tests.Types
 import Architect.Rules
 import Planner.Types
+import Agents.Kernel
 
 namespace Spec
 open Dashboard
 
 -- ---------------------------------------------------------------------------
--- Roles (§2) and owners
+-- Authors (§2, §4) and owners
 -- ---------------------------------------------------------------------------
 
-/-- Who made a commit, by the clone the player fetched it from (§4: provenance
-by fetch source). The player writes merges, syncs and every ref. -/
-inductive Source
-  | director
-  | foreman
-  | worker
+/-- Who wrote a commit: an agent, in its role's clone, or the player itself
+(merges, syncs). The player sets it from the clone it fetched the commit from
+(§4: provenance by fetch source); git spells it as the author name. The
+player writes every ref. -/
+inductive Author
+  | agent (r : Kernel.Role)
   | player
   deriving Repr, DecidableEq, Inhabited
 
-/-- What a ledger entry belongs to: a task, or a director commit to `main`
-(spelled `_main`), which is shown and never counted (§10). -/
+instance : Coe Kernel.Role Author := ⟨.agent⟩
+
+/-- What a ledger entry belongs to: a task, or a commit to `main` by the
+architect or the planner (spelled `_main`), which is shown and never counted
+(§10). -/
 inductive Owner
   | main
   | task (s : TaskName)
@@ -51,7 +55,7 @@ inductive Path
   | prompts
   /-- `tasks/<task>/Task.lean`: the task's declaration. -/
   | taskDecl (s : TaskName)
-  /-- `tasks/<task>/prompt.md`: director → worker instructions. -/
+  /-- `tasks/<task>/prompt.md`: the foreman's instructions to the worker. -/
   | prompt (s : TaskName)
   /-- `tasks/<task>/reviews/r<round>.md`: a send-back's note. -/
   | review (s : TaskName) (round : Nat)
@@ -120,7 +124,7 @@ theorem Tree.restrict_sub (t : Tree) {p q : Path → Bool} (h : ∀ x, q x → p
 §5, are read from the subject; the player's merge carries `Task: <task>`). -/
 structure Commit where
   id : String
-  author : Source
+  author : Author
   parents : List String := []
   tree : Tree := {}
   message : String := ""
@@ -177,23 +181,13 @@ inductive NoteKind
   | foremanReports
   deriving Repr, DecidableEq, Inhabited
 
-/-- A fetched clone's branch before import: `refs/incoming/…` (§4). -/
-inductive Incoming
-  /-- `refs/incoming/director/main`. -/
-  | directorMain
-  /-- `refs/incoming/director/task/<task>`. -/
-  | directorTask (s : TaskName)
-  /-- `refs/incoming/worker/<task>`. -/
-  | worker (s : TaskName)
-  /-- `refs/incoming/foreman/<task>`: the foreman's. -/
-  | foreman (s : TaskName)
+/-- An agent's branch, fetched from its role's clone before import:
+`refs/incoming/<role>/<owner>` (§4). Its owner is `_main` for the branch onto
+`main`, or the task the branch builds; its commits are the role's. -/
+structure Incoming where
+  role : Kernel.Role
+  owner : Owner
   deriving Repr, DecidableEq, Inhabited
-
-/-- Who made the commits fetched into an incoming ref. -/
-def Incoming.source : Incoming → Source
-  | .directorMain | .directorTask _ => .director
-  | .worker _ => .worker
-  | .foreman _ => .foreman
 
 /-- Every ref the player writes or reads in the hub. -/
 inductive Ref
@@ -442,7 +436,8 @@ def Tree.ofList (fs : List (Path × Blob)) : Tree :=
 
 /-- Why a ref name stays outside the model. -/
 inductive NameError
-  /-- A task branch whose name breaks the grammar: §10's `plan` rejection. -/
+  /-- A task branch, or the planner's fetched one, whose name breaks the
+  grammar: §10's `plan` rejection. -/
   | malformed (name : String)
   /-- A ref the player neither writes nor reads. -/
   | foreign
@@ -462,6 +457,28 @@ def decode? (s : String) : Option Owner :=
   if s == "_main" then some .main else (taskName? s).map .task
 
 end Owner
+
+/-- A role's spelling: a clone's author name and a ref segment. -/
+def _root_.Kernel.Role.encode : Kernel.Role → String
+  | .architect => "architect" | .planner => "planner" | .foreman => "foreman"
+  | .worker => "worker"
+
+def _root_.Kernel.Role.all : List Kernel.Role := [.architect, .planner, .foreman, .worker]
+
+def _root_.Kernel.Role.decode? (s : String) : Option Kernel.Role :=
+  Kernel.Role.all.find? (·.encode == s)
+
+namespace Author
+
+/-- The author name on a commit. -/
+def encode : Author → String
+  | .agent r => r.encode
+  | .player => "player"
+
+def decode? (s : String) : Option Author :=
+  if s == "player" then some .player else (Kernel.Role.decode? s).map .agent
+
+end Author
 
 def LedgerKind.encode : LedgerKind → String
   | .rejected => "rejected" | .impure => "impure" | .flakes => "flakes"
@@ -498,10 +515,7 @@ def encodeSegs : Ref → List String
   | .retired s => ["refs", "retired", s.text]
   | .explored s => ["refs", "explored", s.text]
   | .ledger k o n => ["refs", k.encode, o.encode, toString n]
-  | .incoming .directorMain => ["refs", "incoming", "director", "main"]
-  | .incoming (.directorTask s) => ["refs", "incoming", "director", "task", s.text]
-  | .incoming (.worker s) => ["refs", "incoming", "worker", s.text]
-  | .incoming (.foreman s) => ["refs", "incoming", "foreman", s.text]
+  | .incoming i => ["refs", "incoming", i.role.encode, i.owner.encode]
   | .dashboard k s => ["refs", "dashboard", k.encode, s.text]
   | .escalationCleared s n => ["refs", "dashboard", "escalation-cleared", s.text, toString n]
   | .test id => ["refs", "dashboard", "test", id]
@@ -523,12 +537,10 @@ def decodeSegs : List String → Except NameError Ref
     | none => .error (.malformed s)
   | ["refs", "retired", s] => .retired <$> taskNameE s
   | ["refs", "explored", s] => .explored <$> taskNameE s
-  | ["refs", "incoming", "director", "main"] => .ok (.incoming .directorMain)
-  | ["refs", "incoming", "director", "task", s] => match taskName? s with
-    | some s => .ok (.incoming (.directorTask s))
-    | none => .error (.malformed s)
-  | ["refs", "incoming", "worker", s] => (.incoming ∘ .worker) <$> taskNameE s
-  | ["refs", "incoming", "foreman", s] => (.incoming ∘ .foreman) <$> taskNameE s
+  | ["refs", "incoming", r, o] => match Kernel.Role.decode? r, Owner.decode? o with
+    | some r, some o => .ok (.incoming ⟨r, o⟩)
+    | some .planner, none => .error (.malformed o)
+    | _, _ => .error .foreign
   | ["refs", "dashboard", "escalation-cleared", s, n] => match canonNat? n with
     | some n => (.escalationCleared · n) <$> taskNameE s
     | none => .error .foreign

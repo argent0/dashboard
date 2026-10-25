@@ -47,10 +47,11 @@ def realRefs : List (String × Ref) :=
    ("refs/rejected/_main/0", .ledger .rejected .main 0),
    ("refs/impure/alpha/1", .ledger .impure (.task "alpha") 1),
    ("refs/flakes/_main/2", .ledger .flakes .main 2),
-   ("refs/incoming/director/main", .incoming .directorMain),
-   ("refs/incoming/director/task/alpha", .incoming (.directorTask "alpha")),
-   ("refs/incoming/worker/alpha", .incoming (.worker "alpha")),
-   ("refs/incoming/foreman/alpha", .incoming (.foreman "alpha")),
+   ("refs/incoming/architect/_main", .incoming ⟨.architect, .main⟩),
+   ("refs/incoming/planner/_main", .incoming ⟨.planner, .main⟩),
+   ("refs/incoming/planner/alpha", .incoming ⟨.planner, .task "alpha"⟩),
+   ("refs/incoming/worker/alpha", .incoming ⟨.worker, .task "alpha"⟩),
+   ("refs/incoming/foreman/alpha", .incoming ⟨.foreman, .task "alpha"⟩),
    ("refs/dashboard/pins/alpha", .dashboard .pins "alpha"),
    ("refs/dashboard/foreman-asked/alpha", .dashboard .foremanAsked "alpha"),
    ("refs/dashboard/escalation-cleared/alpha/1", .escalationCleared "alpha" 1),
@@ -78,10 +79,19 @@ def fails (s : String) (e : NameError) : Bool :=
 
 -- A malformed task branch is §10's `plan` rejection; a foreign ref none.
 #guard fails "refs/heads/task/Alpha" (.malformed "Alpha")
-#guard fails "refs/incoming/director/task/a.b" (.malformed "a.b")
+#guard fails "refs/incoming/planner/a.b" (.malformed "a.b")
+#guard fails "refs/incoming/worker/a.b" .foreign
+#guard fails "refs/incoming/director/alpha" .foreign
 #guard (NameError.malformed "Alpha").reason? == some .plan
 #guard fails "refs/x/from" .foreign
 #guard fails "refs/rejected/alpha/03" .foreign
+
+-- Authors: the four roles and the player, spelled as git author names.
+def authors : List Author := .player :: Kernel.Role.all.map .agent
+#guard authors.all fun a => Author.decode? a.encode == some a
+#guard authors.map Author.encode == ["player", "architect", "planner", "foreman", "worker"]
+#guard Author.decode? "director" == none
+example : (Kernel.Role.worker : Author) = .agent .worker := rfl
 
 -- Reasons: the thirteen of `config::Reason`, spelled as Rust spells them.
 #guard Reason.all.length == 13
