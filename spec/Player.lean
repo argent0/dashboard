@@ -25,7 +25,12 @@ open Dashboard
 /-- Who wrote a commit: an agent, in its role's clone, or the player itself
 (merges, syncs). The player sets it from the clone it fetched the commit from
 (§4: provenance by fetch source); git spells it as the author name. The
-player writes every ref. -/
+player writes every ref.
+
+- agent: a session acting in one role, in that role's own clone.
+- clone: a role's private repository; the player fetches its branches.
+- player: the process that checks each commit, merges, and moves every ref.
+- fetch: the player copies a clone's branch into the hub's `refs/incoming/`. -/
 inductive Author
   | agent (r : Kernel.Role)
   | player
@@ -183,7 +188,9 @@ inductive NoteKind
 
 /-- An agent's branch, fetched from its role's clone before import:
 `refs/incoming/<role>/<owner>` (§4). Its owner is `_main` for the branch onto
-`main`, or the task the branch builds; its commits are the role's. -/
+`main`, or the task the branch builds; its commits are the role's.
+
+- import: the player moves `main` or a task branch onto the commits it accepts. -/
 structure Incoming where
   role : Kernel.Role
   owner : Owner
