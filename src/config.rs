@@ -19,30 +19,30 @@ pub struct RoadmapConfig {
     pub limits: Limits,
     pub player: PlayerConfig,
     pub sandbox: SandboxConfig,
-    pub budget: BudgetConfig,
+    pub test_time: TestTime,
 }
 
-/// `[budget]`: how long the project suite may take. Like `[sandbox]` it lives
-/// in `roadmap.toml`, so a foreman editing the suite can't loosen it. Every
-/// field is seconds; 0 (the default) turns that limit off.
+/// `[test_time]`: how long a test run may take, the test runner's two
+/// limits (`spec/TestRunner.lean`, `Limits`). Like `[sandbox]` it lives in
+/// `roadmap.toml`, so a foreman editing the suite can't loosen it. Both are
+/// seconds; 0 (the default) turns that limit off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(default)]
-pub struct BudgetConfig {
-    /// Kills any single run of a suite check that takes longer (the check
-    /// fails, a `budget` strike). Not applied to a task check.
-    pub check_timeout: u64,
-    /// A suite whose checks took longer in total is reported (`suite_slow`).
-    pub suite_warn: u64,
-    /// A suite whose checks took longer in total is rejected (`budget`).
-    pub suite_fail: u64,
+pub struct TestTime {
+    /// A total run (the whole suite on `main`, as one unit) that reaches it
+    /// is stopped and late: a `tests_late` strike.
+    pub total: u64,
+    /// A partial run (a run set, whatever its size) that reaches it is
+    /// stopped and late: a `tests_late` strike.
+    pub partial: u64,
 }
 
-impl BudgetConfig {
+impl TestTime {
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.suite_warn > 0 && self.suite_fail > 0 && self.suite_warn >= self.suite_fail {
+        if self.total > 0 && self.partial > 0 && self.partial >= self.total {
             return Err(format!(
-                "[budget] suite_warn ({}) must be below suite_fail ({})",
-                self.suite_warn, self.suite_fail
+                "[test_time] partial ({}) must be below total ({})",
+                self.partial, self.total
             ));
         }
         Ok(())
@@ -164,8 +164,8 @@ pub struct StrikeLimits {
     pub accept: u32,
     pub retire: u32,
     pub claims: u32,
-    /// A suite that timed out or exceeded `[budget] suite_fail`.
-    pub budget: u32,
+    /// A test run past its `[test_time]` limit.
+    pub tests_late: u32,
     /// A worker's finish writing outside its task's modules (spec §8.3).
     pub scope: u32,
 }
@@ -183,7 +183,7 @@ impl Default for StrikeLimits {
             accept: 2,
             retire: 2,
             claims: 2,
-            budget: 2,
+            tests_late: 2,
             scope: 2,
         }
     }
@@ -202,7 +202,7 @@ impl StrikeLimits {
             Reason::Accept => self.accept,
             Reason::Retire => self.retire,
             Reason::Claims => self.claims,
-            Reason::Budget => self.budget,
+            Reason::TestsLate => self.tests_late,
             Reason::Scope => self.scope,
         }
     }
@@ -290,9 +290,8 @@ pub enum Reason {
     Retire,
     /// A spike's finish claim whose findings or claims don't validate (spec §14).
     Claims,
-    /// The suite ran past its `[budget]`: a check timed out, or the total
-    /// exceeded `suite_fail`.
-    Budget,
+    /// A test run reached its `[test_time]` limit and was stopped.
+    TestsLate,
     /// A worker's finish writes outside its scope (`dashboard scope`), or
     /// declares a check covering more than its task's modules.
     Scope,
@@ -310,7 +309,7 @@ impl Reason {
         Reason::Accept,
         Reason::Retire,
         Reason::Claims,
-        Reason::Budget,
+        Reason::TestsLate,
         Reason::Scope,
     ];
 
@@ -326,7 +325,7 @@ impl Reason {
             Reason::Accept => "accept",
             Reason::Retire => "retire",
             Reason::Claims => "claims",
-            Reason::Budget => "budget",
+            Reason::TestsLate => "tests_late",
             Reason::Scope => "scope",
         }
     }
@@ -347,7 +346,7 @@ impl FromStr for Reason {
             "accept" => Ok(Reason::Accept),
             "retire" => Ok(Reason::Retire),
             "claims" => Ok(Reason::Claims),
-            "budget" => Ok(Reason::Budget),
+            "tests_late" => Ok(Reason::TestsLate),
             "scope" => Ok(Reason::Scope),
             other => Err(format!("unknown rejection reason: {other:?}")),
         }
@@ -1032,7 +1031,7 @@ pub fn arch_config_from_json(v: serde_json::Value) -> Result<ArchConfig, String>
 pub fn roadmap_config_from_str(s: &str) -> Result<RoadmapConfig, String> {
     let cfg: RoadmapConfig = toml::from_str(s).map_err(|e| e.to_string())?;
     cfg.sandbox.validate()?;
-    cfg.budget.validate()?;
+    cfg.test_time.validate()?;
     validate_milestones(&cfg.milestones)?;
     Ok(cfg)
 }
@@ -1282,20 +1281,19 @@ mod tests {
     }
 
     #[test]
-    fn budget_is_parsed_defaults_off_and_is_validated() {
+    fn test_time_is_parsed_defaults_off_and_is_validated() {
         let none = roadmap_config_from_str("").unwrap();
-        assert_eq!(none.budget, BudgetConfig::default());
-        assert_eq!(none.limits.strikes.limit(Reason::Budget), 2);
+        assert_eq!(none.test_time, TestTime::default());
+        assert_eq!(none.limits.strikes.limit(Reason::TestsLate), 2);
         let cfg = roadmap_config_from_str(
-            "[budget]\ncheck_timeout = 60\nsuite_warn = 120\nsuite_fail = 300\n[limits.strikes]\nbudget = 3\n",
+            "[test_time]\ntotal = 300\npartial = 60\n[limits.strikes]\ntests_late = 3\n",
         )
         .unwrap();
-        assert_eq!(cfg.budget.check_timeout, 60);
-        assert_eq!(cfg.budget.suite_fail, 300);
-        assert_eq!(cfg.limits.strikes.limit(Reason::Budget), 3);
-        assert!(roadmap_config_from_str("[budget]\nsuite_warn = 5\nsuite_fail = 5\n").is_err());
-        assert!(roadmap_config_from_str("[budget]\nsuite_warn = 5\n").is_ok());
-        assert_eq!("budget".parse::<Reason>(), Ok(Reason::Budget));
+        assert_eq!(cfg.test_time, TestTime { total: 300, partial: 60 });
+        assert_eq!(cfg.limits.strikes.limit(Reason::TestsLate), 3);
+        assert!(roadmap_config_from_str("[test_time]\ntotal = 5\npartial = 5\n").is_err());
+        assert!(roadmap_config_from_str("[test_time]\npartial = 5\n").is_ok());
+        assert_eq!("tests_late".parse::<Reason>(), Ok(Reason::TestsLate));
     }
 
 }

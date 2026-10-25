@@ -41,17 +41,15 @@ pub enum EventKind {
     Contested,
     /// `main`'s suite has impure checks under the current sandbox (spec §20).
     MainImpure,
-    /// `main`'s suite is over its `[budget]`: a check killed for its
-    /// timeout, or the total past `suite_fail`.
-    MainOverBudget,
+    /// `main`'s total run reached `[test_time] total` and was stopped.
+    MainTestsLate,
     /// `main`'s suite fails at its tip: work failing only on those checks
     /// is held until it passes.
     MainFailing,
     /// A finish or accept held, not judged, because it fails only on checks
-    /// that are already impure or over budget on `main`.
+    /// that are already impure or failing on `main`, or late while
+    /// `main`'s run is late.
     Held,
-    /// A suite took longer than `[budget] suite_warn`; informational.
-    SuiteSlow,
     Ready,
     Accepted,
     Explored,
@@ -83,10 +81,9 @@ impl EventKind {
             EventKind::MergeFailed => "merge_failed",
             EventKind::Contested => "contested",
             EventKind::MainImpure => "main_impure",
-            EventKind::MainOverBudget => "main_over_budget",
+            EventKind::MainTestsLate => "main_tests_late",
             EventKind::MainFailing => "main_failing",
             EventKind::Held => "held",
-            EventKind::SuiteSlow => "suite_slow",
             EventKind::Ready => "ready",
             EventKind::Accepted => "accepted",
             EventKind::Explored => "explored",
@@ -166,16 +163,15 @@ impl Event {
             EventKind::MainImpure => Some(
                 "plan a task that makes these checks leave their worktree clean; until it lands, work failing only on them is held".to_string(),
             ),
-            EventKind::MainOverBudget => Some(
-                "plan a task that makes these checks faster, or raise [budget] in roadmap.toml; until it lands, work failing only on them (or slow only because main is) is held".to_string(),
+            EventKind::MainTestsLate => Some(
+                "plan a task that makes these checks faster, or raise [test_time] in roadmap.toml; until it lands, late work is held".to_string(),
             ),
             EventKind::MainFailing => Some(
                 "fix main (a director commit, or a task on the failing checks' modules); until it passes, work failing only on those checks is held".to_string(),
             ),
             EventKind::Held => Some(
-                "nothing to do on this task: it's re-judged once main's failing, impure or over-budget checks are fixed".to_string(),
+                "nothing to do on this task: it's re-judged once main's failing, impure or late checks are fixed".to_string(),
             ),
-            EventKind::SuiteSlow => None, // informational
             EventKind::Ready => Some(format!(
                 "with foremen on, start it with `dashboard stage {slug}`; else post it: git fetch hub && git merge (or checkout) hub/task/{slug}"
             )),

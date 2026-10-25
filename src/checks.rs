@@ -5,7 +5,7 @@
 // commit already seen. A view check's verdict is also noted on its view's
 // tree, so a later commit whose view is the same reuses it.
 
-use crate::config::{self, BudgetConfig, Check, Claim, Covers};
+use crate::config::{self, Check, Claim, Covers, TestTime};
 use crate::git::Git;
 use crate::lean::Exporter;
 use crate::paths::Home;
@@ -68,15 +68,15 @@ pub struct CheckResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocked: Vec<String>,
     /// Wall time of the whole check (every run, every retry), in
-    /// milliseconds: what the suite's `[budget]` adds up. Absent from older
-    /// cached notes.
+    /// milliseconds: what a run's `[test_time]` limit adds up. Absent from
+    /// older cached notes.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub millis: u64,
-    /// The per-run timeout it ran under, in seconds (0: none), so a changed
-    /// `[budget] check_timeout` never reuses an old verdict.
+    /// The time it was given, in milliseconds (0: none): what was left of
+    /// its run's limit when it started (`reusable_for`).
     #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub timeout: u64,
-    /// A run was killed for exceeding `timeout`; never retried.
+    pub limit_ms: u64,
+    /// A run was killed on reaching `limit_ms`; never retried.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timed_out: bool,
     /// The check's `covers` and `files` when it ran: a changed scope
@@ -165,10 +165,18 @@ impl CheckResult {
 
     /// A cached result is reusable for `check` only if the name, cmd and
     /// threshold all still match — otherwise it's evidence for a different
-    /// check that happens to share a name.
-    fn reusable_for(&self, check: &Check, isolation: &str, timeout: Option<Duration>) -> bool {
+    /// check that happens to share a name. Given `limit`, a completed result
+    /// fits it when it took no longer, and a killed one when it had at least
+    /// as long; with no limit, only a completed result is reusable.
+    fn reusable_for(&self, check: &Check, isolation: &str, limit: Option<Duration>) -> bool {
+        let limit_ms = limit.map(|l| l.as_millis() as u64);
+        let fits = if self.timed_out {
+            limit_ms.is_some_and(|l| l <= self.limit_ms)
+        } else {
+            limit_ms.is_none_or(|l| self.millis <= l)
+        };
         self.isolation == isolation
-            && self.timeout == timeout.map_or(0, |t| t.as_secs())
+            && fits
             && self.name == check.name
             && self.cmd == check.cmd
             && self.runs == check.runs
@@ -234,30 +242,30 @@ pub struct SuiteResult {
     pub pass: bool,
     pub checks: Vec<CheckResult>,
     pub error: Option<String>,
+    /// The run reached its `[test_time]` limit and was stopped: it has no
+    /// passing (`spec/TestRunner.lean`, `Timing.late`), so `pass` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub late: Option<Late>,
 }
 
-/// How a suite is over its `[budget]` (`SuiteResult::budget_overrun`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Overrun {
-    /// Checks killed for exceeding `check_timeout`.
-    pub timed_out: std::collections::BTreeSet<String>,
-    /// The checks' total is past `suite_fail`.
-    pub total_over: bool,
-    /// Every check's recorded wall time, in milliseconds.
-    pub millis: BTreeMap<String, u64>,
-    /// `SuiteResult::over_budget`'s text.
-    pub why: String,
+/// Which limit a late run reached (`spec/TestRunner.lean`, `Request`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Late {
+    /// A total run past `[test_time] total`, in seconds.
+    Total(u64),
+    /// A partial run past `[test_time] partial`, in seconds.
+    Partial(u64),
 }
 
-/// How much slower than on `main` a check may be and still count as the
-/// same speed: `millis` is wall-clock and jitters. A constant, not config.
-pub const SLOWER_TOLERANCE_PERCENT: u64 = 25;
-/// ...plus this much, so a check of a few hundred ms isn't judged on noise.
-pub const SLOWER_TOLERANCE_FLOOR_MS: u64 = 1000;
-
-/// Whether `millis` is no slower than `reference` beyond the tolerance.
-pub fn within_tolerance(millis: u64, reference: u64) -> bool {
-    millis <= reference + reference * SLOWER_TOLERANCE_PERCENT / 100 + SLOWER_TOLERANCE_FLOOR_MS
+impl Late {
+    /// `the total run reached its limit of 600s ([test_time] total)`.
+    pub fn why(self) -> String {
+        match self {
+            Late::Total(s) => format!("the total run reached its limit of {s}s ([test_time] total)"),
+            Late::Partial(s) => format!("the partial run reached its limit of {s}s ([test_time] partial)"),
+        }
+    }
 }
 
 /// `12.3s`.
@@ -272,6 +280,7 @@ impl SuiteResult {
             pass: false,
             checks: Vec::new(),
             error: Some(error.into()),
+            late: None,
         }
     }
 
@@ -280,61 +289,17 @@ impl SuiteResult {
         self.checks.iter().map(|c| c.millis).sum()
     }
 
-    /// `Some(why)` if a check was killed for its timeout, or the checks
-    /// together took longer than `[budget] suite_fail`: the suite ran past
-    /// its budget, whatever the tests say.
-    pub fn over_budget(&self, budget: &BudgetConfig) -> Option<String> {
-        if let Some(c) = self.checks.iter().find(|c| c.timed_out) {
-            return Some(format!(
-                "check {:?} ran longer than the {}s a run may take ([budget] check_timeout) and was killed",
-                c.name, c.timeout
-            ));
-        }
-        if budget.suite_fail > 0 && self.millis() > budget.suite_fail * 1000 {
-            return Some(format!(
-                "the suite took {} against a budget of {}s ([budget] suite_fail); slowest: {}",
-                fmt_secs(self.millis()),
-                budget.suite_fail,
-                self.slowest()
-            ));
-        }
-        None
-    }
-
-    /// `Some(why)` if the suite took longer than `[budget] suite_warn`.
-    pub fn slow(&self, budget: &BudgetConfig) -> Option<String> {
-        (budget.suite_warn > 0 && self.millis() > budget.suite_warn * 1000).then(|| {
-            format!(
-                "the suite took {} (warn at {}s); slowest: {}",
-                fmt_secs(self.millis()),
-                budget.suite_warn,
-                self.slowest()
-            )
-        })
-    }
-
-    /// What `[budget]` finds wrong with this suite as a whole, per check:
-    /// the checks killed for their timeout, whether the total is past
-    /// `suite_fail`, and every check's recorded wall time. `None` when it
-    /// is within budget. This is what a task's suite is compared against
-    /// when `main` is already over (`Player::held_by_main`).
-    pub fn budget_overrun(&self, budget: &BudgetConfig) -> Option<Overrun> {
-        let why = self.over_budget(budget)?;
-        Some(Overrun {
-            timed_out: self
-                .checks
-                .iter()
-                .filter(|c| c.timed_out)
-                .map(|c| c.name.clone())
-                .collect(),
-            total_over: budget.suite_fail > 0 && self.millis() > budget.suite_fail * 1000,
-            millis: self
-                .checks
-                .iter()
-                .map(|c| (c.name.clone(), c.millis))
-                .collect(),
-            why,
-        })
+    /// `Some(why)` if the run was late: the limit it reached, the check it
+    /// stopped in, and the slowest check.
+    pub fn late_why(&self) -> Option<String> {
+        let late = self.late?;
+        let stopped = self.checks.last().map_or("-", |c| c.name.as_str());
+        Some(format!(
+            "{} after {}, stopped in {stopped:?}; slowest: {}",
+            late.why(),
+            fmt_secs(self.millis()),
+            self.slowest()
+        ))
     }
 
     fn slowest(&self) -> String {
@@ -356,6 +321,9 @@ impl SuiteResult {
     pub fn summary(&self) -> String {
         if let Some(err) = &self.error {
             return format!("suite failed: {err}");
+        }
+        if let Some(why) = self.late_why() {
+            return format!("tests late: {why}");
         }
         if self.pass {
             return "suite passed".to_string();
@@ -391,7 +359,7 @@ pub struct Runner {
     /// Per-check views are built here (`Home::views`).
     views: PathBuf,
     sandbox: Sandbox,
-    budget: BudgetConfig,
+    test_time: TestTime,
     /// Exports the suite's Lean package at `<home>/arch`, jailed like a check.
     exporter: Exporter,
 }
@@ -409,7 +377,7 @@ impl Runner {
             work: home.work(),
             views: home.views().join("player"),
             sandbox: Sandbox::off(),
-            budget: BudgetConfig::default(),
+            test_time: TestTime::default(),
             exporter: Exporter::new(home.root.join("arch"), Sandbox::off()),
         }
     }
@@ -439,13 +407,9 @@ impl Runner {
         &self.exporter
     }
 
-    /// Applies `[budget]` to every suite from now on.
-    pub fn set_budget(&mut self, budget: BudgetConfig) {
-        self.budget = budget;
-    }
-
-    pub fn budget(&self) -> BudgetConfig {
-        self.budget
+    /// Applies `[test_time]` to every run from now on.
+    pub fn set_test_time(&mut self, test_time: TestTime) {
+        self.test_time = test_time;
     }
 
     pub fn sandbox(&self) -> &Sandbox {
@@ -692,7 +656,7 @@ impl Runner {
             leaked: Vec::new(),
             blocked: Vec::new(),
             millis: 0,
-            timeout: timeout.map_or(0, |t| t.as_secs()),
+            limit_ms: timeout.map_or(0, |t| t.as_millis() as u64),
             timed_out: false,
             covers: check.covers.clone(),
             files: check.files.clone(),
@@ -949,32 +913,53 @@ impl Runner {
         }
     }
 
-    /// Reads the suite at `commit` (the Lean package's `Tests.lean` and
-    /// `Tests/*.lean`, through the export) and runs every check. A missing
+    /// A total run (`spec/TestRunner.lean`, `TotalRun`): reads the suite at
+    /// `commit` (the Lean package's `Tests.lean` and `Tests/*.lean`, through
+    /// the export) and runs every check within `[test_time] total`. A missing
     /// or invalid suite is reported via `error`, not a panic. An empty check
     /// list passes.
     pub fn run_suite(&self, commit: &str) -> SuiteResult {
         match crate::records::suite_at(&self.hub, commit, Some(&self.exporter)) {
-            Ok(suite) => self.run_set(commit, &RunSet::whole(suite.checks, "the whole suite")),
+            Ok(suite) => self.run_within(commit, &suite.checks, self.test_time.total, Late::Total),
             Err(e) => SuiteResult::failing(e),
         }
     }
 
-    /// Runs every check of `set` at `commit`.
+    /// A partial run (`PartialRun`): every check of `set` at `commit`
+    /// within `[test_time] partial`, whatever the set's size.
     pub fn run_set(&self, commit: &str, set: &RunSet) -> SuiteResult {
-        let timeout =
-            (self.budget.check_timeout > 0).then(|| Duration::from_secs(self.budget.check_timeout));
-        let mut checks = Vec::with_capacity(set.checks.len());
+        self.run_within(commit, &set.checks, self.test_time.partial, Late::Partial)
+    }
+
+    /// Runs `checks` in order under one limit of `secs` (0: none) for the
+    /// whole run: each check gets what is left, and the run stops, late,
+    /// once a check is killed or nothing is left.
+    fn run_within(&self, commit: &str, checks: &[Check], secs: u64, late: fn(u64) -> Late) -> SuiteResult {
+        let limit = (secs > 0).then(|| Duration::from_secs(secs));
+        let mut results = Vec::with_capacity(checks.len());
+        let mut spent = Duration::ZERO;
         let mut pass = true;
-        for check in &set.checks {
-            let result = self.run_check_timed(commit, check, timeout);
+        let mut stopped = false;
+        for check in checks {
+            let left = limit.map(|l| l.saturating_sub(spent));
+            if left.is_some_and(|l| l.is_zero()) {
+                stopped = true;
+                break;
+            }
+            let result = self.run_check_timed(commit, check, left);
+            spent += Duration::from_millis(result.millis);
             pass &= result.pass;
-            checks.push(result);
+            stopped = result.timed_out;
+            results.push(result);
+            if stopped {
+                break;
+            }
         }
         SuiteResult {
-            pass,
-            checks,
+            pass: pass && !stopped,
+            checks: results,
             error: None,
+            late: stopped.then(|| late(secs)),
         }
     }
 
@@ -1169,7 +1154,7 @@ fn run_command(
     let mut combined = stdout.clone();
     combined.extend_from_slice(&err_reader.join().unwrap_or_default());
     if timed_out {
-        combined.extend_from_slice(format!("\n{KILLED_MARKER}{}s]", timeout.as_secs()).as_bytes());
+        combined.extend_from_slice(format!("\n{KILLED_MARKER}{}]", fmt_secs(timeout.as_millis() as u64)).as_bytes());
         return (-1, stdout, combined);
     }
     (
@@ -1280,45 +1265,35 @@ mod tests {
     }
 
     #[test]
-    fn suite_over_budget_and_slow() {
+    fn a_late_run_says_which_limit_it_reached() {
         let check = |name: &str, millis: u64, timed_out: bool| CheckResult {
             name: name.into(),
             pass: !timed_out,
             millis,
             timed_out,
-            timeout: if timed_out { 5 } else { 0 },
             ..Default::default()
         };
-        let suite = SuiteResult {
+        let on_time = SuiteResult {
             pass: true,
             checks: vec![check("a", 4000, false), check("b", 7000, false)],
             error: None,
+            late: None,
         };
-        assert_eq!(suite.millis(), 11000);
-        let off = BudgetConfig::default();
-        assert!(suite.over_budget(&off).is_none() && suite.slow(&off).is_none());
-        let b = BudgetConfig {
-            check_timeout: 0,
-            suite_warn: 10,
-            suite_fail: 20,
-        };
-        assert!(suite.slow(&b).unwrap().contains("b (7.0s)"));
-        assert!(suite.over_budget(&b).is_none());
-        let b = BudgetConfig {
-            suite_fail: 10,
-            ..b
-        };
-        assert!(suite.over_budget(&b).unwrap().contains("suite_fail"));
-        let killed = SuiteResult {
+        assert_eq!(on_time.millis(), 11000);
+        assert!(on_time.late_why().is_none());
+        let late = SuiteResult {
             pass: false,
-            checks: vec![check("c", 5000, true)],
+            checks: vec![check("a", 4000, false), check("c", 6000, true)],
             error: None,
+            late: Some(Late::Partial(10)),
         };
-        assert!(killed.over_budget(&off).unwrap().contains("check_timeout"));
+        let why = late.late_why().unwrap();
+        assert!(why.contains("[test_time] partial") && why.contains("stopped in \"c\""), "{why}");
+        assert!(late.summary().starts_with("tests late:"), "{}", late.summary());
     }
 
     #[test]
-    fn cached_result_is_not_reused_under_another_timeout() {
+    fn cached_result_is_reused_only_within_its_limit() {
         let check = Check {
             name: "u".into(),
             cmd: "true".into(),
@@ -1331,13 +1306,19 @@ mod tests {
             cmd: "true".into(),
             runs: 1,
             min_pass: 1,
-            timeout: 5,
+            millis: 3000,
+            limit_ms: 5000,
             view: "v1 worktree".into(),
             ..Default::default()
         };
-        assert!(result.reusable_for(&check, "", Some(Duration::from_secs(5))));
-        assert!(!result.reusable_for(&check, "", Some(Duration::from_secs(9))));
-        assert!(!result.reusable_for(&check, "", None));
+        assert!(result.reusable_for(&check, "", Some(Duration::from_secs(9))));
+        assert!(result.reusable_for(&check, "", Some(Duration::from_secs(3))));
+        assert!(!result.reusable_for(&check, "", Some(Duration::from_secs(2))));
+        assert!(result.reusable_for(&check, "", None));
+        let killed = CheckResult { timed_out: true, ..result };
+        assert!(killed.reusable_for(&check, "", Some(Duration::from_secs(5))));
+        assert!(!killed.reusable_for(&check, "", Some(Duration::from_secs(9))));
+        assert!(!killed.reusable_for(&check, "", None));
     }
 
     #[test]
@@ -1355,6 +1336,7 @@ mod tests {
                 ..Default::default()
             }],
             error: None,
+            late: None,
         };
         let summary = suite.summary();
         assert!(
@@ -1395,7 +1377,7 @@ mod tests {
             Some(Duration::from_secs(1)),
         );
         assert_eq!(code, -1);
-        assert!(String::from_utf8_lossy(&combined).contains("timed out after 1s"));
+        assert!(String::from_utf8_lossy(&combined).contains("timed out after 1.0s"));
         let (code, stdout, _) = run_command(
             &Sandbox::off(),
             "echo hi",
@@ -1418,6 +1400,7 @@ mod tests {
             pass: true,
             checks: Vec::new(),
             error: None,
+            late: None,
         };
         assert_eq!(suite.summary(), "suite passed");
     }

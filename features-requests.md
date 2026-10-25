@@ -7,8 +7,8 @@ trust in narration, status a pure function of the hub).
 
 Already landed and removed from here: task agents committing lock files
 (`[player] lock_files`), player-resolved lock-file merge conflicts
-(`lock_regen`), per-check timeouts (`[budget] check_timeout`, spec §20 and
-CLAUDE.md "Suite time budget"), spikes, stall and idle detection, parallel
+(`lock_regen`), test-run time limits (`[test_time] total` and `partial`,
+`spec/TestRunner.lean`), spikes, stall and idle detection, parallel
 tasks and check retries.
 
 ## Bugs and rejections

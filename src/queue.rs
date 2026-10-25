@@ -187,11 +187,11 @@ pub fn render(why: Option<&str>, suite: &SuiteResult) -> String {
     for c in &suite.checks {
         out.push_str(&render_check(c));
     }
-    out.push_str(if suite.pass {
-        "\nsuite passed\n"
-    } else {
-        "\nsuite FAILED\n"
-    });
+    match suite.late_why() {
+        Some(why) => out.push_str(&format!("\ntests LATE: {why}\n")),
+        None if suite.pass => out.push_str("\nsuite passed\n"),
+        None => out.push_str("\nsuite FAILED\n"),
+    }
     out
 }
 
@@ -207,7 +207,7 @@ fn render_check(c: &CheckResult) -> String {
         s.push_str(&format!("  {why}\n"));
     }
     if c.timed_out {
-        s.push_str(&format!("  killed past the {}s check timeout\n", c.timeout));
+        s.push_str(&format!("  stopped after {}, its run's [test_time] limit\n", crate::checks::fmt_secs(c.limit_ms)));
     }
     if !c.pass {
         if let Some(tail) = &c.output_tail {

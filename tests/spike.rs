@@ -668,7 +668,7 @@ fn a_claim_that_outruns_its_timeout_fails() {
         Reason::Claims,
     );
     assert!(
-        msg.contains("\"slow\"") && msg.contains("timed out after 1s"),
+        msg.contains("\"slow\"") && msg.contains("timed out after 1.0s"),
         "{msg}"
     );
 }

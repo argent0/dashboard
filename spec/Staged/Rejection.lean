@@ -153,7 +153,7 @@ inductive Claim
   | nothing
   /-- A post: the task check fails, so work is left to do (spec §6.3). -/
   | taskCheckFails
-  /-- A submission: the run set passes within its budget (spec §6.6). -/
+  /-- A submission: the run set passes within its limit (spec §6.6). -/
   | runSetPasses
   /-- A trim: the run set passes without the dropped checks (spec §6.5). -/
   | trimmedRunSetPasses
@@ -163,8 +163,8 @@ inductive Claim
   | claimsHold
   deriving Repr, DecidableEq
 
-/-- Check results that contradict the claim (spec §9, §6.5, §14, the
-suite budget of spec §15.1). -/
+/-- Check results that contradict the claim (spec §9, §6.5, §14, the test
+runner's timing). -/
 inductive Counterevidence
   /-- The checks pass where the transition claims a failure (spec §6.3,
   §9 `send back`). -/
@@ -174,8 +174,9 @@ inductive Counterevidence
   /-- These checks fail where the transition claims a pass, and fail on
   `main` too: the work waits for `main` (spec §11). -/
   | mainFailsToo (checks : List String)
-  /-- The suite runs `ms` past its `[budget]` (spec §15.1). -/
-  | slow (ms : Nat)
+  /-- The run reached its `[test_time]` limit: late, with no passing
+  (`TestRunner.Timing.late`). -/
+  | late
   /-- A spike's claim fails (spec §14). -/
   | claimFails (claim : String)
   deriving Repr, DecidableEq
@@ -235,7 +236,7 @@ def Rejection.cost : Rejection → Cost
   | .counterevidence c (.fails _) =>
     .strike (if c == .trimmedRunSetPasses then .accept else .suite)
   | .counterevidence _ (.mainFailsToo _) => .wait
-  | .counterevidence _ (.slow _) => .strike .budget
+  | .counterevidence _ .late => .strike .testsLate
   | .counterevidence _ (.claimFails _) => .strike .claims
 
 /-- The hub log's strike counter (`Kernel.Reason`) for a `Spec.Reason`,
@@ -247,7 +248,7 @@ def kernelReason? : Spec.Reason → Option Kernel.Reason
   | .post => some .post
   | .review => some .review
   | .suite => some .suite
-  | .history | .plan | .accept | .retire | .claims | .budget => none
+  | .history | .plan | .accept | .retire | .claims | .testsLate => none
 
 /-- A rejection's strike in the hub log: its `cost`, read through
 `kernelReason?` (spec §10). -/
@@ -280,7 +281,7 @@ def everyRejection : List Rejection :=
     .counterevidence .taskCheckFails .passes, .counterevidence .runSetFails .passes,
     .counterevidence .runSetPasses (.fails []), .counterevidence .trimmedRunSetPasses (.fails []),
     .counterevidence .runSetPasses (.mainFailsToo []),
-    .counterevidence .runSetPasses (.slow 1),
+    .counterevidence .runSetPasses .late,
     .counterevidence .claimsHold (.claimFails "c") ]
 
 -- Every `Spec.Reason` is some rejection's strike.

@@ -13,10 +13,10 @@ commit; the runner answers with evidence, in two questions asked in order:
 There are two kinds of run, each with its own limit:
 
 - A total suite run asks: does the whole suite, on this commit, complete
-  within `T` (`Limits.totalMs`), and does it pass? Evidence on the code as
+  within `Limits.totalMs`, and does it pass? Evidence on the code as
   one unit (spec §6.2).
 - A partial suite run asks: do these checks, on this commit, complete
-  within `t` (`Limits.partialMs`), and do they pass? Its limit holds for
+  within `Limits.partialMs`, and do they pass? Its limit holds for
   the run as a whole, whatever its size (spec §6.6). A partial run holding
   every check stays partial.
 
@@ -65,8 +65,9 @@ inductive Request
   | part (r : PartialRun)
   deriving Repr, DecidableEq
 
-/-- The two limits, in milliseconds: `T` for a total run, `t` for a partial
-run, with `t < T`. -/
+/-- The two limits, in milliseconds: `totalMs` for a total run, `partialMs`
+for a partial run, with `partialMs < totalMs`. The roadmap sets them in
+seconds as `[test_time] total` and `partial` (`Dashboard.TestTime`). -/
 structure Limits where
   totalMs : Nat
   partialMs : Nat

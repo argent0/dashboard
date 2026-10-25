@@ -17,12 +17,12 @@ def roadmap : Roadmap :=
         strikes :=
           { history := 2, ownership := 2, pins := 2, scope := 2, suite := 3, plan := 2,
             post := 2, review := 2, accept := 2, retire := 2, claims := 2,
-            budget := 2 } },
+            tests_late := 2 } },
     player :=
       { agent_cmd := "claude", foreman_cmd := "claude", idle_after := 900,
         lock_files := ["Cargo.lock"], lock_regen := [("Cargo.lock", "cargo generate-lockfile")],
         runs := .parallel },
     sandbox := .jail .offline ["~/.cargo"],
-    budget := { check_timeout := 60, suite_warn := 300, suite_fail := 600 } }
+    test_time := { total := 600, «partial» := 60 } }
 
 end Spec.Examples.Roadmap

@@ -1,6 +1,6 @@
-// Integration tests for the suite time budget (`[budget]` in roadmap.toml):
-// a per-run timeout that kills a check, a total that rejects a slow suite
-// with a `budget` strike, and a warn threshold that only reports.
+// Integration tests for the test runner's two limits (`[test_time]` in
+// roadmap.toml): a partial run that reaches `partial` is stopped, late, with
+// a `tests_late` strike, and `total` limits total runs alone.
 
 mod common;
 
@@ -16,21 +16,21 @@ use std::path::Path;
 use tempfile::TempDir;
 
 /// A director repo whose suite has a `slow` check that sleeps 3s once a
-/// worker adds `src/slow.flag`, under the given `[budget]`.
-fn budget_repo(budget: &str) -> DirectorRepo {
+/// worker adds `src/slow.flag`, under the given `[test_time]`.
+fn test_time_repo(test_time: &str) -> DirectorRepo {
     let repo = director_repo();
     let roadmap = std::fs::read_to_string(repo.path().join("roadmap.toml")).unwrap();
     write_file(
         repo.path(),
         "roadmap.toml",
-        &format!("{roadmap}\n[budget]\n{budget}\n"),
+        &format!("{roadmap}\n[test_time]\n{test_time}\n"),
     );
     write_file(
         repo.path(),
         TESTS_LEAN,
         &*suite_lean("[[check]]\nname = \"slow\"\ncmd = \"if test -f src/slow.flag; then sleep 3; fi\"\n"),
     );
-    commit(repo.path(), "budget");
+    commit(repo.path(), "test_time");
     repo
 }
 
@@ -177,8 +177,8 @@ fn commit_multi_in_clone(
 }
 
 #[test]
-fn a_check_past_check_timeout_is_killed_with_a_budget_strike() {
-    let repo = budget_repo("check_timeout = 1");
+fn a_partial_run_past_its_limit_is_late_with_a_tests_late_strike() {
+    let repo = test_time_repo("partial = 1");
     let (_h, home) = init_hub(&repo);
     let hub = Git::new(home.hub());
     let mut player = open_player(&home);
@@ -187,43 +187,15 @@ fn a_check_past_check_timeout_is_killed_with_a_budget_strike() {
 
     let report = player.tick().expect("tick");
     assert_eq!(report.rejected.len(), 1, "{report}");
-    assert_eq!(report.rejected[0].reason, Reason::Budget);
-    assert!(
-        report.rejected[0].message.contains("timed out"),
-        "{}",
-        report.rejected[0].message
-    );
+    assert_eq!(report.rejected[0].reason, Reason::TestsLate);
+    let msg = &report.rejected[0].message;
+    assert!(msg.contains("[test_time] partial") && msg.contains("stopped in \"slow\""), "{msg}");
     assert_ne!(task_status(&hub, "t"), Status::Tested);
 }
 
 #[test]
-fn a_passing_suite_over_suite_fail_is_rejected_with_budget() {
-    let repo = budget_repo("suite_fail = 1");
-    let (_h, home) = init_hub(&repo);
-    let hub = Git::new(home.hub());
-    let mut player = open_player(&home);
-    plan_and_post(&repo, &mut player, "f");
-    finish_slow(&repo, "f");
-
-    let report = player.tick().expect("tick");
-    assert_eq!(report.rejected.len(), 1, "{report}");
-    assert_eq!(report.rejected[0].reason, Reason::Budget);
-    assert!(
-        report.rejected[0].message.contains("suite_fail"),
-        "{}",
-        report.rejected[0].message
-    );
-    assert!(
-        report.rejected[0].message.contains("slow"),
-        "{}",
-        report.rejected[0].message
-    );
-    assert_ne!(task_status(&hub, "f"), Status::Tested);
-}
-
-#[test]
-fn a_suite_over_suite_warn_is_imported_and_reported() {
-    let repo = budget_repo("suite_warn = 1\nsuite_fail = 60\ncheck_timeout = 60");
+fn the_total_limit_leaves_a_partial_run_alone() {
+    let repo = test_time_repo("total = 1");
     let (_h, home) = init_hub(&repo);
     let hub = Git::new(home.hub());
     let mut player = open_player(&home);
@@ -234,22 +206,17 @@ fn a_suite_over_suite_warn_is_imported_and_reported() {
     assert!(report.rejected.is_empty(), "{report}");
     assert_eq!(report.imported.len(), 1, "{report}");
     assert_eq!(report.imported[0].2, Transition::Finish);
-    assert_eq!(report.slow.len(), 1, "{report}");
-    assert_eq!(report.slow[0].0, "w");
     assert_eq!(task_status(&hub, "w"), Status::Tested);
 }
 
 #[test]
-fn no_budget_means_no_limits() {
-    let repo = budget_repo("");
+fn no_test_time_means_no_limits() {
+    let repo = test_time_repo("");
     let (_h, home) = init_hub(&repo);
     let mut player = open_player(&home);
     plan_and_post(&repo, &mut player, "n");
     finish_slow(&repo, "n");
 
     let report = player.tick().expect("tick");
-    assert!(
-        report.rejected.is_empty() && report.slow.is_empty(),
-        "{report}"
-    );
+    assert!(report.rejected.is_empty(), "{report}");
 }

@@ -130,8 +130,8 @@ worker max-bytes=512 {
 
     // {checks}
     held #"""
-        Your finish fails only on checks that already fail (or leave their worktree dirty, or run past
-        their timeout) on main, which isn't your doing: {checks}. It is held, not rejected. Don't commit; it's judged again once main is
+        Your finish fails only on checks that already fail (or leave their worktree dirty) on main, or
+        runs late while main's run is late, which isn't your doing: {checks}. It is held, not rejected. Don't commit; it's judged again once main is
         fixed.
         """#
 

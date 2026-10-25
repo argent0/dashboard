@@ -9,13 +9,6 @@ and `retry_on` leave `Check`, in Lean and in Rust.
 `Architect/Export.lean`, `src/config.rs`, `src/checks.rs`, `src/player.rs`,
 `src/render.rs`, `src/records.rs`, `prompts.kdl`.
 
-## D-004 — Two time limits: T and t (2026-10-25)
-
-**Decision:** `[budget]` becomes `T`, the limit on the total run, and `check_timeout`
-becomes `t`, one limit per partial run whatever its size. Their roadmap keys are open.
-**Why:** the test runner's machine times total and partial runs.
-**Code:** contradicts `src/config.rs:22`, `:33`.
-
 ## D-005 — The hub log reads the runner's reports (2026-10-25)
 
 **Decision:** `HubLog.Oracles.failing` and `Staged.CheckResults` become

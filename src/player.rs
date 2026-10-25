@@ -603,16 +603,14 @@ pub struct TickReport {
     pub foreman_reports: Vec<(String, records::ForemanReport)>,
     /// `main`'s impure checks, when newly found (spec §20): one line each.
     pub main_impure: Vec<String>,
-    /// `main`'s suite is over its `[budget]` (a check killed, or the total
-    /// past `suite_fail`), when newly found: one line.
-    pub main_over_budget: Vec<String>,
+    /// `main`'s total run is late (`[test_time] total`), when newly found:
+    /// one line.
+    pub main_tests_late: Vec<String>,
     /// `main`'s suite fails, when newly found on a tip: its summary.
     pub main_failing: Vec<String>,
     /// Finishes and accepts held because they fail only on checks already
-    /// impure or over budget on `main`: (slug, message).
+    /// impure or failing on `main`, or late while `main` is: (slug, message).
     pub held: Vec<(String, String)>,
-    /// Suites over `[budget] suite_warn`: (slug, message); `_main` for main's.
-    pub slow: Vec<(String, String)>,
     pub errors: Vec<String>,
 }
 
@@ -628,10 +626,9 @@ impl TickReport {
             && self.foremen_launched.is_empty()
             && self.foreman_reports.is_empty()
             && self.main_impure.is_empty()
-            && self.main_over_budget.is_empty()
+            && self.main_tests_late.is_empty()
             && self.main_failing.is_empty()
             && self.held.is_empty()
-            && self.slow.is_empty()
             && self.errors.is_empty()
     }
 }
@@ -674,17 +671,14 @@ impl fmt::Display for TickReport {
         for line in &self.main_impure {
             lines.push(format!("main impure: {line}"));
         }
-        for line in &self.main_over_budget {
-            lines.push(format!("main over budget: {line}"));
+        for line in &self.main_tests_late {
+            lines.push(format!("main tests late: {line}"));
         }
         for line in &self.main_failing {
             lines.push(format!("main failing: {}", first_line(line)));
         }
         for (slug, msg) in &self.held {
             lines.push(format!("held {slug}: {msg}"));
-        }
-        for (slug, msg) in &self.slow {
-            lines.push(format!("slow suite {slug}: {msg}"));
         }
         lines.extend(self.merges.iter().cloned());
         for err in &self.errors {
@@ -827,22 +821,17 @@ pub struct Player<S: Sessions> {
     /// `main`'s impure checks under the current sandbox, by name, as of
     /// this tick's `verify_main`: work failing only on these is held.
     main_impure: BTreeMap<String, String>,
-    /// Main's tip and why its suite is over `[budget] suite_warn`, if it is.
-    main_slow: Option<(String, String)>,
-    /// How `main`'s suite is over `[budget]` (checks killed, total past
-    /// `suite_fail`) as of this tick's `verify_main`: work failing only on
-    /// these, or only through the total, is held.
-    main_over: Option<checks::Overrun>,
+    /// Why `main`'s total run is late, as of this tick's `verify_main`:
+    /// late work is held while it is.
+    main_late: Option<String>,
     /// The checks failing on `main` as of this tick's `verify_main`: work
     /// failing only on these is held, like on an impure check.
     main_failed: BTreeSet<String>,
     /// `main`'s failing suite (tip, summary), and the tip last reported.
     main_failing: Option<(String, String)>,
     failing_told: Option<String>,
-    /// The main tip whose overrun was last reported.
-    over_told: Option<String>,
-    /// The main tip whose slowness was last reported.
-    slow_told: Option<String>,
+    /// The main tip whose late run was last reported.
+    late_told: Option<String>,
     /// The main tip `verify_main` last ran the suite on.
     main_verified: String,
     /// What `main`'s suite verdict was last reported for (tip, policy and
@@ -889,13 +878,11 @@ impl<S: Sessions> Player<S> {
             sandbox_preflighted: None,
             arch_tried: None,
             main_impure: BTreeMap::new(),
-            main_slow: None,
-            main_over: None,
+            main_late: None,
             main_failed: BTreeSet::new(),
             main_failing: None,
             failing_told: None,
-            over_told: None,
-            slow_told: None,
+            late_told: None,
             main_verified: String::new(),
             main_told: None,
             held_accepts: BTreeMap::new(),
@@ -919,10 +906,7 @@ impl<S: Sessions> Player<S> {
             .iter()
             .filter_map(|c| c.impurity().map(|why| (c.name.clone(), why)))
             .collect();
-        self.main_slow = suite
-            .slow(&self.runner.budget())
-            .map(|msg| (main_tip.clone(), msg));
-        self.main_over = suite.budget_overrun(&self.runner.budget());
+        self.main_late = suite.late_why();
         self.main_failed = suite.checks.iter().filter(|c| !c.pass).map(|c| c.name.clone()).collect();
         self.main_failing = (!suite.pass).then(|| (main_tip.clone(), suite.summary()));
         self.main_verified = main_tip;
@@ -932,12 +916,6 @@ impl<S: Sessions> Player<S> {
     /// Puts `main`'s impure checks in the report once per (tip, policy,
     /// impure set), for the director's `main_impure` event.
     fn report_main(&mut self, report: &mut TickReport) {
-        if let Some((tip, msg)) = &self.main_slow {
-            if self.slow_told.as_ref() != Some(tip) {
-                self.slow_told = Some(tip.clone());
-                report.slow.push(("_main".to_string(), msg.clone()));
-            }
-        }
         match &self.main_failing {
             Some((tip, summary)) if self.failing_told.as_ref() != Some(tip) => {
                 self.failing_told = Some(tip.clone());
@@ -946,13 +924,13 @@ impl<S: Sessions> Player<S> {
             Some(_) => {}
             None => self.failing_told = None,
         }
-        match &self.main_over {
-            Some(over) if self.over_told.as_ref() != Some(&self.main_verified) => {
-                self.over_told = Some(self.main_verified.clone());
-                report.main_over_budget.push(over.why.clone());
+        match &self.main_late {
+            Some(why) if self.late_told.as_ref() != Some(&self.main_verified) => {
+                self.late_told = Some(self.main_verified.clone());
+                report.main_tests_late.push(why.clone());
             }
             Some(_) => {}
-            None => self.over_told = None,
+            None => self.late_told = None,
         }
         if self.main_impure.is_empty() {
             self.main_told = None;
@@ -975,50 +953,24 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Whether failing check `c` is the same failure `main` already has:
-    /// impure there too, killed for its timeout there too, or failing there
-    /// (matched by name).
+    /// impure there too, or failing there (matched by name).
     fn bad_on_main(&self, c: &checks::CheckResult) -> bool {
         (!c.pass && self.main_failed.contains(&c.name))
             || (c.impurity().is_some() && self.main_impure.contains_key(&c.name))
-            || (c.timed_out
-                && self
-                    .main_over
-                    .as_ref()
-                    .is_some_and(|o| o.timed_out.contains(&c.name)))
     }
 
-    /// A passing suite over `suite_fail` only because `main` is: every check
-    /// `main` has is no slower than there (`checks::within_tolerance`), and
-    /// the checks `main` lacks fit `suite_fail` on their own, so slow tests
-    /// can't hide in main's excess. Totals are never compared. Returns the
-    /// text for the `held` event.
-    fn held_over_total(&self, suite: &checks::SuiteResult) -> Option<Vec<String>> {
-        let over = self.main_over.as_ref().filter(|o| o.total_over)?;
-        let budget = self.runner.budget();
-        if !suite.pass || suite.over_budget(&budget).is_none() {
-            return None;
-        }
-        let mut added = 0;
-        for c in &suite.checks {
-            match over.millis.get(&c.name) {
-                Some(m) if checks::within_tolerance(c.millis, *m) => {}
-                Some(_) => return None,
-                None => added += c.millis,
-            }
-        }
-        (added <= budget.suite_fail * 1000).then(|| vec!["suite time".to_string()])
-    }
-
-    /// Whether `suite` is held, not judged: it fails only where `main`
-    /// does (`held_by_main`), or is slow only because `main` is
-    /// (`held_over_total`).
+    /// Whether `suite` is held, not judged: late while `main`'s total run
+    /// is late too, or on time and failing only where `main` does
+    /// (`held_by_main`). Returns the text for the `held` event.
     fn held_reason(&self, suite: &checks::SuiteResult) -> Option<Vec<String>> {
-        self.held_by_main(suite).or_else(|| self.held_over_total(suite))
+        if suite.late.is_some() {
+            return self.main_late.is_some().then(|| vec!["test time".to_string()]);
+        }
+        self.held_by_main(suite)
     }
 
     /// The failing checks' names if the suite fails only on checks that are
-    /// already bad on `main` (impure, or killed for their timeout): not the
-    /// work's fault.
+    /// already bad on `main` (impure, or failing): not the work's fault.
     fn held_by_main(&self, suite: &checks::SuiteResult) -> Option<Vec<String>> {
         let failing: Vec<&checks::CheckResult> = suite.checks.iter().filter(|c| !c.pass).collect();
         if suite.error.is_some() || failing.is_empty() {
@@ -1114,7 +1066,7 @@ impl<S: Sessions> Player<S> {
             .rev_parse("refs/heads/main")
             .ok_or("hub has no main")?;
         let roadmap = self.roadmap_at(&main_tip)?;
-        self.runner.set_budget(roadmap.budget);
+        self.runner.set_test_time(roadmap.test_time);
         let sandbox = Sandbox::from_config(&roadmap.sandbox)?;
         let fingerprint = sandbox.fingerprint();
         if self.sandbox_preflighted.as_ref() != Some(&fingerprint) {
@@ -1275,18 +1227,14 @@ impl<S: Sessions> Player<S> {
                 &report.main_impure.join("\n"),
             )?;
         }
-        for line in &report.main_over_budget {
-            events::append(&self.home, EventKind::MainOverBudget, None, line)?;
+        for line in &report.main_tests_late {
+            events::append(&self.home, EventKind::MainTestsLate, None, line)?;
         }
         for line in &report.main_failing {
             events::append(&self.home, EventKind::MainFailing, None, line)?;
         }
         for (slug, msg) in &report.held {
             events::append(&self.home, EventKind::Held, Some(slug), msg)?;
-        }
-        for (slug, msg) in &report.slow {
-            let slug = (slug != "_main").then_some(slug.as_str());
-            events::append(&self.home, EventKind::SuiteSlow, slug, msg)?;
         }
         for slug in &report.foremen_launched {
             let session = state::tmux_session_name(&self.project, &state::foreman_key(slug));
@@ -1912,10 +1860,11 @@ impl<S: Sessions> Player<S> {
         }
         let suite = self.runner.run_suite(candidate);
         self.note_ledgers("_main", candidate, &suite);
-        // Failing only where main already fails impurely is main's old
-        // problem, not this commit's: it mustn't block the director (who may
-        // be here to change `[sandbox]`).
-        if !suite.pass && self.held_by_main(&suite).is_none() {
+        // Failing only where main already fails impurely, or late while
+        // main is, is main's old problem, not this commit's: it mustn't
+        // block the director (who may be here to change `[sandbox]` or
+        // `[test_time]`).
+        if !suite.pass && self.held_reason(&suite).is_none() {
             let reason = Self::suite_failure_reason(&suite);
             return Err((reason, format!("{}: {}", reason.as_str(), suite.summary())));
         }
@@ -2776,8 +2725,12 @@ impl<S: Sessions> Player<S> {
             );
             return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
         }
-        // Nor is one failing only where main already does (a check killed
-        // for its timeout there too).
+        // A late run has no passing, so it bears out no failure.
+        if let Some(why) = suite.late_why() {
+            let msg = format!("send-back: task/{slug}: send-back without evidence: {why}");
+            return self.reject_by(actor, slug, candidate, Reason::Review, msg, report);
+        }
+        // Nor is one failing only where main already does.
         if let Some(names) = self.held_by_main(&suite) {
             let msg = format!(
                 "send-back: task/{slug}: send-back without evidence: the suite fails only on checks that already fail on main: {}",
@@ -3299,13 +3252,13 @@ impl<S: Sessions> Player<S> {
         if !suite.pass {
             // Not the work's fault, nor the merge's: leave the marker
             // unimported (no strike, no sync_revision) until main is clean.
-            if let Some(names) = self.held_by_main(&suite) {
+            if let Some(names) = self.held_reason(&suite) {
                 let key = (candidate.to_string(), main_tip.clone());
                 if self.held_accepts.insert(slug.to_string(), key.clone()) != Some(key) {
                     report.held.push((
                         slug.to_string(),
                         format!(
-                            "{} {} fails only on checks already bad on main (failing, impure or killed): {}",
+                            "{} {} fails only on checks already bad on main (failing, impure or late): {}",
                             transition.as_str(),
                             short(candidate),
                             names.join(", ")
@@ -4059,11 +4012,11 @@ impl<S: Sessions> Player<S> {
         config::task_config_from_str(&text).ok()
     }
 
-    /// A failing suite is a `budget` strike when a check was killed for
-    /// running too long, else a `suite` one.
+    /// A failing suite is a `tests_late` strike when its run reached its
+    /// `[test_time]` limit, else a `suite` one.
     fn suite_failure_reason(suite: &checks::SuiteResult) -> Reason {
-        if suite.checks.iter().any(|c| c.timed_out) {
-            Reason::Budget
+        if suite.late.is_some() {
+            Reason::TestsLate
         } else {
             Reason::Suite
         }
@@ -4772,28 +4725,16 @@ impl<S: Sessions> Player<S> {
         let suite = self.run_task_set(slug, candidate, Some(hub_tip));
         self.note_ledgers(slug, candidate, &suite);
         if !suite.pass {
-            // Failing only where main already fails (impurely, or killed for
-            // its timeout): not the worker's doing. Left unimported, it's
+            // Failing only where main already fails (impurely, or late while
+            // main is): not the worker's doing. Left unimported, it's
             // re-judged every tick (a cache hit) and goes through once main
             // is clean.
-            if let Some(names) = self.held_by_main(&suite) {
+            if let Some(names) = self.held_reason(&suite) {
                 return self.hold_finish(slug, candidate, &names, report);
             }
             let reason = Self::suite_failure_reason(&suite);
             let msg = format!("{}: task/{slug}: {}", reason.as_str(), suite.summary());
             return self.reject_and_relay(slug, candidate, reason, msg, report);
-        }
-        let budget = self.runner.budget();
-        if let Some(why) = suite.over_budget(&budget) {
-            if let Some(names) = self.held_over_total(&suite) {
-                return self.hold_finish(slug, candidate, &names, report);
-            } else {
-                let msg = format!("budget: task/{slug}: {why}");
-                return self.reject_and_relay(slug, candidate, Reason::Budget, msg, report);
-            }
-        }
-        if let Some(msg) = suite.slow(&budget) {
-            report.slow.push((slug.to_string(), msg));
         }
 
         let hub_ref = format!("refs/heads/task/{slug}");
@@ -4825,7 +4766,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Holds a worker's finish `candidate`, not judged: `names` are the
-    /// checks `main` already fails (or `suite time`). Told once per commit.
+    /// checks `main` already fails (or `test time`). Told once per commit.
     fn hold_finish(
         &mut self,
         slug: &str,
@@ -4839,7 +4780,7 @@ impl<S: Sessions> Player<S> {
             report.held.push((
                 slug.to_string(),
                 format!(
-                    "finish {} fails only where main already does (failing, impure or over budget): {checks}",
+                    "finish {} fails only where main already does (failing, impure or late): {checks}",
                     short(candidate)
                 ),
             ));

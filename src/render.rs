@@ -546,14 +546,14 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
         out.push(String::new());
     }
 
-    // ---- main over its budget ----
-    if !state.main_over_budget.is_empty() {
+    // ---- main late ----
+    if !state.main_tests_late.is_empty() {
         out.push(style(
-            "Over budget on main — work failing only on these (or slow only because of them) is held",
+            "Tests late on main — late work is held while main's run is late",
             &[c::BOLD, c::RED],
             color,
         ));
-        for line in &state.main_over_budget {
+        for line in &state.main_tests_late {
             out.push(format!(
                 "  {}",
                 truncate(line, width.saturating_sub(4).max(10))
@@ -562,7 +562,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
         if state.main_impure.is_empty() && !state.held.is_empty() {
             out.push(format!("  held: {}", state.held.join(", ")));
         }
-        out.push("  plan a task that makes them faster, or raise [budget]".to_string());
+        out.push("  plan a task that makes them faster, or raise [test_time]".to_string());
         out.push(String::new());
     }
 
@@ -841,6 +841,7 @@ fn render_in_flight(
                     pass: claims.iter().all(|c| c.pass),
                     checks: claims,
                     error: None,
+                    late: None,
                 };
                 out.push(format!("  claims: {}", format_suite(&claims)));
             }
@@ -949,7 +950,7 @@ mod tests {
             },
             player: Default::default(),
             sandbox: Default::default(),
-            budget: Default::default(),
+            test_time: Default::default(),
         }
     }
 
@@ -989,7 +990,7 @@ mod tests {
             rejections: vec![],
             impurities: vec![],
             main_impure: vec![],
-            main_over_budget: vec![],
+            main_tests_late: vec![],
             main_failing: vec![],
             budget_raises: vec![],
             held: vec![],
@@ -1116,6 +1117,7 @@ mod tests {
                 ..Default::default()
             }],
             error: None,
+            late: None,
         });
         t.alive = true;
         let out = render_plain(&hub_state(vec![t]));

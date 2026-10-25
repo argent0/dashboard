@@ -71,8 +71,8 @@ Read first: `CLAUDE.md`, `spec/lakefile.lean`, `spec/Agents/*.lean` (start at `H
 Next:
 
 - **The test runner, what is left.** The machine is in `spec/TestRunner.lean`. Pending,
-  in this order: one run decides (D-002), the two time limits (D-004), the hub log reads
-  the runner's reports (D-005), the runner as its own process (D-006). Each entry's
+  in this order: one run decides (D-002), the hub log reads the runner's reports
+  (D-005), the runner as its own process (D-006). Each entry's
   `Code:` line lists its touch points.
   - Open: whether the failing checks' names are evidence or reference (`Passing`).
   - Open: whether `regen_locks` and `build` move into the runner.
@@ -85,12 +85,10 @@ Next:
   - `HubLog.land` and `Spent.land` keep their own four outcomes; reading
     `Staged.Landing` reshapes the `split`s in `Views` and `Bounded`. Best done with
     D-005.
-  - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (12 once `evidence` goes)
-    once `Spec.Reason` sits under `Kernel` (`Cause.strikes` holds a reason, and `Player`
+  - `Kernel.Reason` (6 counters) folds into `Spec.Reason` (12) once `Spec.Reason` sits under `Kernel` (`Cause.strikes` holds a reason, and `Player`
     imports `Kernel`). The spelled-out bound in `Bounded.lean` then grows to 12 strike
     limits.
-  - `HubLog.Allowed` and `Staged.admit` stay two readings of one rule, tied by
-    `phaseTakes_of_allowed`; `OutOfTurn` has no counterpart in the hub log.
+  - `OutOfTurn` lives in `Staged` alone; the hub log gains its counterpart.
   - `writers` reads stand-ins (`pins`, `scope`, `foremanBounds`, `rideAlong`) until the
     `Path` split gives it the manifest. `recognize` reads a planner commit with no
     `tasks/<task>/` path as a trim; Rust's `is_trim` looks at the sender's task alone.
@@ -106,8 +104,7 @@ Next:
 Then:
 
 - The codec, what is left: the round trip on whole logs as a theorem (today `#guard`s
-  in `Codec/Examples.lean`; the keys' theorem is `Ref.decodeSegs_encodeSegs`, on
-  segments, and the `/` spelling is checked by `#guard`); `Staged.elaborate` passing the
+  in `Codec/Examples.lean`); `Staged.elaborate` passing the
   declared plan on (`recognize` gives the name alone, and `Codec.read` fills it through
   `Plan.task?`); the player's records under `refs/dashboard/` (pins, held, escalated,
   foreman tip), which the codec writes none of yet.
@@ -126,11 +123,11 @@ Then:
   a marker whose body names the checks to drop (today a `dashboard-foreman-reports`
   note); a marker's text is its subject after `<marker>:`, a contest's why its body; a
   planner commit with the `continue` marker declares its task again.
-- Rust follows the git layer when items 3 and 4 touch those files: `slug` (1,634 uses in
+- Rust follows the git layer when items 3 and 4 touch those files: `slug` (1,341 uses in
   `src/`) becomes `TaskName`; the player's identity, spelled `dashboard-player`
-  (`spike.rs:175`, `git.rs:448`, `player.rs:745`) and `dashboard` (`queue.rs:90`), follows
-  `Author.encode`; the fetch refspecs (`src/player.rs` 1674–1702, 1949–1952, 4848–4862,
-  5332) follow `Ref.encode`.
+  (`spike.rs:175`, `git.rs:448`, `player.rs` `TREE_IDENTITY`) and `dashboard`
+  (`queue.rs:90`), follows `Author.encode`; the fetch refspecs (`Player::fetch`,
+  `import_worker`, `import_foreman`) follow `Ref.encode`.
 - Rust stores some facts twice (`src/records.rs`): rejections (ref and note,
   `:154`), impure (owner twice), escalated, escalation-cleared, the imports
   note's actor, explorations. The codec keeps each once.
@@ -164,7 +161,7 @@ Open points:
 
 ### 3. The director split in Rust (D-007)
 
-- Clones: `init.rs:55–91`, `:162–191`, `paths.rs:103–127`, the fetch at `player.rs:1674`;
+- Clones: `init.rs:55–91`, `:162–191`, `paths.rs:103–127`, the fetch in `Player::fetch`;
   the player writes `user.name` into the clones it creates, like `paths::worker_clone`
   and `paths::foreman_clone`.
 - The author check is a new `Reason`; the race on `main` shows and is never counted (§10);

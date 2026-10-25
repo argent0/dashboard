@@ -144,10 +144,10 @@ pub struct HubState {
     /// policy (spec §20): (check, what it left in the worktree). Until a
     /// task fixes them, work failing only on these is held.
     pub main_impure: Vec<(String, Vec<String>)>,
-    /// Why `main`'s cached suite run is over its `[budget]` (a check killed
-    /// for its timeout, or the total past `suite_fail`), one line each;
-    /// empty when it isn't. Work failing only there is held too.
-    pub main_over_budget: Vec<String>,
+    /// The checks cached on `main`'s tip as stopped at a run's
+    /// `[test_time]` limit, one line each; empty when none is. A late run
+    /// while `main`'s is late is held too.
+    pub main_tests_late: Vec<String>,
     /// Checks failing on `main` (cached under the current policy), beyond
     /// the impure and killed ones: work failing only on them is held.
     pub main_failing: Vec<String>,
@@ -197,27 +197,11 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         .filter(|r| !r.pass && r.isolation == isolation && r.impurity().is_none() && !r.timed_out)
         .map(|r| r.name)
         .collect();
-    let main_over_budget = {
-        let suite = main_suite(hub, &main_tip, &roadmap);
-        suite
-            .budget_overrun(&roadmap.budget)
-            .map(|o| {
-                let mut lines: Vec<String> = o
-                    .timed_out
-                    .iter()
-                    .map(|n| format!("{n}: killed past check_timeout ({}s)", roadmap.budget.check_timeout))
-                    .collect();
-                if o.total_over {
-                    lines.push(format!(
-                        "suite: {} against suite_fail ({}s)",
-                        checks::fmt_secs(suite.millis()),
-                        roadmap.budget.suite_fail
-                    ));
-                }
-                lines
-            })
-            .unwrap_or_default()
-    };
+    let main_tests_late = checks::cached(hub, &main_tip)
+        .into_iter()
+        .filter(|r| r.timed_out && r.isolation == isolation)
+        .map(|r| format!("{}: stopped after {}, its run's [test_time] limit", r.name, checks::fmt_secs(r.limit_ms)))
+        .collect();
     let project = hub.config_get("dashboard.project").unwrap_or_default();
 
     // Every slug we know about: a live task branch, a retirement, or an
@@ -290,30 +274,12 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
         rejections,
         impurities,
         main_impure,
-        main_over_budget,
+        main_tests_late,
         main_failing,
         budget_raises: records::budget_raises(hub),
         held: records::held_slugs(hub),
         project,
     })
-}
-
-/// `main`'s cached suite run at `main_tip` under the roadmap's current
-/// policy (its sandbox and `check_timeout`): what `main_over_budget`
-/// reads. Never runs anything.
-pub fn main_suite(hub: &Git, main_tip: &str, roadmap: &RoadmapConfig) -> checks::SuiteResult {
-    let isolation = crate::sandbox::Sandbox::from_config(&roadmap.sandbox)
-        .map(|s| s.fingerprint())
-        .unwrap_or_default();
-    let results: Vec<checks::CheckResult> = checks::cached(hub, main_tip)
-        .into_iter()
-        .filter(|r| r.isolation == isolation && r.timeout == roadmap.budget.check_timeout)
-        .collect();
-    checks::SuiteResult {
-        pass: true,
-        checks: results,
-        error: None,
-    }
 }
 
 /// The tip to read `slug`'s state from: the retirement, else the live task
@@ -604,6 +570,7 @@ fn cached_suite_summary(hub: &Git, commit: &str) -> Option<SuiteResult> {
         pass,
         checks: results,
         error: None,
+        late: None,
     })
 }
 

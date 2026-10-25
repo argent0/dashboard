@@ -53,8 +53,8 @@ structure StrikeLimits where
   accept : Nat := 2
   retire : Nat := 2
   claims : Nat := 2
-  /-- A suite past its `[budget]`. -/
-  budget : Nat := 2
+  /-- A test run past its `[test_time]` limit. -/
+  tests_late : Nat := 2
   deriving Repr, DecidableEq, Inhabited
 
 /-- `[limits]` (spec §10, §17, §18): send-backs, contests and relaunches
@@ -66,11 +66,12 @@ structure Limits where
   strikes : StrikeLimits := {}
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[budget]`: seconds the project suite may take; 0 is off. -/
-structure Budget where
-  check_timeout : Nat := 0
-  suite_warn : Nat := 0
-  suite_fail : Nat := 0
+/-- `[test_time]`: the test runner's two limits (`TestRunner.Limits`), in
+seconds; 0 is off. `total` holds for a total run, `partial` for a partial
+run whatever its size, with `partial < total`. -/
+structure TestTime where
+  total : Nat := 0
+  «partial» : Nat := 0
   deriving Repr, DecidableEq, Inhabited
 
 /-- Whether a jailed check reaches the network. -/
@@ -114,7 +115,7 @@ structure Roadmap where
   limits : Limits := {}
   player : Player := {}
   sandbox : Sandbox := .jail
-  budget : Budget := {}
+  test_time : TestTime := {}
   deriving Repr, DecidableEq, Inhabited
 
 /-- What every task declares, whatever its kind. `components` names the modules

@@ -431,8 +431,9 @@ structure CheckResults where
   /-- Of the run set's failing checks, those that fail on `main` too (spec
   §6.6, §11). -/
   failingOnMain : List String := []
-  /-- Milliseconds past the suite's `[budget]`, if any (spec §15.1). -/
-  overBudgetMs : Option Nat := none
+  /-- The run set's partial run reached its `[test_time]` limit
+  (`TestRunner.Timing.late`): it has no passing. -/
+  late : Bool := false
   /-- A spike's first claim that fails, its findings read as a claim (spec
   §14). -/
   failingClaim : Option String := none
@@ -452,7 +453,7 @@ def Weighed.transition (w : Weighed) : Transition := w.elaborated.transition
 /-- Stage 7. Input: the `Elaborated` transition. Output: `Weighed`. Reads:
 the check results at the commit, against the transition's `Claim`. Replaces
 the "task check fails" / "run set passes" / "run set now fails" columns of
-spec §9, spec §6.5, §14's claims and §15.1's suite budget. -/
+spec §9, spec §6.5, §14's claims and the test runner's timing. -/
 def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :=
   let ok (toFix : List String) : Except Counterevidence Weighed := .ok ⟨e, toFix⟩
   match e.claim with
@@ -464,12 +465,11 @@ def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :
   | .trimmedRunSetPasses =>
     if r.runSetFailing.isEmpty then ok [] else .error (.fails r.runSetFailing)
   | .runSetPasses =>
-    if !r.runSetFailing.isEmpty then
+    if r.late then .error .late
+    else if !r.runSetFailing.isEmpty then
       if r.runSetFailing.all r.failingOnMain.contains then .error (.mainFailsToo r.runSetFailing)
       else .error (.fails r.runSetFailing)
-    else match r.overBudgetMs with
-      | some ms => .error (.slow ms)
-      | none => ok []
+    else ok []
   | .claimsHold =>
     match r.failingClaim with
     | some c => .error (.claimFails c)
@@ -778,8 +778,8 @@ def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
 #guard match weigh { runSetFailing := ["c"] } (elaborated .trim) with
   | .error e => (Rejection.counterevidence .trimmedRunSetPasses e).cost == .strike .accept
   | _ => false
-#guard match weigh { overBudgetMs := some 400 } (elaborated .submit) with
-  | .error (.slow 400) => true | _ => false
+#guard match weigh { late := true } (elaborated .submit) with
+  | .error .late => true | _ => false
 #guard match weigh { runSetFailing := ["new_test"] } (elaborated .sendBack) with
   | .ok w => w.toFix == ["new_test"] | _ => false
 #guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) .submit) == .claimsHold

@@ -864,12 +864,12 @@ fn hub_roadmap(hub: &git::Git) -> config::RoadmapConfig {
         .unwrap_or_else(|| fail("no valid roadmap.toml on the hub's main".into()))
 }
 
-/// The CLI's runner (`Runner::for_cli`) under the roadmap's jail and budget.
+/// The CLI's runner (`Runner::for_cli`) under the roadmap's jail and `[test_time]`.
 fn cli_runner(home: &Home, roadmap: &config::RoadmapConfig) -> dashboard::checks::Runner {
     let mut runner = dashboard::checks::Runner::for_cli(home);
     let sandbox = dashboard::sandbox::Sandbox::from_config(&roadmap.sandbox).unwrap_or_else(|e| fail(e));
     runner.set_sandbox(sandbox);
-    runner.set_budget(roadmap.budget);
+    runner.set_test_time(roadmap.test_time);
     runner
 }
 
