@@ -1,12 +1,11 @@
-// Integration tests for src/player.rs (spec.md §5, §9, §11): fetch, the
+// Integration tests for src/player.rs: fetch, the
 // history rules, director `main` (docs-only) commits, director `task/*`
 // plan/replan, and unblock merges. Every test builds a real director repo, a
 // real hub via `dashboard::init::init`, and drives `Player::tick` against
 // them with `NullSessions` (no tmux). Step 5b (post/send-back/accept/retire)
 // and step 6 (worker import/launch) aren't implemented yet: anywhere this
 // file needs an accepted or retired task, it hand-builds that state with
-// direct git plumbing on the hub, exactly as spec.md's step 5a instructions
-// call for.
+// direct git plumbing on the hub.
 
 mod common;
 
@@ -568,7 +567,7 @@ fn post_missing_a_task_check_is_rejected_with_post() {
     player.tick().expect("tick should succeed");
     let tip_before = hub.rev_parse("refs/heads/task/nocheck").unwrap();
 
-    // Adding prompt.md is a `post` (spec §9) attempt, but it adds no
+    // Adding prompt.md is a `post` attempt, but it adds no
     // architecture/Tests/nocheck.lean, the task check's one home, so
     // validate_post rejects it before ever running anything.
     director_commit_on_branch(

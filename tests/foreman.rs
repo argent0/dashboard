@@ -1,4 +1,4 @@
-// Integration tests for foremen (spec.md §17): the player launches one
+// Integration tests for foremen: the player launches one
 // per foreman-managed task once it's ready, imports its post and send-backs
 // from its own clone (`paths::foreman_clone`, branch `foreman/<task>`) under the
 // rules a foreman works by, asks it to review every tested tip, and turns
@@ -1056,7 +1056,7 @@ fn a_foreman_dead_before_any_tick_saw_it_is_reported_once_per_launch() {
 }
 
 // --------------------------------------------------------------------------
-// Contests (spec §18)
+// Contests
 // --------------------------------------------------------------------------
 
 /// plan -> the foreman's post -> the worker contests the task check.

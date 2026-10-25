@@ -1,7 +1,6 @@
-// The director's markers (spec §5, §9, §14, §17): the empty commits
+// The director's markers: the empty commits
 // `stage:`, `unstage:`, `accept:`, `retire:` and `conclude:` on a task
-// branch, and the `raise:` commit on `main` (architect-v3.md, "Budget
-// increase path"). The player reads a marker by its subject's prefix
+// branch, and the `raise:` commit on `main`. The player reads a marker by its subject's prefix
 // (`Marker::of`) and gates it with `gate`; `dashboard stage|unstage|accept|
 // retire|conclude`, run in the director clone, builds the marker on top of
 // the hub's tip of `task/<task>` after the same gate, so an ill-timed one is

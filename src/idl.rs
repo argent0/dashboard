@@ -1,4 +1,4 @@
-// The API IDL (architect-v3.md): one `idl` block per API in the Lean package
+// The API IDL: one `idl` block per API in the Lean package
 // (`architecture/Apis/<name>.lean`), exported to JSON by `lean::export` and
 // deserialized here, the source of truth for a flat sum of products.
 // Bindings are generated from it into pinned files, so the opacity of every
@@ -10,7 +10,7 @@
 //     constructor Created : UserId → Payload
 //     constructor Tick
 //
-// Elements and containers (architect-v3.md, "Elements and containers"): an
+// Elements and containers: an
 // `element` is a readable flat sum of products over raw reprs, reachable
 // only through a container; a container is `f a` with the operations of its
 // classes and nothing else. The API owning a container (one per class
@@ -26,7 +26,7 @@
 // The instance is hand-written (the API's `impl` files); the class traits
 // and the law tests it must pass are generated.
 //
-// Proofs supplied by the caller (architect-v3.md): a `where` refinement on a
+// Proofs supplied by the caller: a `where` refinement on a
 // type (`type Grams : f64 where 0 < v ∧ v ≤ 20000`) becomes the
 // smart constructor's check in every language; a `token` is a T only the
 // API's generator mints (`versioned stale=Ctor` carries a version and
@@ -143,7 +143,7 @@ pub enum Atom {
     Bool(bool),
 }
 
-/// A `where` refinement (architect-v3.md, "Proofs supplied by the caller"):
+/// A `where` refinement:
 /// the decidable fragment the Lean DSL elaborates. The same tree is the
 /// reference type's `Prop` and the generated smart constructor's check.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

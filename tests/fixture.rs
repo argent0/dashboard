@@ -1,4 +1,4 @@
-// Fixture blocks through the player (spec §6.2, §6.6, §8.3): a view holds a
+// Fixture blocks through the player: a view holds a
 // fixture only for its users; a post changing a shared fixture keeps its
 // users' checks passing; a branch that changed one runs every user's
 // checks; the worker reads it pinned; a check's `files` never reach into

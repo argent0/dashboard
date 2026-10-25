@@ -1,7 +1,6 @@
 // `dashboard init`: creates a project's hub (bare repo) from a director
 // clone and wires up the two-way links between them. Resolves the "how the
-// hub is initialised" item spec.md leaves open in its parking lot (§13); the
-// exact steps are the plan's binding Decisions.
+// hub is initialised"; the exact steps are the plan's binding Decisions.
 
 use crate::config;
 use crate::git::Git;
@@ -243,7 +242,7 @@ fn ensure_dashboard_gitignore(toplevel: &Path, scratch_parent: &Path) -> Result<
     )
 }
 
-/// Commits the starter prompts.kdl (spec §19) on `main` if it has none; an
+/// Commits the starter prompts.kdl on `main` if it has none; an
 /// existing one was already validated.
 fn ensure_prompts(toplevel: &Path, scratch_parent: &Path) -> Result<(), String> {
     if Git::new(toplevel)

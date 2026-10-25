@@ -1,4 +1,4 @@
-// Spikes (spec.md §14): a task kind whose product is an answer to a pinned
+// Spikes: a task kind whose product is an answer to a pinned
 // question, backed by claims the player runs itself, never merged into
 // `main`. This module holds the parts that don't need the player's session
 // plumbing: reading a round's files, running claims against the right code
@@ -229,7 +229,7 @@ fn failure_line(name: &str, what: &str, result: &CheckResult) -> String {
 }
 
 // --------------------------------------------------------------------------
-// A finish claim's evaluation (spec §14, "Finish")
+// A finish claim's evaluation
 // --------------------------------------------------------------------------
 
 /// What the player verified about a finish claim, recorded in the

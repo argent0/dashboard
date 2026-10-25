@@ -1,5 +1,5 @@
-// Integration tests for parallel tasks (spec.md §4) and how they land
-// (spec §11): several tasks in flight at once; the player merging a `main`
+// Integration tests for parallel tasks and how they land
+//: several tasks in flight at once; the player merging a `main`
 // that other accepts moved into a task before landing it; a conflict that
 // stops the accept; and the director's targeted resolution of it.
 

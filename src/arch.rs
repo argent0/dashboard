@@ -1,4 +1,4 @@
-// `dashboard arch check` (architect-v3.md): language-blind architecture
+// `dashboard arch check`: language-blind architecture
 // checks run as an ordinary suite check. Loads the architecture from a
 // checkout's Lean package under `architecture/` (`load`) and verifies the modules and roots budgets,
 // each module's and root's byte and AST budgets, that no file belongs to two
@@ -382,7 +382,7 @@ pub fn view_apis<'a>(cfg: &'a ArchConfig, idls: &BTreeMap<String, Idl>, module: 
     cfg.apis.iter().filter(|a| names.contains(&a.name.as_str())).collect()
 }
 
-/// The paths a view of `nodes` holds (spec §6.6): each node's paths,
+/// The paths a view of `nodes` holds: each node's paths,
 /// `shared`, and for each module its APIs (`view_apis`) with their paths
 /// and, unless a TS class API, their `impl` files; the paths of every
 /// fixture one of `nodes` uses; then `extra`. Deduplicated, in order. A

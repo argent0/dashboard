@@ -1,12 +1,11 @@
-// Integration tests for the step 6 worker side of src/player.rs (spec.md
-// §7, §8.3, §9's launch row): launching a worker clone + tmux session
+// Integration tests for the step 6 worker side of src/player.rs: launching a worker clone + tmux session
 // right after a post, importing and validating its finish/block claims, and
 // relaying worker rejections and send-backs into its session. Every test
 // builds a real director repo and a real hub via `dashboard::init::init`,
 // drives `Player::tick` with `NullSessions`, and simulates the worker by
 // committing directly in the clone the player itself created
-// (`paths::worker_clone`) — exactly as spec.md's "provenance by fetch
-// source" model expects the player to pull from that clone, no push needed.
+// (`paths::worker_clone`): provenance is by fetch source, so the player
+// pulls from that clone, no push needed.
 //
 // The one exception is `tmux_smoke_test`, which drives the real
 // `TmuxSessions` backend against an actual `tmux` binary (skipped if `tmux`
@@ -147,8 +146,8 @@ fn ensure_identity(dir: &Path) {
 /// Writes every `(rel, content)` pair into `task name`'s clone and commits them
 /// together — simulating the worker's own commit, made directly in the
 /// clone the player created (`paths::worker_clone`), never pushed
-/// anywhere: the player fetches from this clone itself (spec's "provenance
-/// by fetch source").
+/// anywhere: the player fetches from this clone itself (provenance by
+/// fetch source).
 fn commit_multi_in_clone(
     repo: &DirectorRepo,
     task_name: &str,
@@ -289,7 +288,7 @@ fn launch_skipped_with_an_error_when_the_clone_dir_already_exists() {
     );
 
     // A leftover directory from some previous, unrelated run — the player
-    // must never touch it (spec §5).
+    // must never touch it.
     std::fs::create_dir_all(paths::worker_clone(&repo.director_path(), "leftover"))
         .expect("create leftover dir");
     std::fs::write(
@@ -416,7 +415,7 @@ fn messages_come_from_prompts_kdl_on_main() {
 
 /// Once a task is accepted, its worktree — and the local branch that
 /// checked it out in the shared worker workspace — should be gone: the
-/// hub's own `task/<task>` ref is the permanent record (spec §8.1), so
+/// hub's own `task/<task>` ref is the permanent record, so
 /// leaving every finished task's worktree registered forever in the one
 /// shared workspace repo would grow its bookkeeping without bound.
 #[test]
@@ -579,7 +578,7 @@ fn finish_with_a_failing_suite_is_rejected_then_a_fix_on_top_passes() {
 
     // The cumulative diff from the hub tip includes both commits: adding
     // src/feature.txt now makes it pass even though the first commit alone did
-    // not (spec's "each is a finish claim, validated cumulatively").
+    // not: each is a finish claim, validated cumulatively.
     commit_in_clone(&repo, "z", "src/feature.txt", "done\n", "actually finish it");
     let report = player.tick().expect("tick should succeed");
     assert_eq!(report.imported.len(), 1, "{report}");
@@ -1277,7 +1276,7 @@ fn finish_touching_an_api_file_or_the_manifest_is_rejected_with_pins() {
 }
 
 // --------------------------------------------------------------------------
-// Worker scope (spec §8.3)
+// Worker scope
 // --------------------------------------------------------------------------
 
 /// Main's suite on the `a`/`b` architecture: `unit` (all) and `story`
@@ -1389,7 +1388,7 @@ fn the_post_and_pinned_check_files_stay_pinned() {
 }
 
 // --------------------------------------------------------------------------
-// Run sets (spec §6.6, §11)
+// Run sets
 // --------------------------------------------------------------------------
 
 /// `LEAN_AB_MANIFEST` with `shared = ["Cargo.toml"]`.
@@ -1460,7 +1459,7 @@ fn landing_adds_the_modules_main_changed() {
     // `bt` (on b) lands b/moved.txt first; `at` (on a) then lands on a main
     // that moved in b, so its landing runs b_only, which stays out of
     // `at`'s own run set. b's view at the merge equals bt's tip, so b_only's
-    // pass there is reused and noted on the merge (spec §9).
+    // pass there is reused and noted on the merge.
     let (repo, _home_dir, home, mut player) = scoped_with("at", &ab_shared(), RUN_SET_SUITE);
     let hub = Git::new(home.hub());
     plan_and_post_on(&repo, &mut player, "bt", "b");
@@ -1500,7 +1499,7 @@ fn a_finish_failing_only_where_main_fails_is_held() {
 }
 
 // --------------------------------------------------------------------------
-// The task workspace (spec §21)
+// The task workspace
 // --------------------------------------------------------------------------
 
 #[test]
@@ -1592,7 +1591,7 @@ fn a_re_pin_keeps_the_workers_uncommitted_work() {
 }
 
 // --------------------------------------------------------------------------
-// `dashboard trim` (spec §6.5)
+// `dashboard trim`
 // --------------------------------------------------------------------------
 
 /// A tested task `task name` on module `a`: its post declares `<task>-check` and

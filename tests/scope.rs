@@ -1,5 +1,4 @@
-// `dashboard scope` and `dashboard test` from a worker's clone (spec §8.3,
-// §6.6): the task's modules, what it may write, its run set, and that run
+// `dashboard scope` and `dashboard test` from a worker's clone: the task's modules, what it may write, its run set, and that run
 // set run the way the player runs it, here or through the player's queue.
 
 mod common;

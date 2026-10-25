@@ -1,4 +1,4 @@
-// Proofs supplied by the caller, compiled for real (architect-v3.md): a
+// Proofs supplied by the caller, compiled for real: a
 // refined T's `new` refuses a value that breaks its rule, a linear token
 // cannot be used twice (the compiler says so), a permanent one clones.
 // Needs `rustc`.

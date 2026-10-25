@@ -85,7 +85,7 @@ fn post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str)
 
 /// Simulates the worker's finish commit directly in the clone the player
 /// created (`paths::worker_clone`) — the player fetches from that clone
-/// itself (spec's "provenance by fetch source"), no push needed.
+/// itself (provenance by fetch source), no push needed.
 fn finish(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_name: &str) {
     let dir = paths::worker_clone(&repo.director_path(), task_name);
     let git = Git::new(&dir);

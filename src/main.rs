@@ -1,4 +1,4 @@
-// The player for a git-hub-backed roadmap loop (spec.md): imports and
+// The player for a git-hub-backed roadmap loop: imports and
 // validates director/worker commits, runs every check itself, launches
 // workers in tmux, and merges accepted work — plus `dashboard status`
 // (the default when no subcommand is given), which renders the roadmap
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 /// The player for a git-hub-backed roadmap loop: imports and validates
 /// director/worker commits, runs every check itself, launches workers in
 /// tmux, and merges accepted work. With no subcommand, renders the roadmap
-/// derived from the hub (see spec.md).
+/// derived from the hub.
 #[derive(Parser)]
 #[command(name = "dashboard")]
 struct Args {
@@ -111,11 +111,11 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Render the roadmap derived from the hub (spec.md §12). The default
+    /// Render the roadmap derived from the hub. The default
     /// when no subcommand is given.
     Status,
     /// Run the player loop: import and validate director/worker commits,
-    /// run checks, and merge accepted/unblocked work (spec.md §5, §9, §11).
+    /// run checks, and merge accepted/unblocked work.
     Player {
         /// Run a single tick, print its report, and exit.
         #[arg(long)]
@@ -131,15 +131,14 @@ enum Command {
         #[arg(long, short = 'n', default_value_t = 2)]
         interval: u64,
     },
-    /// Manually restart a task's worker tmux session after it died (spec.md
-    /// §9's launch row leaves automatic relaunch deferred). Capped at
+    /// Manually restart a task's worker tmux session after it died. Capped at
     /// `[limits] max_relaunches` since its last progress; past it the task
     /// escalates instead, and `--reset` resumes it once the operator has
     /// fixed the cause.
     Relaunch {
         /// The task's task name.
         task_name: String,
-        /// Restart the task's foreman (spec.md §17) instead of its worker.
+        /// Restart the task's foreman instead of its worker.
         #[arg(long)]
         foreman: bool,
         /// Clear a relaunch-limit escalation for this session (worker, or
@@ -150,7 +149,7 @@ enum Command {
         reset: bool,
     },
     /// Paste a question from the director into a foreman's session
-    /// (spec.md §17); its answer arrives as an `foreman_report` event.
+    ///; its answer arrives as an `foreman_report` event.
     Ask {
         /// The task's task name.
         task_name: String,
@@ -159,7 +158,7 @@ enum Command {
         question: Vec<String>,
     },
     /// From a foreman's worktree: report to the director on the step the
-    /// player waits on (spec.md §17). The player fills in task name, step and
+    /// player waits on. The player fills in task name, step and
     /// commit. A review closes with accept (with --suite) or unsure, a
     /// question with answer or unsure, a post or contest with unsure; a
     /// step closed by a commit (post, send-back, contest reply) takes its verdict from the player's import, so leave it out then.
@@ -183,7 +182,7 @@ enum Command {
         concerns: Option<String>,
     },
     /// From the director clone: trim a tested task before its accept
-    /// (spec.md §6.5). Fetches the hub and commits on task/<task>, on top
+    ///. Fetches the hub and commits on task/<task>, on top
     /// of the hub's tip, the removal of the named checks from
     /// architecture/Tests/<task>.lean and <task>.worker.lean (a file left
     /// with none goes whole) and the deletion of the test files only they
@@ -197,7 +196,7 @@ enum Command {
         #[arg(required = true, num_args = 1..)]
         checks: Vec<String>,
     },
-    /// From the director clone: release a ready task (spec.md §17): its
+    /// From the director clone: release a ready task: its
     /// foreman launches. Fetches the hub and commits `stage: <task>` on
     /// task/<task>, on top of the hub's tip, once the player would take it.
     Stage {
@@ -213,7 +212,7 @@ enum Command {
         #[arg(long)]
         why: Option<String>,
     },
-    /// From the director clone: accept a tested task (spec.md §9, §11);
+    /// From the director clone: accept a tested task;
     /// the player lands it. Commits `accept: <task>` with the why as its
     /// body; by default the foreman's latest accept report's why.
     Accept {
@@ -221,7 +220,7 @@ enum Command {
         #[arg(long)]
         why: Option<String>,
     },
-    /// From the director clone: retire a task (spec.md §9). Commits
+    /// From the director clone: retire a task. Commits
     /// `retire: <task>` with the post-mortem as its body, the only record
     /// of why it died.
     Retire {
@@ -230,7 +229,7 @@ enum Command {
         #[arg(long)]
         why: String,
     },
-    /// From the director clone: conclude a tested spike (spec.md §14).
+    /// From the director clone: conclude a tested spike.
     /// Commits `conclude: <answer>`, the answer the player verified (a
     /// given one must be it, and one the question allows).
     Conclude {
@@ -241,8 +240,7 @@ enum Command {
         why: String,
     },
     /// From the director clone, on main at the hub's tip: commit the
-    /// budget edits in the working tree as a raise (architect-v3.md,
-    /// "Budget increase path"): `raise(<task>): <reason>`, judged first as
+    /// budget edits in the working tree as a raise: `raise(<task>): <reason>`, judged first as
     /// the player will (only budget fields, within the step cap).
     Raise {
         /// The task that hit the budget.
@@ -272,7 +270,7 @@ enum Command {
         timeout: Option<u64>,
     },
     /// Build the task's modules, or the named ones, from a worker's or the
-    /// foreman's worktree (spec §21): snapshots the working tree, then runs
+    /// foreman's worktree: snapshots the working tree, then runs
     /// each module's `build_cmd` in its view, generators first, and each
     /// root's in a full worktree of the snapshot. Compiles only, streams
     /// the output and records no verdict; runs here even when `[player]
@@ -284,7 +282,7 @@ enum Command {
         #[arg(num_args = 0..)]
         nodes: Vec<String>,
     },
-    /// Architecture checks (architect-v3.md): budgets and module boundaries
+    /// Architecture checks: budgets and module boundaries
     /// from the Lean package `architecture/`. Meant to run as an ordinary
     /// suite check.
     Arch {
@@ -925,7 +923,7 @@ fn run_scope(home: Option<PathBuf>) {
 /// The snapshot of `c`'s working tree (`queue::snapshot`), fetched into the
 /// hub under a temporary `refs/dashboard/test/*` ref: `(commit, hub ref)`.
 /// In a sparse tree the `files` of the worker's declared checks are opened
-/// first (`records::widen`, spec §21) and the tree snapshotted again, so the
+/// first (`records::widen`) and the tree snapshotted again, so the
 /// run sees the files the worker already wrote there. The caller deletes
 /// the ref once done with the commit.
 fn snapshot_for_run(c: &TaskClone, hub: &git::Git, runner: &dashboard::checks::Runner) -> (String, String) {

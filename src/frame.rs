@@ -1,4 +1,4 @@
-// A module's frame (architect-v3.md, "Frames"): the functions its code is
+// A module's frame: the functions its code is
 // made of, declared in `architecture/Frames/<module>.lean` with their
 // signatures, the callees each body may call and the sums a body branches
 // on. `dashboard arch gen` renders a pinned skeleton under `<src>/frame/`

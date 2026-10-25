@@ -1,4 +1,4 @@
-// Integration tests for spikes (spec.md §14): the `spike` task kind whose
+// Integration tests for spikes: the `spike` task kind whose
 // product is an answer to a pinned question, backed by claims the player runs
 // itself, and which never merges. Real director repos, real hubs, real
 // worker worktrees (as in tests/player_worker.rs); `NullSessions` stands
@@ -122,7 +122,7 @@ fn plan_and_post(repo: &DirectorRepo, player: &mut Player<NullSessions>, task_na
     assert_eq!(report.launched, vec![task_name.to_string()], "{report}");
     assert!(report.errors.is_empty(), "{report}");
     let dir = paths::worker_clone(&repo.director_path(), task_name);
-    // A spike keeps a full working tree (spec §21).
+    // A spike keeps a full working tree.
     assert!(!Git::new(&dir).is_sparse() && dir.join("roadmap.toml").exists());
     report
 }
@@ -1246,7 +1246,7 @@ fn a_spike_runs_beside_another_spike() {
     let report = post_spike_with(&repo, &mut player, "second", &[]);
     assert!(
         report.rejected.is_empty(),
-        "spikes run in parallel too (spec §4): {report}"
+        "spikes run in parallel too: {report}"
     );
     assert_eq!(status_of(&hub, "second"), Status::Posted);
 }

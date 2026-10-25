@@ -1,5 +1,5 @@
 // prompts.kdl: every text the player writes into an agent's prompt file or
-// pastes into its session (spec §19). Director-owned, on main; the player
+// pastes into its session. Director-owned, on main; the player
 // reads it from main's tip each time it needs one, and rejects a main commit
 // whose copy doesn't validate.
 //

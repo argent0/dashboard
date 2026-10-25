@@ -1,5 +1,4 @@
-// Integration tests for the step 5b transitions in src/player.rs (spec.md
-// §9): post, send-back, accept, retire, and the marker/ownership dispatch
+// Integration tests for the step 5b transitions in src/player.rs: post, send-back, accept, retire, and the marker/ownership dispatch
 // on an existing `task/<task>` branch. Every test builds a real director
 // repo, a real hub via `dashboard::init::init`, and drives `Player::tick`
 // against them with `NullSessions` (no tmux).
@@ -218,7 +217,7 @@ fn post_rejected_when_the_task_check_already_passes() {
         &*task_suite_lean("[[check]]\nname = \"eager-check\"\ncmd = \"test -f src/feature.txt\"\n"),
     );
     // The director's mistake: the file already exists, so the check already
-    // passes at post — it must fail (spec §3.1).
+    // passes at post — it must fail.
     write_file(repo.path(), "src/feature.txt", "oops, already done\n");
     commit(repo.path(), "post: eager (check already passes)");
 
@@ -458,7 +457,7 @@ fn send_back_happy_path() {
     director_pull_task_branch(repo.path(), "x");
 
     // Tighten the task check so the suite now fails: real evidence for the
-    // send-back (spec §3.1).
+    // send-back.
     write_file(
         repo.path(),
         &*tests_file("x"),
@@ -658,7 +657,7 @@ fn send_back_exceeding_max_review_rounds_escalates_instead_of_importing() {
 }
 
 // --------------------------------------------------------------------------
-// Trim (spec §6.5)
+// Trim
 // --------------------------------------------------------------------------
 
 #[test]
@@ -845,7 +844,7 @@ fn accept_stops_at_a_conflict_with_a_main_that_moved() {
     commit_empty(repo.path(), "accept: conflicted");
 
     // Both sides wrote docs/notes.md: the player can't merge main in, so the
-    // accept stops (no strike) for the director to resolve (spec §11).
+    // accept stops (no strike) for the director to resolve.
     let report = player.tick().expect("tick should succeed");
     assert!(report.rejected.is_empty(), "{report}");
     assert_eq!(report.conflicts.len(), 1, "{report}");
@@ -1124,7 +1123,7 @@ fn two_post_rejections_escalate_the_task() {
 }
 
 // --------------------------------------------------------------------------
-// modules (spec §8.2)
+// modules
 // --------------------------------------------------------------------------
 
 /// Commits `task_toml` as the plan of `task name` and ticks once.

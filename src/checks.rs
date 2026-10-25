@@ -1,4 +1,4 @@
-// Check runner and notes cache (spec.md §6, §9). The player prepares a
+// Check runner and notes cache. The player prepares a
 // scratch worktree of the hub, runs each check's `cmd` the configured
 // number of times, and caches the verdict as a git note on the checked
 // commit so rendering and repeated finish-claims never re-run tests for a
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Notes ref holding the check-result cache (spec §9, plan's "Check cache").
+/// Notes ref holding the check-result cache (plan's "Check cache").
 const NOTES_REF: &str = "refs/notes/dashboard";
 /// Notes ref keyed by a view check's view tree (`Runner::view_tree`).
 const VIEW_NOTES_REF: &str = "refs/notes/dashboard-views";
@@ -40,7 +40,7 @@ pub struct CheckResult {
     pub output_tail: Option<String>,
     /// The JSON object after a final `METRICS ` stdout line of the last run,
     /// if the command printed one (spike claims report measurements this
-    /// way; see spec §14). Absent from older cached notes.
+    /// way). Absent from older cached notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<serde_json::Value>,
     /// The sandbox policy the check ran under (`Sandbox::fingerprint`), so a
@@ -81,7 +81,7 @@ pub struct CheckResult {
     pub view: String,
 }
 
-/// Whether `check` runs in a view of its `covers` (spec §6.6) rather than
+/// Whether `check` runs in a view of its `covers` rather than
 /// the whole worktree.
 fn in_view(check: &Check) -> bool {
     !check.covers.components().is_empty()
@@ -92,7 +92,7 @@ fn view_kind(check: &Check) -> &'static str {
     if in_view(check) { "v2 view" } else { "v1 worktree" }
 }
 
-/// What a view check sees at a commit (spec §6.6): the hub's blobs there,
+/// What a view check sees at a commit: the hub's blobs there,
 /// as `git ls-tree -r` records, and the architecture that chose them.
 struct ViewInputs {
     arch: config::ArchConfig,
@@ -185,7 +185,7 @@ struct Note {
 // RunSet
 // --------------------------------------------------------------------------
 
-/// The checks a judgement runs (spec §6.6): a task's run set, or the whole
+/// The checks a judgement runs: a task's run set, or the whole
 /// suite, and why.
 #[derive(Debug, Clone)]
 pub struct RunSet {
@@ -200,7 +200,7 @@ impl RunSet {
     }
 
     /// The named checks of the set, in set order (`dashboard test
-    /// [check…]`, spec §21); no names keeps the whole set. A name outside
+    /// [check…]`); no names keeps the whole set. A name outside
     /// the set is an error listing the set.
     pub fn restrict(self, names: &[String]) -> Result<RunSet, String> {
         if names.is_empty() {
@@ -668,7 +668,7 @@ impl Runner {
         result
     }
 
-    /// What `check` sees at `commit` (spec §6.6), read from the hub: the
+    /// What `check` sees at `commit`, read from the hub: the
     /// covered nodes' files with their APIs, `shared` and `test_paths`,
     /// minus the `files` of every other check in the suite; then its own
     /// `files` and every `.gitignore`. A module's implicit check runs all of
@@ -707,7 +707,7 @@ impl Runner {
         Ok(ViewInputs { arch: e.arch, entries })
     }
 
-    /// The tree of exactly `inputs` in the hub (spec §9): the same view
+    /// The tree of exactly `inputs` in the hub: the same view
     /// content gives the same sha, on any commit. Written through a
     /// throwaway index, without a checkout.
     fn view_tree(&self, inputs: &ViewInputs) -> Result<String, String> {
@@ -914,7 +914,7 @@ impl Runner {
         }
     }
 
-    /// `dashboard build` (spec §21): runs the `build_cmd` of each of the
+    /// `dashboard build`: runs the `build_cmd` of each of the
     /// task's `modules`, or of the named ones, at `commit`. A module builds
     /// in its view (generators first), a root in the full worktree, both
     /// jailed like a check, with `DASHBOARD_MODULE` and `DASHBOARD_ROOT`
@@ -972,7 +972,7 @@ impl Runner {
         Ok(())
     }
 
-    /// The run set of a task on `modules` at `commit` (spec §6.6): Lean's
+    /// The run set of a task on `modules` at `commit`: Lean's
     /// `impacted` (noted on the architecture tree), resolved against the
     /// commit's suite. The whole suite when `modules` is empty, or when
     /// `diff_from` is given and the diff from it touches a `shared` path.
@@ -1010,7 +1010,7 @@ impl Runner {
 
 
 
-    /// The task check of `task name` at `commit` (spec §6.3), run once: every
+    /// The task check of `task name` at `commit`, run once: every
     /// check in `architecture/Tests/<task>.lean`. Errors (not a
     /// `CheckResult`) when there's nothing to run.
     pub fn run_task_check(&self, commit: &str, task_name: &str) -> Result<Vec<CheckResult>, String> {

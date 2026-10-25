@@ -1,5 +1,4 @@
-// A module enters a project as one director `main` commit (architect-v3.md,
-// "Adding a module"): its manifest entry and its APIs' entries in
+// A module enters a project as one director `main` commit: its manifest entry and its APIs' entries in
 // `Architecture.lean`, a stub IDL per API, the APIs' generated bindings,
 // and the module's skeleton rendered from the project's own template
 // (`architecture/scaffold/`), plus whatever `shared` files its build

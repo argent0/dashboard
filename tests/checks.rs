@@ -337,7 +337,7 @@ fn output_tail_is_captured_on_failure() {
 }
 
 // --------------------------------------------------------------------------
-// Run sets and views (spec §6.6)
+// Run sets and views
 // --------------------------------------------------------------------------
 
 const AB_SHARED: &str = "import Architect\nopen Dashboard\n\narchitecture where\n  max_modules = 2\n  shared = [\"shared.txt\"]\n\n\
@@ -449,7 +449,7 @@ fn a_diff_touching_shared_runs_the_whole_suite() {
 }
 
 // --------------------------------------------------------------------------
-// The view-tree cache (spec §9)
+// The view-tree cache
 // --------------------------------------------------------------------------
 
 /// Modules `a` and `b`, each with an implicit module check, and the checks

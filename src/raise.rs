@@ -1,4 +1,4 @@
-// Budget raises (architect-v3.md, "Budget increase path"): a director commit
+// Budget raises: a director commit
 // on `main` that increases a budget in the architecture (the Lean package
 // under `architecture/`). It must change nothing but
 // budget fields (and no other file), carry a `raise: <reason>` (or

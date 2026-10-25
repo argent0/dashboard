@@ -1,4 +1,4 @@
-// Integration tests for an impure `main` (spec §20): the player verifies
+// Integration tests for an impure `main`: the player verifies
 // main's suite under the sandbox, reports impure checks to the director once,
 // holds (doesn't strike) worker finishes that fail only on them, lets the
 // director keep committing on main, and, once a fix lands, merges main into

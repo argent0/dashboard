@@ -1,4 +1,4 @@
-// The hub-derived renderer (spec.md §12) — replaces the tasks.yaml renderer
+// The hub-derived renderer — replaces the tasks.yaml renderer
 // (src/legacy.rs, removed in this step) now that every task's status is
 // computed from the hub (src/state.rs) instead of hand-edited YAML. Keeps
 // legacy::render's visual language: the boxed header, bars, icons, and
@@ -13,7 +13,7 @@ use crate::ui::{bar, c, center, style, truncate};
 use std::collections::HashSet;
 
 // --------------------------------------------------------------------------
-// Status styling (spec §12's icon table)
+// Status styling (the icon table)
 // --------------------------------------------------------------------------
 
 struct StatusStyle {
@@ -130,7 +130,7 @@ fn none_line(color: bool) -> String {
 pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> String {
     let mut out: Vec<String> = Vec::new();
 
-    // Spikes never merge and nothing depends on them (spec §14), so they stay
+    // Spikes never merge and nothing depends on them, so they stay
     // out of the progress counts, phases and ready list; they get
     // their own section, and still show up wherever a task is in flight or
     // escalated.
@@ -517,7 +517,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
     }
     out.push(String::new());
 
-    // ---- impure checks on main (spec §20) ----
+    // ---- impure checks on main ----
     if !state.main_impure.is_empty() {
         out.push(style(
             &format!(
@@ -566,7 +566,7 @@ pub fn render(state: &HubState, events: &[Event], color: bool, width: usize) -> 
         out.push(String::new());
     }
 
-    // ---- budget raises (architect-v3.md) ----
+    // ---- budget raises ----
     if !state.budget_raises.is_empty() {
         let mut per: std::collections::BTreeMap<&str, (u32, u64)> = std::collections::BTreeMap::new();
         for r in &state.budget_raises {
@@ -846,7 +846,7 @@ fn render_in_flight(
                 out.push(format!("  claims: {}", format_suite(&claims)));
             }
         } else {
-            // What the player ran at the tip: the task's run set (spec §6.6).
+            // What the player ran at the tip: the task's run set.
             out.push(format!("  run set ({}): {}", suite.checks.len(), format_suite(suite)));
         }
     }

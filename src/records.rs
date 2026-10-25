@@ -1,6 +1,5 @@
 // Provenance and enforcement records the player writes to the hub, plus the
-// read side used by both the player and the renderer (spec.md §4, §5, §8.3,
-// §9, §10, §11). Everything here is git plumbing: refs under
+// read side used by both the player and the renderer. Everything here is git plumbing: refs under
 // `refs/rejected/`, `refs/dashboard/`, `refs/retired/`, and JSON notes on
 // `refs/notes/dashboard-*`. No transition validation lives here — that's the
 // player's job (steps 5-6); this module only records outcomes and reads them
@@ -21,7 +20,7 @@ fn now_unix() -> u64 {
 }
 
 // --------------------------------------------------------------------------
-// Actor / Transition (spec §4, §9)
+// Actor / Transition
 // --------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,14 +29,14 @@ pub enum Actor {
     Director,
     Worker,
     Player,
-    /// A task's foreman (spec §17): posts and sends back on the
+    /// A task's foreman: posts and sends back on the
     /// director's behalf, from its own clone.
     Foreman,
 }
 
 /// The kind of commit an import note attaches to. Director-on-main paths
 /// (`docs`) and player-only merges (`merge_unblock`, `merge_accept`) are
-/// included alongside the per-task transitions of spec §9.
+/// included alongside the per-task transitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Transition {
@@ -52,18 +51,18 @@ pub enum Transition {
     Docs,
     MergeUnblock,
     MergeAccept,
-    /// A spike's `conclude:` marker (spec §14).
+    /// A spike's `conclude:` marker.
     Conclude,
     /// The player's merge of `main` into a task branch while landing an
-    /// accept (spec §11).
+    /// accept.
     Sync,
     /// The tip of a branch whose accept merge failed the suite (the
     /// player's sync, or a director's resolution): back to the worker
     /// (`in_revision`), without spending a review round.
     SyncRevision,
-    /// A director's resolution of a recorded merge conflict (spec §11).
+    /// A director's resolution of a recorded merge conflict.
     Resolve,
-    /// A worker's `contest:` marker: a test it must pass is wrong (spec §18).
+    /// A worker's `contest:` marker: a test it must pass is wrong.
     Contest,
     /// The reply to a contest (foreman, or director): back to the worker.
     ContestReply,
@@ -73,7 +72,7 @@ pub enum Transition {
     /// A director's `unstage:` marker: release a `staged` task.
     Unstage,
     /// A `tested` task's tests the director keeps out of the suite, removed
-    /// before accept (spec §6.5): the task stays `tested`.
+    /// before accept: the task stays `tested`.
     Trim,
 }
 
@@ -105,7 +104,7 @@ impl Transition {
 }
 
 // --------------------------------------------------------------------------
-// Import notes: refs/notes/dashboard-imports (spec §4)
+// Import notes: refs/notes/dashboard-imports
 // --------------------------------------------------------------------------
 
 const IMPORTS_NOTES_REF: &str = "refs/notes/dashboard-imports";
@@ -146,7 +145,7 @@ pub fn import_note(hub: &Git, commit: &str) -> Option<ImportNote> {
 }
 
 // --------------------------------------------------------------------------
-// Rejections: refs/rejected/<scope>/<n> (spec §5, §10)
+// Rejections: refs/rejected/<scope>/<n>
 // --------------------------------------------------------------------------
 
 const REJECTIONS_NOTES_REF: &str = "refs/notes/dashboard-rejections";
@@ -229,7 +228,7 @@ pub fn record_rejection(
 }
 
 /// True when `commit` is stored under any `refs/rejected/<scope>/<n>` — the
-/// player never re-evaluates a rejected tip (spec §5).
+/// player never re-evaluates a rejected tip.
 pub fn is_rejected(hub: &Git, commit: &str) -> bool {
     hub.for_each_ref("refs/rejected/*/*")
         .iter()
@@ -260,7 +259,7 @@ pub fn rejections(hub: &Git) -> Vec<RejectionRecord> {
 }
 
 // --------------------------------------------------------------------------
-// Impurity ledger: refs/impure/<scope>/<n> (spec §20)
+// Impurity ledger: refs/impure/<scope>/<n>
 // --------------------------------------------------------------------------
 
 const IMPURITIES_NOTES_REF: &str = "refs/notes/dashboard-impurities";
@@ -354,7 +353,7 @@ pub fn impurities(hub: &Git) -> Vec<ImpurityRecord> {
 }
 
 // --------------------------------------------------------------------------
-// Escalation records: refs/dashboard/escalated/<task> (spec §10)
+// Escalation records: refs/dashboard/escalated/<task>
 // --------------------------------------------------------------------------
 
 const ESCALATIONS_NOTES_REF: &str = "refs/notes/dashboard-escalations";
@@ -622,7 +621,7 @@ fn append_relaunch_record(hub: &Git, tip: &str, foreman: bool, reset: bool) -> R
 }
 
 // --------------------------------------------------------------------------
-// Merge conflicts: refs/notes/dashboard-conflicts (spec §11)
+// Merge conflicts: refs/notes/dashboard-conflicts
 // --------------------------------------------------------------------------
 
 const CONFLICTS_NOTES_REF: &str = "refs/notes/dashboard-conflicts";
@@ -662,7 +661,7 @@ pub fn conflict(hub: &Git, tip: &str) -> Option<ConflictRecord> {
 }
 
 // --------------------------------------------------------------------------
-// Budget raises (architect-v3.md): refs/notes/dashboard-budget-raises
+// Budget raises: refs/notes/dashboard-budget-raises
 // --------------------------------------------------------------------------
 
 const RAISES_NOTES_REF: &str = "refs/notes/dashboard-budget-raises";
@@ -691,7 +690,7 @@ pub fn budget_raises(hub: &Git) -> Vec<Raise> {
 }
 
 // --------------------------------------------------------------------------
-// Foremen (spec §17): refs/dashboard/foreman-tip/<task>,
+// Foremen: refs/dashboard/foreman-tip/<task>,
 // refs/dashboard/foreman-asked/<task>, refs/notes/dashboard-foreman-reports
 // --------------------------------------------------------------------------
 
@@ -754,7 +753,7 @@ pub fn foreman_reports(hub: &Git, commit: &str) -> Vec<ForemanReport> {
 }
 
 // --------------------------------------------------------------------------
-// Pins: refs/dashboard/pins/<task> (spec §8.3)
+// Pins: refs/dashboard/pins/<task>
 // --------------------------------------------------------------------------
 
 /// Records that `task name`'s pins are taken from `commit`.
@@ -764,7 +763,7 @@ pub fn set_pins(hub: &Git, task_name: &str, commit: &str) -> Result<(), String> 
 }
 
 /// Whether `task name` has ever had pins recorded — the player's signal that a
-/// task was already launched (spec §9's launch row runs at most once).
+/// task was already launched (a launch runs at most once).
 pub fn has_pins(hub: &Git, task_name: &str) -> bool {
     hub.ref_exists(&format!("refs/dashboard/pins/{task_name}"))
 }
@@ -786,7 +785,7 @@ fn add_pinned_path(hub: &Git, commit: &str, path: &str, map: &mut BTreeMap<Strin
 /// the Lean package (`architecture/`, the suite files included), every
 /// `test_paths` entry of the suite and every fixture *at that commit*, and
 /// everything under `tasks/<task>/`. A spike pins only
-/// `tasks/<task>/` (spec §14): it never merges, so the project's tests are
+/// `tasks/<task>/`: it never merges, so the project's tests are
 /// the worker's to change while exploring.
 pub fn pinned_files(hub: &Git, task_name: &str) -> Option<BTreeMap<String, String>> {
     let commit = hub.rev_parse(&format!("refs/dashboard/pins/{task_name}"))?;
@@ -809,12 +808,12 @@ pub fn pinned_files(hub: &Git, task_name: &str) -> Option<BTreeMap<String, Strin
     }
     add_pinned_path(hub, &commit, &format!("tasks/{task_name}/"), &mut map);
 
-    // The architecture (architect-v3.md): the whole Lean package with its
+    // The architecture: the whole Lean package with its
     // suite files and every API's paths are the
     // director's and foreman's, never a worker's. A spike never merges.
     if !is_spike_at(hub, &commit, task_name) {
         add_pinned_path(hub, &commit, &format!("{}/", config::ARCH_DIR), &mut map);
-        // The worker's own checks are its to write (spec §8.3).
+        // The worker's own checks are its to write.
         map.remove(&worker_file);
         if let Some(arch) = arch_at(hub, &commit) {
             for api in arch.api_paths() {
@@ -884,7 +883,7 @@ pub fn exported_at(
 /// from the sorted, comma-joined module list to the check names.
 pub const RUNSETS_NOTES: &str = "refs/notes/dashboard-runsets";
 
-/// The run set of `modules` at `commit` (spec §6.6): Lean's `impacted`,
+/// The run set of `modules` at `commit`: Lean's `impacted`,
 /// noted on the package's tree; on a miss `exporter` computes it.
 pub fn impacted_at(
     hub: &Git,
@@ -930,7 +929,7 @@ pub fn fixture_widening(hub: &Git, arch: &config::ArchConfig, commit: &str, modu
     arch.fixture_users(paths.iter().map(|p| p.as_str())).into_iter().filter(|u| !modules.contains(u)).collect()
 }
 
-/// The suite at `commit` (spec §6.2): the checks of `architecture/Tests.lean`
+/// The suite at `commit`: the checks of `architecture/Tests.lean`
 /// and `architecture/Tests/*.lean`, through the export.
 pub fn suite_at(hub: &Git, commit: &str, exporter: Option<&crate::lean::Exporter>) -> Result<config::Suite, String> {
     if hub.show_file(commit, config::TESTS_LEAN).is_none() {
@@ -959,7 +958,7 @@ pub fn is_spike_at(hub: &Git, commit: &str, task_name: &str) -> bool {
 /// Every pinned path that `candidate_commit` leaves missing or changed. A
 /// task name with no recorded pins has nothing to violate. A new file is never a
 /// pins violation: whether the worker may add it is its scope's call
-/// (`scope_violations`, spec §8.3).
+/// (`scope_violations`).
 pub fn check_pins(hub: &Git, task_name: &str, candidate_commit: &str) -> Vec<String> {
     let pinned = match pinned_files(hub, task_name) {
         Some(m) => m,
@@ -977,7 +976,7 @@ pub fn check_pins(hub: &Git, task_name: &str, candidate_commit: &str) -> Vec<Str
 }
 
 // --------------------------------------------------------------------------
-// Worker scope (spec §8.3)
+// Worker scope
 // --------------------------------------------------------------------------
 
 /// What a task's worker may write and what judges it, read at `tip`.
@@ -1029,7 +1028,7 @@ pub fn scope_at(hub: &Git, task_name: &str, tip: &str, exporter: Option<&crate::
     Ok(Scope { modules: cfg.modules, paths, worker_file, why, run_set })
 }
 
-/// What a worker's working tree holds (spec §21), read at `tip`.
+/// What a worker's working tree holds, read at `tip`.
 #[derive(Debug, Clone, Default)]
 pub struct Workspace {
     pub scope: Scope,
@@ -1044,7 +1043,7 @@ pub struct Workspace {
 }
 
 /// The working tree of `task name`'s worker at `tip`: its scope plus what it
-/// reads (spec §21).
+/// reads.
 pub fn workspace_at(hub: &Git, task_name: &str, tip: &str, exporter: Option<&crate::lean::Exporter>) -> Result<Workspace, String> {
     let scope = scope_at(hub, task_name, tip, exporter)?;
     let e = exported_at(hub, tip, exporter)?.ok_or_else(|| format!("no {} at {tip}", config::ARCH_LEAN_MANIFEST))?;
@@ -1095,7 +1094,7 @@ impl Workspace {
 }
 
 /// Opens the `files` of the checks `task name`'s worker declared, read from
-/// `snapshot` of its working tree (spec §21): each one no sparse pattern of
+/// `snapshot` of its working tree: each one no sparse pattern of
 /// `worktree` covers yet is added, so the worker's next `git add -A`
 /// stages it. Returns the paths opened; a full tree needs none.
 pub fn widen(
@@ -1142,7 +1141,7 @@ pub fn sparse_pattern(path: &str) -> String {
 }
 
 /// Where `task name`'s foreman (or the director's send-back and contest
-/// reply) may write, read at `tip` (spec §17): its own `Tests/<task>.lean`,
+/// reply) may write, read at `tip`: its own `Tests/<task>.lean`,
 /// `tasks/<task>/`, the `files` of the checks in the task's run set, the
 /// APIs whose generator and consumer are both in its modules (their Lean
 /// file and paths), the frame of each of its modules (`Frames/<m>.lean`
@@ -1228,7 +1227,7 @@ pub fn scope_violations(
 
 // --------------------------------------------------------------------------
 // Held finishes: refs/dashboard/held/<task>, refs/dashboard/released/<task>
-// (spec §20)
+//
 // --------------------------------------------------------------------------
 
 /// Marks `commit`, a worker's finish failing only on checks impure on
@@ -1270,7 +1269,7 @@ pub fn released_commit(hub: &Git, task_name: &str) -> Option<String> {
 }
 
 // --------------------------------------------------------------------------
-// Spike base commit: refs/dashboard/base/<task> (spec §14)
+// Spike base commit: refs/dashboard/base/<task>
 // --------------------------------------------------------------------------
 
 /// Records the commit a spike's claims are measured against: the tip at
@@ -1286,7 +1285,7 @@ pub fn base_commit(hub: &Git, task_name: &str) -> Option<String> {
 }
 
 // --------------------------------------------------------------------------
-// Explorations: refs/notes/dashboard-explorations (spec §14)
+// Explorations: refs/notes/dashboard-explorations
 // --------------------------------------------------------------------------
 
 const EXPLORATIONS_NOTES_REF: &str = "refs/notes/dashboard-explorations";
@@ -1368,7 +1367,7 @@ pub fn question_rounds(hub: &Git, commit: &str, task_name: &str) -> Vec<u32> {
 }
 
 // --------------------------------------------------------------------------
-// Explored: refs/explored/<task> (spec §14)
+// Explored: refs/explored/<task>
 // --------------------------------------------------------------------------
 
 /// Every task name currently explored (a concluded spike).
@@ -1388,7 +1387,7 @@ pub fn is_explored(hub: &Git, task_name: &str) -> bool {
 }
 
 // --------------------------------------------------------------------------
-// Retired: refs/retired/<task> (spec §8.1, §9)
+// Retired: refs/retired/<task>
 // --------------------------------------------------------------------------
 
 /// Every task name currently retired.
@@ -1410,7 +1409,7 @@ pub fn post_mortem(hub: &Git, task_name: &str) -> Option<String> {
 }
 
 // --------------------------------------------------------------------------
-// Accepted: `Task: <task>` merges on main (spec §9, §11, §12)
+// Accepted: `Task: <task>` merges on main
 // --------------------------------------------------------------------------
 
 /// Walks `main_tip`'s first-parent history for merge commits with a

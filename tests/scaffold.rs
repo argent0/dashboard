@@ -1,5 +1,5 @@
-// A module enters a project as one director `main` commit
-// (architect-v3.md, "Adding a module"): `scaffold::add` writes the
+// A module enters a project as one director `main` commit: `scaffold::add`
+// writes the
 // manifest entries, stub IDLs, the module's scaffold and its bindings, and
 // the player admits exactly that skeleton on `main`. Needs `lake`.
 

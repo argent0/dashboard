@@ -1,4 +1,4 @@
-// Derived roadmap/task status (spec.md §10, §12): a pure function of the
+// Derived roadmap/task status: a pure function of the
 // hub's git state (branches, notes, rejections, pins, merges) plus whether a
 // task's worker tmux session is alive. Nothing here mutates the hub — the
 // player (steps 5-6) does the writing; this module and src/records.rs only
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 // --------------------------------------------------------------------------
-// Status (spec §12)
+// Status
 // --------------------------------------------------------------------------
 
 /// `Serialize`/`Deserialize` (snake_case, matching `as_str`) so the player can
@@ -34,14 +34,14 @@ pub enum Status {
     Tested,
     InRevision,
     /// An accept the player couldn't land: merging `main` conflicts, and the
-    /// director must resolve that specific conflict (spec §11).
+    /// director must resolve that specific conflict.
     Conflicted,
-    /// The worker contested a test it must pass (spec §18): the task
+    /// The worker contested a test it must pass: the task
     /// foreman (or the director) must reply.
     Contested,
     Escalated,
     Accepted,
-    /// A concluded spike (spec §14): never merged, its branch kept under
+    /// A concluded spike: never merged, its branch kept under
     /// `refs/explored/<task>`.
     Explored,
     Retired,
@@ -96,18 +96,18 @@ pub struct TaskState {
     /// same `live_session` call `derive` uses to distinguish `posted` from
     /// `in_progress`, but recorded for every task so the renderer can show
     /// it in the in-flight block even once the task has moved past `posted`
-    /// (the session persists across send-backs, spec §9).
+    /// (the session persists across send-backs).
     pub alive: bool,
     /// `dashboard relaunch`es of the worker since its last progress
     /// (`records::relaunch_count`), against `[limits] max_relaunches`.
     pub relaunches: u32,
     /// Only for `kind = "spike"` tasks.
     pub spike: Option<SpikeState>,
-    /// Impurity-ledger entries under this task's scope (spec §20).
+    /// Impurity-ledger entries under this task's scope.
     pub impure: u32,
     /// The conflict to resolve, set only when `status == Conflicted`.
     pub conflict: Option<records::ConflictRecord>,
-    /// The task's foreman (spec §17), once one was launched.
+    /// The task's foreman, once one was launched.
     pub foreman: Option<ForemanState>,
 }
 
@@ -120,7 +120,7 @@ pub struct ForemanState {
     pub relaunches: u32,
 }
 
-/// A spike's progress, read from the hub (spec §14).
+/// A spike's progress, read from the hub.
 #[derive(Debug, Clone)]
 pub struct SpikeState {
     /// Questions posted so far (the current round); 0 before the post.
@@ -138,10 +138,10 @@ pub struct HubState {
     pub main_tip: String,
     pub tasks: Vec<TaskState>,
     pub rejections: Vec<RejectionRecord>,
-    /// Checks the player found impure (the impurity ledger, spec §20).
+    /// Checks the player found impure (the impurity ledger).
     pub impurities: Vec<ImpurityRecord>,
     /// Checks cached as impure on `main`'s tip under main's own `[sandbox]`
-    /// policy (spec §20): (check, what it left in the worktree). Until a
+    /// policy: (check, what it left in the worktree). Until a
     /// task fixes them, work failing only on these is held.
     pub main_impure: Vec<(String, Vec<String>)>,
     /// The checks cached on `main`'s tip as stopped at a run's
@@ -151,7 +151,7 @@ pub struct HubState {
     /// Checks failing on `main` (cached under the current policy), beyond
     /// the impure and killed ones: work failing only on them is held.
     pub main_failing: Vec<String>,
-    /// Every budget raise the director committed (architect-v3.md), oldest first.
+    /// Every budget raise the director committed, oldest first.
     pub budget_raises: Vec<crate::raise::Raise>,
     /// Tasks whose finish is held on those checks (`refs/dashboard/held/*`).
     pub held: Vec<String>,
@@ -166,8 +166,8 @@ pub struct HubState {
 
 /// Computes every task's status from the hub. `live_session(task name)` reports
 /// whether that task's worker tmux session is currently alive — the one
-/// piece of status that isn't pure git state (spec §12: `in_progress` is
-/// "runtime, not git").
+/// piece of status that isn't pure git state (`in_progress` is runtime
+/// state).
 pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState, String> {
     let main_tip = hub
         .rev_parse("refs/heads/main")
@@ -285,7 +285,7 @@ pub fn derive(hub: &Git, live_session: &dyn Fn(&str) -> bool) -> Result<HubState
 /// The tip to read `task name`'s state from: the retirement, else the live task
 /// branch, else (branch already gone) the accepted merge on main. `task.toml`
 /// is reachable from every one of these, since a retire marker is empty and
-/// an accepted merge lands `tasks/<task>/` on main (spec §8.2).
+/// an accepted merge lands `tasks/<task>/` on main.
 fn task_tip(
     hub: &Git,
     task_name: &str,
@@ -484,7 +484,7 @@ fn derive_task(
     })
 }
 
-/// Whether `cfg`'s post and send-backs belong to a foreman (spec §17):
+/// Whether `cfg`'s post and send-backs belong to a foreman:
 /// foremen are on (`[player] foreman_cmd`), and it isn't a spike,
 /// whose question the director writes with the operator.
 pub fn foreman_managed(roadmap: &RoadmapConfig, cfg: &TaskConfig) -> bool {
@@ -493,8 +493,7 @@ pub fn foreman_managed(roadmap: &RoadmapConfig, cfg: &TaskConfig) -> bool {
 
 /// Escalation causes that aren't already covered by retired/accepted: a
 /// strike counter at its limit, a `block:` marker at the tip, or a standalone
-/// escalation record. Checked in that order; spec §10 doesn't rank them
-/// against each other when more than one applies.
+/// escalation record, checked in that order.
 fn escalation_cause(
     hub: &Git,
     roadmap: &RoadmapConfig,
@@ -575,7 +574,7 @@ fn cached_suite_summary(hub: &Git, commit: &str) -> Option<SuiteResult> {
 }
 
 // --------------------------------------------------------------------------
-// tmux (spec §9's launch/relay mechanism; used by `derive`'s `live_session`
+// tmux (the launch/relay mechanism; used by `derive`'s `live_session`
 // and by the player, steps 5-6)
 // --------------------------------------------------------------------------
 
@@ -590,7 +589,7 @@ pub fn tmux_session_name(project: &str, task_name: &str) -> String {
     format!("dash-{}-{}", sanitize(project), sanitize(task_name))
 }
 
-/// The `Sessions` key of `task name`'s foreman (spec §17), next to the
+/// The `Sessions` key of `task name`'s foreman, next to the
 /// worker's own key `task name`. `_` never appears in a task name, so it can't
 /// collide with another task's worker session.
 pub fn foreman_key(task_name: &str) -> String {

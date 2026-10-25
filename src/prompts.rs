@@ -1,4 +1,4 @@
-// prompts.kdl (spec §19): every text the player writes into an agent's
+// prompts.kdl: every text the player writes into an agent's
 // prompt file or pastes into its session, as named templates with `{name}`
 // placeholders. Director-owned, required on main; `dashboard init` commits
 // `STARTER` when main has none. Parsing validates the whole file: every

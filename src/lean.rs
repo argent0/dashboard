@@ -349,7 +349,7 @@ fn run_lean(pkg: &Path, sandbox: &Sandbox, name: &str, eval: &str, out: &str) ->
     }
 }
 
-/// Where fresh packages' `.lake/build` is seeded from (spec decision 12):
+/// Where fresh packages' `.lake/build` is seeded from:
 /// `$DASHBOARD_LAKE_CACHE`, else `$XDG_CACHE_HOME/dashboard/lake/<hash>`
 /// (`~/.cache` without it), keyed by the vendored files and the toolchain.
 pub fn lake_cache_dir() -> Option<PathBuf> {
@@ -424,7 +424,7 @@ pub fn export(pkg: &Path, sandbox: &Sandbox) -> Result<Exported, String> {
     parse(&text)
 }
 
-/// The run set of `modules` (spec §6.6), as check names in suite order:
+/// The run set of `modules`, as check names in suite order:
 /// Lean's `Dashboard.impacted` over the package at `pkg`. An unknown name
 /// is a Lean error, returned as the output's tail.
 pub fn impacted(pkg: &Path, sandbox: &Sandbox, modules: &[String]) -> Result<Vec<String>, String> {

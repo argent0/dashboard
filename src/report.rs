@@ -1,4 +1,4 @@
-// The foreman's report (spec §17). The player notes in the foreman's
+// The foreman's report. The player notes in the foreman's
 // worktree git dir which step waits for a report (`Owed`): the step it
 // pasted (post, review, contest), the commit it imported from the foreman
 // (posted, sent-back, replied) or the director's question.

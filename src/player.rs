@@ -1,4 +1,4 @@
-// The player (spec.md §4-§5, §9, §11): the only writer of the hub. Each tick
+// The player: the only writer of the hub. Each tick
 // fetches the director's clone, imports and validates its commits onto the
 // hub's refs, and runs the player's own merges. Step 5a covered the
 // skeleton, history rules, director `main` (docs-only commits) and `task/*`
@@ -9,11 +9,11 @@
 // since only the worker may write `block:`). Every validation is against
 // the *cumulative* diff from the hub's current tip to the candidate, exactly
 // as in 5a, so a fixing commit on top of a rejected one still has a chance.
-// Step 6 (this step) adds the worker side (spec §7, §8.3, §9's launch row):
+// Step 6 (this step) adds the worker side:
 // launching a worker clone + tmux session right after a task is posted,
 // importing and validating its finish/block claims (only the newest commit
-// in the fetched range is ever validated — each one is a whole finish claim,
-// spec's "Import semantics"), and relaying worker rejections and
+// in the fetched range is ever validated — each one is a whole finish
+// claim), and relaying worker rejections and
 // send-backs into its tmux session. Step 7 adds events and `dashboard wait`.
 
 use crate::checks;
@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 // --------------------------------------------------------------------------
-// Sessions: the runtime tmux side (spec §9's launch/relay), abstracted so
+// Sessions: the runtime tmux side (launch/relay), abstracted so
 // tests never need a real tmux. Step 6 adds launch and the tmux impl; this
 // step only needs `alive` (for `state::derive`) and stubs the rest.
 // --------------------------------------------------------------------------
@@ -48,7 +48,7 @@ use std::process::{Command, Stdio};
 pub trait Sessions {
     fn alive(&self, task_name: &str) -> bool;
     /// Starts the worker's session: `agent_cmd` run in `clone_dir` with
-    /// `prompt_file`'s contents as its first message (spec §9's launch row).
+    /// `prompt_file`'s contents as its first message.
     fn launch(
         &mut self,
         task_name: &str,
@@ -163,7 +163,7 @@ impl Sessions for NullSessions {
 }
 
 // --------------------------------------------------------------------------
-// TmuxSessions: the real backend (spec §9's launch/relay mechanism)
+// TmuxSessions: the real backend (the launch/relay mechanism)
 // --------------------------------------------------------------------------
 
 pub struct TmuxSessions {
@@ -532,8 +532,7 @@ fn install_stop_hook(clone_dir: &Path, git_dir: &Path) -> Result<(), String> {
 /// Keeps the settings file out of anything the foreman could commit: an
 /// untracked one goes in the repository's `info/exclude` (shared by every
 /// worktree of the workspace), a tracked one is marked `--skip-worktree` in
-/// this worktree's index, or `--assume-unchanged` in a sparse one (spec
-/// §21), where git clears the skip bit of every file present. Either way
+/// this worktree's index, or `--assume-unchanged` in a sparse one, where git clears the skip bit of every file present. Either way
 /// `git status` and `git add -A` never see it, and nothing the player
 /// validates (commits only) does either.
 fn hide_from_git(clone_dir: &Path) -> Result<(), String> {
@@ -576,12 +575,12 @@ fn hide_from_git(clone_dir: &Path) -> Result<(), String> {
 /// here too via their `Transition::MergeUnblock`/`MergeAccept` notes, as do
 /// worker finish/block commits via `Transition::Finish`/`Block`). `merges`
 /// carries a short human line per unblock-merge attempt, success or failure
-/// (spec §11) — there's no reason to model it more richly than the CLI's
+/// — there's no reason to model it more richly than the CLI's
 /// report needs. `escalated` is `(task name, cause)` for a send-back that would
-/// exceed `max_review_rounds` (spec §10): the offending commit is
+/// exceed `max_review_rounds`: the offending commit is
 /// deliberately not imported and not recorded as a rejection, so it needs
 /// its own place in the report. `launched` is every task name a worker session
-/// was started for this tick (spec §9's launch row); `errors` is everything
+/// was started for this tick; `errors` is everything
 /// that went wrong outside the reject/relay machinery — a launch attempt
 /// whose task check now unexpectedly passes, a leftover clone directory, or
 /// a `sessions.launch` failure — none of which is a rejection (there's no
@@ -597,11 +596,11 @@ pub struct TickReport {
     /// Accepts whose merge with `main` failed the suite: (task name, message).
     pub merge_failed: Vec<(String, String)>,
     pub launched: Vec<String>,
-    /// Foremen started this tick (spec §17).
+    /// Foremen started this tick.
     pub foremen_launched: Vec<String>,
     /// Reports foremen handed the player this tick: (task name, report).
     pub foreman_reports: Vec<(String, records::ForemanReport)>,
-    /// `main`'s impure checks, when newly found (spec §20): one line each.
+    /// `main`'s impure checks, when newly found: one line each.
     pub main_impure: Vec<String>,
     /// `main`'s total run is late (`[test_time] total`), when newly found:
     /// one line.
@@ -694,7 +693,7 @@ fn short(sha: &str) -> &str {
 
 // --------------------------------------------------------------------------
 // Tree sync: the player brings a foreman's tree to its task branch at a step
-// boundary, just before it pastes the step (spec §5)
+// boundary, just before it pastes the step
 // --------------------------------------------------------------------------
 
 /// How a foreman's tree reaches `origin/task/<task>`.
@@ -892,7 +891,7 @@ impl<S: Sessions> Player<S> {
 
     /// Runs the suite on `main`'s tip under the current sandbox (a cache
     /// hit unless main, the policy or the player's leak check changed) and
-    /// remembers which checks are impure there (spec §20). Returns them,
+    /// remembers which checks are impure there. Returns them,
     /// check name to why.
     pub fn verify_main(&mut self) -> Result<&BTreeMap<String, String>, String> {
         let main_tip = self
@@ -983,7 +982,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Releases every held finish whose checks are no longer impure on
-    /// `main` (spec §20). The branch still carries main's old copy of them,
+    /// `main`. The branch still carries main's old copy of them,
     /// so the player merges `main` in (a `sync_revision`, re-pinned) and
     /// tells the worker to rebase its finish onto it. A branch that already
     /// has `main` is just un-held: its finish is judged normally.
@@ -1105,8 +1104,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// One pass: fetch, import director `main`, import director `task/*`
-    /// branches, then run the player's own unblock merges (spec §5, §9, §11,
-    /// in that order — see CLAUDE.md/spec.md for why the order matters:
+    /// branches, then run the player's own unblock merges, in that order:
     /// `main` can gain new phases/docs before tasks are validated against
     /// it, and a branch just planned this tick can be unblocked in the same
     /// tick if its deps already cleared).
@@ -1184,7 +1182,7 @@ impl<S: Sessions> Player<S> {
         queue::finish(&self.home, &req, pass, &report)
     }
 
-    // ---- events (spec's "the director must not poll"; step 7) ----
+    // ---- events (the director waits in place of polling; step 7) ----
 
     /// Writes the heartbeat, emits `DirectorRejected`/`PlayerError` straight
     /// from this tick's report, then diffs every task's status against
@@ -1632,7 +1630,7 @@ impl<S: Sessions> Player<S> {
             .map_err(|e| format!("fetching director clone: {e}"))
     }
 
-    // ---- director main (spec §5 director-only paths; scope `_main`) ----
+    // ---- director main (director-only paths; scope `_main`) ----
 
     fn import_main(&mut self, report: &mut TickReport) -> Result<(), String> {
         let incoming = match self.hub.rev_parse("refs/incoming/director/main") {
@@ -1770,7 +1768,7 @@ impl<S: Sessions> Player<S> {
         records::suite_at(&self.hub, commit, Some(self.runner.exporter()))
     }
 
-    /// The run set of `task name` at `commit` (spec §6.6): the modules of its
+    /// The run set of `task name` at `commit`: the modules of its
     /// plan (task.toml at the hub tip, pinned since the post), through
     /// `Runner::run_set_for`.
     fn run_set_for(&self, task_name: &str, commit: &str, diff_from: Option<&str>) -> Result<checks::RunSet, String> {
@@ -1805,7 +1803,7 @@ impl<S: Sessions> Player<S> {
 
     /// `base` is "the current hub main" at this point in the cumulative walk
     /// (it advances with every successfully-imported commit): docs_paths is
-    /// read from it, per spec.
+    /// read from it.
     fn validate_main_commit(&self, base: &str, candidate: &str) -> Result<(), (Reason, String)> {
         let roadmap = self
             .roadmap_at(base)
@@ -1852,7 +1850,7 @@ impl<S: Sessions> Player<S> {
                 return Err((
                     Reason::Ownership,
                     format!(
-                        "ownership: {} missing: it holds every prompt the player sends (spec §19)",
+                        "ownership: {} missing: it holds every prompt the player sends",
                         prompts::FILE
                     ),
                 ));
@@ -2004,8 +2002,8 @@ impl<S: Sessions> Player<S> {
                 // Not planned yet: the range is main..incoming, and the
                 // branch's base (the oldest commit's parent) must already be
                 // in the hub, else the director built it on some history the
-                // hub never had (spec §5's fast-forward rule, applied at
-                // creation time).
+                // hub never had (the fast-forward rule, applied at creation
+                // time).
                 let main_tip = self
                     .hub
                     .rev_parse("refs/heads/main")
@@ -2050,9 +2048,9 @@ impl<S: Sessions> Player<S> {
     /// Walks `commits` oldest-first, cumulatively. Each commit is dispatched
     /// to the plan path or the existing-branch path depending on whether
     /// `refs/heads/task/<task>` exists *right now* — which lets a plan commit
-    /// earlier in this same walk flip the mode for the commits after it,
-    /// matching spec's "the remaining commits in the range are then
-    /// processed as for an existing branch."
+    /// earlier in this same walk flip the mode for the commits after it: the
+    /// remaining commits in the range are then processed as for an existing
+    /// branch.
     fn process_task_commits(
         &mut self,
         task_name: &str,
@@ -2069,7 +2067,7 @@ impl<S: Sessions> Player<S> {
             let parents = self.hub.parents(&c);
             let tip = self.hub.rev_parse(&hub_ref);
             // A merge whose first parent is the hub tip may be a conflict
-            // resolution (spec §11): validated as one rather than refused
+            // resolution: validated as one rather than refused
             // outright.
             if parents.len() == 2
                 && tip.as_deref() == Some(parents[0].as_str())
@@ -2200,7 +2198,7 @@ impl<S: Sessions> Player<S> {
 
     /// Dispatches a single cumulative candidate `C` on an existing
     /// `task/<task>` branch (tip `T` before this commit) to whichever
-    /// transition its shape matches (spec §9): an empty commit is a marker
+    /// transition its shape matches: an empty commit is a marker
     /// (`accept:`/`retire:`, or `ownership` for anything else empty, e.g. a
     /// director-authored `block:`); a non-empty commit is a `post` (adds
     /// `prompt.md`), a `replan` (touches only `task.toml`, on a not-yet-
@@ -2236,7 +2234,7 @@ impl<S: Sessions> Player<S> {
                 let has_prompt = self.hub.blob_hash(candidate, &prompt_path).is_some();
                 if has_prompt && verdict(Move::Post) == Some(Verdict::Reject(Reason::Ownership)) {
                     let msg = format!(
-                        "task/{task_name}'s post is its foreman's (spec §17), not the director's; with `[player] foreman_cmd = \"\"` the director posts itself"
+                        "task/{task_name}'s post is its foreman's, not the director's; with `[player] foreman_cmd = \"\"` the director posts itself"
                     );
                     return self.reject(task_name, candidate, Reason::Ownership, msg, report);
                 }
@@ -2300,7 +2298,7 @@ impl<S: Sessions> Player<S> {
                 ),
                 Some(Verdict::Reject(reason)) => {
                     let msg = format!(
-                        "task/{task_name}'s send-backs are its foreman's (spec §17), not the director's: accept, or ask it (`dashboard ask {task_name}`)"
+                        "task/{task_name}'s send-backs are its foreman's, not the director's: accept, or ask it (`dashboard ask {task_name}`)"
                     );
                     self.reject(task_name, candidate, reason, msg, report)
                 }
@@ -2318,7 +2316,7 @@ impl<S: Sessions> Player<S> {
                 ),
                 Some(Verdict::Reject(reason)) => {
                     let msg = format!(
-                        "task/{task_name}'s contest is its foreman's to answer (spec §18), not the director's: ask it (`dashboard ask {task_name}`)"
+                        "task/{task_name}'s contest is its foreman's to answer, not the director's: ask it (`dashboard ask {task_name}`)"
                     );
                     self.reject(task_name, candidate, reason, msg, report)
                 }
@@ -2371,7 +2369,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// `reject` for a commit by `actor`: a foreman's rejection is also
-    /// relayed to its session (spec §17), like a worker's; a director's
+    /// relayed to its session, like a worker's; a director's
     /// never is.
     fn reject_by(
         &mut self,
@@ -2412,7 +2410,7 @@ impl<S: Sessions> Player<S> {
         Ok(marker::gate(m, task_name, self.fsm_ctx(&hub_state, task_name)))
     }
 
-    /// An empty commit on an existing branch: a marker (spec §5, §9). Only
+    /// An empty commit on an existing branch: a marker. Only
     /// meaningful when the cumulative diff from `tip` is *also* empty — if
     /// it isn't, a rejected non-empty commit sits between `tip` and
     /// `candidate` (this empty commit is just the tip of that same broken
@@ -2492,7 +2490,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- post (spec §9, §6.3) ----
+    // ---- post ----
 
     fn try_post(
         &mut self,
@@ -2521,7 +2519,7 @@ impl<S: Sessions> Player<S> {
                     .imported
                     .push((hub_ref, candidate.to_string(), Transition::Post));
                 // Launching the worker clone + tmux session happens in
-                // `launch_workers`, later in the same tick (spec §8.3): it
+                // `launch_workers`, later in the same tick: it
                 // scans every `Posted` task without pins yet, which this one
                 // now is.
             }
@@ -2532,14 +2530,14 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    /// spec §9's post row: status must be `ready` (other tasks may be in
-    /// flight: spec §4's parallel tasks); every accepted dependency's merge must already be an
+    /// The post: status must be `ready` (other tasks may be in flight in
+    /// parallel); every accepted dependency's merge must already be an
     /// ancestor of `candidate` (else the branch hasn't been unblocked into
     /// yet); `task.toml` must parse; the whole suite must load and the
     /// task's suite file `architecture/Tests/<task>.lean` must carry at least
     /// one check, each covering only the task's modules: together they are
-    /// the task check (spec §6.3), and one must currently *fail* (spec
-    /// §3.1's evidence requirement).
+    /// the task check, and one must currently *fail* (the evidence
+    /// requirement).
     fn validate_post(
         &self,
         task_name: &str,
@@ -2643,15 +2641,15 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- send-back (spec §9, §8.3) ----
+    // ---- send-back ----
 
-    /// spec §9's send-back row: the cumulative diff must add exactly the
+    /// The send-back: the cumulative diff must add exactly the
     /// next review file (`reviews/r<N+1>.md`, `N` = the current review
-    /// round); every other changed path must be a test path (spec §6.2) or
+    /// round); every other changed path must be a test path or
     /// a suite file (`Tests.lean`, `Tests/`); a round beyond `max_review_rounds` escalates
-    /// instead of importing; and the project suite must now *fail* (spec
-    /// §3.1's evidence requirement for a send-back). On success, re-pins and
-    /// relays the review note to the worker's session (spec §8.3).
+    /// instead of importing; and the project suite must now *fail* (the
+    /// evidence requirement for a send-back). On success, re-pins and
+    /// relays the review note to the worker's session.
     fn try_send_back(
         &mut self,
         task_name: &str,
@@ -2779,7 +2777,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- trim (spec §6.5) ----
+    // ---- trim ----
 
     /// A director commit on a `tested` task that drops tests the task added
     /// from the suite (`dashboard trim` builds it, `crate::trim`): the
@@ -2874,7 +2872,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- contest (spec §18) ----
+    // ---- contest ----
 
     /// A worker's `contest:` marker: a test it must pass is wrong. Like a
     /// block it must be a clean marker on the hub tip, but it doesn't
@@ -3002,9 +3000,9 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- accept (spec §9, §11) ----
+    // ---- accept ----
 
-    /// spec §9/§11's accept row: the task must be `tested` and not a spike.
+    /// The accept: the task must be `tested` and not a spike.
     /// The player then lands it itself (`land`), merging `main` into the
     /// branch first if other tasks moved it.
     fn try_accept(
@@ -3104,7 +3102,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Lands `candidate` (an `accept:` marker, or a director's resolution of
-    /// a conflict) on top of the hub tip `tip` (spec §11). When `main` has
+    /// a conflict) on top of the hub tip `tip`. When `main` has
     /// moved since the branch last saw it, the player merges `main` into the
     /// branch itself (a `sync` commit); a conflict stops there, with the
     /// task `conflicted` and the exact `main` commit and paths noted on
@@ -3112,7 +3110,7 @@ impl<S: Sessions> Player<S> {
     /// into `main` (`--no-ff`, `Task: <task>` trailer) once the suite passes
     /// on the result. A suite that fails only because of the merge sends the
     /// task back to the worker (`sync_revision`, no review round spent).
-    /// What landing `task name` runs on `merge_sha` (spec §11): the run set of
+    /// What landing `task name` runs on `merge_sha`: the run set of
     /// the task's modules plus every module whose paths `main` changed since
     /// the merge base, and the users of every fixture either side changed;
     /// the whole suite when either side touched `shared`.
@@ -3368,7 +3366,7 @@ impl<S: Sessions> Player<S> {
         ));
 
         // The task branch itself stays in the hub as a permanent record
-        // (spec §9); only the worker's live session and its now-unneeded
+        //; only the worker's live session and its now-unneeded
         // worktree end.
         self.end_task_sessions(task_name);
         Ok(())
@@ -3391,12 +3389,12 @@ impl<S: Sessions> Player<S> {
             .to_string()
     }
 
-    // ---- conflict resolution (spec §11) ----
+    // ---- conflict resolution ----
 
     /// A director merge commit `candidate` with parents (`tip`, `theirs`) on
     /// `task/<task>`: the resolution of the conflict the player recorded
     /// when it couldn't land an accept, and the only merge a director may
-    /// make (any other stays a `history` rejection, spec §5). It must merge
+    /// make (any other stays a `history` rejection). It must merge
     /// exactly the recorded `main` commit, and may differ from git's own
     /// merge of the two only on the recorded conflicted paths: it resolves
     /// that conflict and writes no other code. Then the player re-pins and
@@ -3457,9 +3455,9 @@ impl<S: Sessions> Player<S> {
         self.land(task_name, tip, candidate, Transition::Resolve, report)
     }
 
-    // ---- spikes (spec §14) ----
+    // ---- spikes ----
 
-    /// spec §14's post row for a spike: the spike is `ready`; the post commit only adds the director's own files
+    /// A spike's post: the spike is `ready`; the post commit only adds the director's own files
     /// (`prompt.md`, `questions/1.toml`, optional `baseline/1.toml` and its
     /// scripts, anything else under `tasks/<task>/` but `claims/` and
     /// `findings/`); the question is valid; and the director's baseline claims
@@ -3533,7 +3531,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    /// A spike's finish claim (spec §14): a path check, then
+    /// A spike's finish claim: a path check, then
     /// `spike::evaluate_finish` runs and reads everything the player will
     /// vouch for. Failures are `claims` strikes. A valid claim is imported,
     /// and the player's verified record of the round goes into the
@@ -3692,7 +3690,7 @@ impl<S: Sessions> Player<S> {
             return self.reject(task_name, candidate, Reason::Review, msg, report);
         }
 
-        // The Nth question is the (N-1)th send-back's; spec §10's cap counts
+        // The Nth question is the (N-1)th send-back's; the cap counts
         // send-backs, so round `n` here is send-back number `n`.
         if n > hub_state.roadmap.limits.max_review_rounds {
             let cause = format!(
@@ -3815,9 +3813,9 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- retire (spec §9) ----
+    // ---- retire ----
 
-    /// spec §9's retire row: allowed only when the task isn't posted or in
+    /// The retire: allowed only when the task isn't posted or in
     /// flight (pending/ready/orphaned), or is escalated. Moves the branch to
     /// `refs/retired/<task>` and ends the worker session.
     fn try_retire(
@@ -3828,7 +3826,7 @@ impl<S: Sessions> Player<S> {
         report: &mut TickReport,
     ) -> Result<(), String> {
         // A spike the operator gives up on may also be retired once its
-        // finish is validated (spec §14); an ordinary tested task may not.
+        // finish is validated; an ordinary tested task may not.
         match self.marker_gate(task_name, Marker::Retire)? {
             Gate::Allow => {}
             Gate::Skip => return Ok(()),
@@ -4030,7 +4028,7 @@ impl<S: Sessions> Player<S> {
         config::roadmap_config_from_str(&text)
     }
 
-    // ---- launch (spec §8.3, §9's launch row) ----
+    // ---- launch ----
 
     /// Every `Posted` task that has never been launched (no
     /// `refs/dashboard/pins/<task>` yet — pins are only ever taken at launch
@@ -4038,8 +4036,7 @@ impl<S: Sessions> Player<S> {
     /// worker clone and a tmux session. A launch failure never retries
     /// itself: whatever went wrong, this method always records *some* trace
     /// of the attempt (pins, at least) before returning, so the task isn't
-    /// silently re-attempted every tick forever (spec's deferred "not
-    /// relaunched automatically").
+    /// silently re-attempted every tick forever (a relaunch is manual).
     fn launch_workers(&mut self, report: &mut TickReport) -> Result<(), String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         let candidates: Vec<(String, String)> = hub_state
@@ -4112,7 +4109,7 @@ impl<S: Sessions> Player<S> {
 
         let clone_dir = paths::worker_clone(&self.director, task_name);
         if clone_dir.exists() {
-            report.errors.push(format!("launch: task/{task_name}: {} already exists — refusing to touch a leftover foreman clone (spec §5)", clone_dir.display()));
+            report.errors.push(format!("launch: task/{task_name}: {} already exists — refusing to touch a leftover foreman clone", clone_dir.display()));
             return Ok(());
         }
         if let Err(e) = self.create_worker_clone(task_name, tip, &clone_dir) {
@@ -4144,7 +4141,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    /// prompts.kdl at main's tip (spec §19), validated on its way onto main.
+    /// prompts.kdl at main's tip, validated on its way onto main.
     fn prompts(&self) -> Result<Prompts, String> {
         let main_tip = self
             .hub
@@ -4153,7 +4150,7 @@ impl<S: Sessions> Player<S> {
         let text = self
             .hub
             .show_file(&main_tip, prompts::FILE)
-            .ok_or_else(|| format!("{} missing on main: commit one (spec §19)", prompts::FILE))?;
+            .ok_or_else(|| format!("{} missing on main: commit one", prompts::FILE))?;
         Prompts::parse(&text)
     }
 
@@ -4173,13 +4170,13 @@ impl<S: Sessions> Player<S> {
     /// identity — and so its trust — instead of being a fresh repository of
     /// its own. Never touched again by the player except by fetching from
     /// it. Safe to share one repository across every task's worktree only
-    /// because task names are never reused (spec §8.1): no two worktrees ever
-    /// contend for the same branch name. Parallel tasks (spec §4) each get their own worktree and
+    /// because task names are never reused: no two worktrees ever
+    /// contend for the same branch name. Parallel tasks each get their own worktree and
     /// branch; the player is the only process touching the workspace, one
     /// git command at a time.
     /// An ordinary task's worktree is sparse from the start: it holds the
     /// task's files only, the patterns of `records::workspace_at` at `tip`
-    /// (spec §21).
+    ///.
     fn create_worker_clone(&self, task_name: &str, tip: &str, clone_dir: &Path) -> Result<(), String> {
         let patterns = match self.worker_tree_kind(task_name, tip) {
             TreeKind::Sparse => Some(self.worker_patterns(task_name, tip)?),
@@ -4188,7 +4185,7 @@ impl<S: Sessions> Player<S> {
         self.add_worktree(&format!("task/{task_name}"), task_name, clone_dir, patterns.as_deref())
     }
 
-    /// Whether `task name`'s worker gets a sparse tree (spec §21): a spike keeps
+    /// Whether `task name`'s worker gets a sparse tree: a spike keeps
     /// a full one.
     fn worker_tree_kind(&self, task_name: &str, tip: &str) -> TreeKind {
         match records::task_config_at(&self.hub, tip, task_name).map(|c| c.kind) {
@@ -4202,9 +4199,9 @@ impl<S: Sessions> Player<S> {
         Ok(records::workspace_at(&self.hub, task_name, tip, Some(self.runner.exporter()))?.patterns())
     }
 
-    /// Records `task name`'s pins at `commit` (spec §8.3) and, for a sparse
+    /// Records `task name`'s pins at `commit` and, for a sparse
     /// worker tree that exists, recomputes its patterns from the same
-    /// commit (spec §21). The pins stand either way: a failure to rewrite
+    /// commit. The pins stand either way: a failure to rewrite
     /// the patterns is reported, never a rejection.
     fn pin(&self, task_name: &str, commit: &str, report: &mut TickReport) -> Result<(), String> {
         records::set_pins(&self.hub, task_name, commit)?;
@@ -4291,7 +4288,7 @@ impl<S: Sessions> Player<S> {
     /// shared workspace repo (`paths::worker_workspace`), once its task
     /// is finished (accepted or retired). The hub's own `refs/heads/
     /// task/<task>` (or `refs/retired/<task>`) stays forever as the
-    /// permanent record (spec §8.1) — the worktree was only ever scratch
+    /// permanent record — the worktree was only ever scratch
     /// space for the worker to work in, so nothing is lost by reclaiming
     /// it. Unlike a plain clone (self-contained, harmless to leave forever),
     /// a worktree's administrative footprint lives *inside* the shared
@@ -4312,7 +4309,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Ends every session a finished task (accepted, retired, concluded) still
-    /// has, its worker's and its foreman's (spec §17), and removes both
+    /// has, its worker's and its foreman's, and removes both
     /// worktrees.
     fn end_task_sessions(&mut self, task_name: &str) {
         self.sessions.kill(task_name);
@@ -4409,8 +4406,8 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Relaunches `task name`'s worker session with the same clone and prompt
-    /// file it already has (spec's deferred "not relaunched automatically" —
-    /// this is the manual trigger, exposed as `dashboard relaunch <task>`).
+    /// file it already has: the manual trigger, exposed as `dashboard
+    /// relaunch <task>`.
     /// Only valid once pins exist (the task was actually launched before),
     /// the session isn't already alive, and the task is still in a state the
     /// worker may work on.
@@ -4464,7 +4461,7 @@ impl<S: Sessions> Player<S> {
     /// refused and escalates the task instead (unless it already is), the
     /// ordinary way: an escalation record at the tip. Unlike any other
     /// escalation, the operator may clear it once they've fixed the cause
-    /// (`reset_relaunch`); otherwise a retire resolves it (spec §10).
+    /// (`reset_relaunch`); otherwise a retire resolves it.
     fn check_relaunch_limit(
         &self,
         task: &state::TaskState,
@@ -4560,7 +4557,7 @@ impl<S: Sessions> Player<S> {
             .map_err(|e| format!("relaunch --reset: task/{task_name}'s escalation is cleared, but {e}"))
     }
 
-    // ---- worker import (spec §5, §7, §9) ----
+    // ---- worker import ----
 
     /// Every task with pins whose status is `Posted`/`InProgress`/
     /// `InRevision` and whose clone dir exists gets a fetch-and-validate
@@ -4590,8 +4587,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// `git fetch --no-tags <clone> +refs/heads/task/<task>:refs/incoming/worker/<task>`,
-    /// then classifies the result exactly as spec's "Import semantics"
-    /// describes: behind/caught-up is a no-op, diverged is a `history`
+    /// then classifies the result: behind/caught-up is a no-op, diverged is a `history`
     /// rejection, a merge commit anywhere in the new range is a `history`
     /// rejection, and otherwise only the newest commit (the finish claim) is
     /// validated as a cumulative change from `hub_tip`.
@@ -4655,9 +4651,8 @@ impl<S: Sessions> Player<S> {
         self.validate_finish_claim(task_name, hub_tip, &incoming, report)
     }
 
-    /// `candidate` (the newest commit fetched, `C` in spec's notation) is
-    /// either a block marker, a stray empty commit, or a finish claim —
-    /// dispatched exactly as spec's worker-import bullets describe.
+    /// `candidate` (the newest commit fetched) is either a block marker, a
+    /// stray empty commit, or a finish claim, and is dispatched by which.
     fn validate_finish_claim(
         &mut self,
         task_name: &str,
@@ -4794,9 +4789,8 @@ impl<S: Sessions> Player<S> {
 
     /// Shared by every worker-side rejection: records it, then re-derives
     /// state and relays a recovery message to the worker's session unless
-    /// this very rejection just escalated the task (spec §10: "the player
-    /// stops relaying"). Director rejections never go through here — only
-    /// `reject` (no relay), per spec.
+    /// this very rejection just escalated the task (then the player stops
+    /// relaying). Director rejections go through `reject` alone (no relay).
     fn reject_and_relay(
         &mut self,
         task_name: &str,
@@ -4833,7 +4827,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- foremen (spec §17) ----
+    // ---- foremen ----
 
     /// Every live task with a foreman: fetch its `foreman/<task>` and
     /// validate what's new there as the foreman's post or send-back.
@@ -4958,7 +4952,7 @@ impl<S: Sessions> Player<S> {
     /// change from the hub tip: its post while the task is staged, a
     /// send-back while it's tested. Either may touch only tests, the suite
     /// files and `tasks/<task>/` (all but `task.toml`, the director's plan),
-    /// and it never commits a marker (spec §17).
+    /// and it never commits a marker.
     fn try_foreman_commit(
         &mut self,
         task_name: &str,
@@ -5195,7 +5189,7 @@ impl<S: Sessions> Player<S> {
     /// Launches a foreman for every foreman-managed task that is ready (to
     /// post it) or tested (to review it) and has none yet; asks a running one
     /// to review each newly tested tip; and collects every report a task
-    /// foreman left (spec §17).
+    /// foreman left.
     fn run_foremen(&mut self, report: &mut TickReport) -> Result<(), String> {
         let hub_state = state::derive(&self.hub, &|s| self.sessions.alive(s))?;
         for task in &hub_state.tasks {
@@ -5418,7 +5412,7 @@ impl<S: Sessions> Player<S> {
     }
 
     /// Takes the report a foreman filed with `dashboard report`
-    /// (`report::take`), noting it on the task tip (spec §17) and reporting
+    /// (`report::take`), noting it on the task tip and reporting
     /// it; a report no pending step allows is dropped and the foreman told.
     fn collect_foreman_report(
         &mut self,
@@ -5538,7 +5532,7 @@ impl<S: Sessions> Player<S> {
         Ok(())
     }
 
-    // ---- unblock merges (spec §11) ----
+    // ---- unblock merges ----
 
     /// For every not-yet-posted task branch whose deps are all accepted (or
     /// that has none) and whose tip doesn't contain `main`'s tip, merges
@@ -5697,8 +5691,7 @@ fn unix_now() -> u64 {
 
 /// Loads the state from `home.player_state()`. The bool is `first_run`: true
 /// when no file was found at all (as opposed to a file that happens to parse
-/// to nothing), which is the "very first run" spec's event emission stays
-/// silent for. The older format, a bare map of task name to (status, session
+/// to nothing): event emission stays silent on the very first run. The older format, a bare map of task name to (status, session
 /// alive), is migrated: a session it saw dead counts as already told.
 fn load_player_state(home: &Home) -> (PlayerState, bool) {
     let Ok(text) = std::fs::read_to_string(home.player_state()) else {
@@ -5752,12 +5745,12 @@ fn record_launch(home: &Home, key: &str) -> Result<(), String> {
 }
 
 /// The event a task's *new* status is worth telling the director about, and
-/// its message (spec step 7). Statuses outside this set (pending, orphaned,
+/// its message (step 7). Statuses outside this set (pending, orphaned,
 /// posted, in_progress, in_revision) never get their own event — they're
 /// either not director-actionable or already covered by the transition that
 /// caused them (e.g. `in_revision` is the director's own send-back).
 ///
-/// With `managed` (spec §17), `ready` and `tested` belong to the foreman,
+/// With `managed`, `ready` and `tested` belong to the foreman,
 /// so the director hears `foreman_launched` and `foreman_report` instead.
 fn status_event(task: &state::TaskState, managed: bool) -> Option<(EventKind, String)> {
     match task.status {
@@ -5814,8 +5807,8 @@ fn path_allowed(path: &str, docs_paths: &[String]) -> bool {
 
 /// `path`'s basename looks like a review note (`tasks/<task>/reviews/r<N>.md`):
 /// used only to tell "no review file at all" apart from "wrong round number"
-/// in a send-back rejection message (spec §9).
-/// Whether a non-empty commit on a `tested` task is a trim (spec §6.5):
+/// in a send-back rejection message.
+/// Whether a non-empty commit on a `tested` task is a trim:
 /// it leaves `tasks/<task>/` alone, so it adds no review note (no
 /// send-back) and edits no plan.
 fn is_trim(task_name: &str, diffs: &[(char, String)]) -> bool {
@@ -5848,7 +5841,7 @@ fn pinned_block<'a>(paths: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-/// A worker's working tree (spec §21): its task's files only, or the
+/// A worker's working tree: its task's files only, or the
 /// whole tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TreeKind {
@@ -5856,12 +5849,12 @@ enum TreeKind {
     Full,
 }
 
-/// What a foreman is asked to do (spec §17).
+/// What a foreman is asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ForemanStep {
     Post,
     Review,
-    /// Reply to the worker's contest (spec §18).
+    /// Reply to the worker's contest.
     Contest,
     /// Nothing pending (a relaunch while the worker works).
     Wait,

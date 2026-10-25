@@ -1,4 +1,4 @@
-// Integration tests for src/state.rs (derived status, spec.md §10, §12) and
+// Integration tests for src/state.rs (derived status) and
 // the record writers/readers in src/records.rs that back it. Every test
 // builds a hub by hand: a director repo plus `dashboard::init::init`, task
 // branches pushed into the hub with plain git plumbing, record writers
@@ -36,7 +36,7 @@ fn init_hub(repo: &DirectorRepo) -> (TempDir, Home) {
 /// Force-pushes local ref `refname` (e.g. `refs/heads/task/foo`) to the same
 /// name in the hub. Force, not fast-forward-only: these tests build hub
 /// states directly with plumbing, not through the player's history rules
-/// (spec §5), which is a later step's job.
+///, which is a later step's job.
 fn push_ref(repo: &Path, refname: &str) {
     Git::new(repo)
         .run(&["push", "-q", "-f", "hub", &format!("{refname}:{refname}")])
@@ -457,7 +457,7 @@ fn strikes_are_counted_per_reason_and_main_rejections_are_excluded() {
     )
     .unwrap();
     // A director commit on main, rejected for a reason that isn't tied to
-    // any task: recorded (dashboard shows it), but never a strike (spec §10).
+    // any task: recorded (dashboard shows it), but never a strike.
     records::record_rejection(
         &hub,
         "_main",

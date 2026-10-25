@@ -1,5 +1,5 @@
-// Director-relevant events (spec.md's operator requirement: "the director
-// must not poll" — see CLAUDE.md and the plan's `dashboard wait` decision).
+// Director-relevant events, so the director waits in place of polling (see
+// the plan's `dashboard wait` decision).
 // The player appends events to `home.events()` (JSON lines) as things happen;
 // `dashboard wait` is the director's blocking listener, reading forward from
 // `home.director_cursor()`. Nothing here validates anything — that's the
@@ -39,7 +39,7 @@ pub enum EventKind {
     MergeFailed,
     /// A worker contested a test and foremen are off: the director replies.
     Contested,
-    /// `main`'s suite has impure checks under the current sandbox (spec §20).
+    /// `main`'s suite has impure checks under the current sandbox.
     MainImpure,
     /// `main`'s total run reached `[test_time] total` and was stopped.
     MainTestsLate,
@@ -58,7 +58,7 @@ pub enum EventKind {
     /// A live worker ended its turn while it still owes a finish (or hit an
     /// API error): only the director or operator can get it going again.
     SessionIdle,
-    /// A foreman was launched to post (or review) a task (spec §17).
+    /// A foreman was launched to post (or review) a task.
     ForemanLaunched,
     /// A foreman's report: its verdict on a post, review or question.
     ForemanReport,

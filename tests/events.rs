@@ -1,4 +1,4 @@
-// Integration tests for step 7 (spec.md's "the director must not poll"):
+// Integration tests for step 7 (the director waits in place of polling):
 // event emission from `Player::tick` (src/player.rs's `emit_events`) and the
 // `dashboard wait` CLI (src/main.rs's `run_wait`) that reads them. Unit
 // coverage for the pure event-log mechanics (append/read/cursor/heartbeat)
@@ -160,7 +160,7 @@ fn player_tick_emits_the_full_set_of_director_relevant_events() {
     let hub = Git::new(home.hub());
     let mut player = open_player(&home);
 
-    // ---- DirectorRejected: an invalid task name (spec §9's plan row) ----
+    // ---- DirectorRejected: an invalid task name ----
     director_commit_on_branch(
         repo.path(),
         "task/Bad_Name",
@@ -274,7 +274,7 @@ fn player_tick_emits_the_full_set_of_director_relevant_events() {
     assert_eq!(task_status(&hub, "blk"), Status::Retired);
     let retired = events_for(&home, "blk", EventKind::Retired);
     assert_eq!(retired.len(), 1, "{:?}", events::read_all(&home));
-    // The post-mortem is the marker commit's *body* (spec §5): the subject
+    // The post-mortem is the marker commit's *body*: the subject
     // line ("retire: ...") is the transition marker itself, not the message.
     assert_eq!(
         retired[0].message,

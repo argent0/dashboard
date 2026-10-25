@@ -1,4 +1,4 @@
-// `dashboard trim <task> <check>…` (spec §6.5): the director's trim, built
+// `dashboard trim <task> <check>…`: the director's trim, built
 // mechanically in the director clone. Given the names of checks a `tested`
 // task added, it writes ONE commit on top of the hub's `task/<task>` that
 // removes their `check` blocks from `architecture/Tests/<task>.lean` and
@@ -172,7 +172,7 @@ fn under(path: &str, entry: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}/"))
 }
 
-/// The trim of `names` on `task/<task>` at `tip` (spec §6.5). `suite` is the
+/// The trim of `names` on `task/<task>` at `tip`. `suite` is the
 /// suite at `tip`; `main` is the hub's main. Refuses an unknown name and a
 /// check declared anywhere but the task's two Lean files.
 pub fn plan(git: &Git, task_name: &str, tip: &str, main: &str, suite: &Suite, names: &[String]) -> Result<Plan, String> {

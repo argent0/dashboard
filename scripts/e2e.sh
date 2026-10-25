@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end scenario against the real `dashboard` binary and real tmux
-# (spec.md, plan step 9a). Builds a throwaway director repo + hub in a temp
+# (plan step 9a). Builds a throwaway director repo + hub in a temp
 # dir, writes a small fake-agent script to stand in for a real Claude Code
 # worker, and drives the whole director/player/worker loop by hand:
 #
@@ -15,7 +15,7 @@
 #   run set grown by main's changes -> a director rejection on main
 #
 # asserting each transition via `dashboard status --no-color` and raw git
-# ref checks against the hub. See spec.md for the model and CLAUDE.md for
+# ref checks against the hub. See spec/ for the model and CLAUDE.md for
 # the CLI/on-disk layout this drives.
 #
 # Usage: scripts/e2e.sh [path-to-dashboard-binary]
@@ -128,7 +128,7 @@ wait_until() {
 # in-flight rows both render "<icon> <status> <task> ...", so the 3rd
 # whitespace-separated field is the status and the 3rd... wait, 2nd is
 # status and 3rd is task name: match on task name, print status). Retired tasks are
-# excluded from these rows by design (spec §12) — checked separately via
+# excluded from these rows by design — checked separately via
 # hub refs.
 task_status_field() {
   dash_status | awk -v s="$1" '$3==s {print $2; exit}'
@@ -155,7 +155,7 @@ assert_contains() {
 
 # --------------------------------------------------------------------------
 # The fake agent: not an LLM, just a git-driven loop standing in for a real
-# Claude Code worker session (spec's launch row). It fetches from `origin`
+# Claude Code worker session. It fetches from `origin`
 # (the hub, per the player's worker clone setup), fast-forwards onto any
 # new director commit, then runs the director-authored `tasks/<task>/
 # agent*.sh` for the current review round and commits whatever it produced.
@@ -218,7 +218,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
     esac
 
     # Highest review round N with tasks/<task>/reviews/rN.md present at HEAD
-    # picks agent-rN.sh; otherwise agent.sh (spec's send-back round).
+    # picks agent-rN.sh; otherwise agent.sh.
     n=0
     for f in "tasks/$task_name/reviews"/r*.md; do
       [ -e "$f" ] || continue
@@ -254,7 +254,7 @@ FAKE_AGENT_EOF
 }
 
 # --------------------------------------------------------------------------
-# The fake foreman (spec §17): stands in for a real foreman session.
+# The fake foreman: stands in for a real foreman session.
 # Launched with "Step: post" in its prompt, it copies the post the scenario
 # prepared for its task name ($FOREMAN_TEMPLATES/<task>/) into its worktree, commits it
 # on foreman/<task> and, once the player has imported it, reports it with
@@ -565,7 +565,7 @@ assert_contains "$(dash_status)" "The check as specified can't be met" "status's
 wait_until "beta's tmux session is gone" session_gone beta
 
 # --------------------------------------------------------------------------
-# 7b. A spike (spec §14): plan + post a question, the fake agent answers it
+# 7b. A spike: plan + post a question, the fake agent answers it
 #     with findings and claims -> tested; send back with a refined question
 #     -> answered again; conclude -> explored. The branch moves to
 #     refs/explored/probe and main never moves.
@@ -649,7 +649,7 @@ if hub_ref_exists refs/heads/task/probe; then echo "e2e: refs/heads/task/probe s
 wait_until "probe's tmux session is gone" session_gone probe
 
 # --------------------------------------------------------------------------
-# 7c. Parallel tasks (spec §4): gamma and delta posted side by side, both
+# 7c. Parallel tasks: gamma and delta posted side by side, both
 #     workers live at once. Each post adds its own Tests/<task>.lean, so
 #     the suite never conflicts; but both agents write src/shared.txt
 #     differently, so once gamma is accepted, the player can't merge main
@@ -769,7 +769,7 @@ hub_ref_exists refs/dashboard/escalated/eta && { echo "e2e: eta's escalation ref
 wait_until "task/eta accepted" task_status_is eta accepted
 
 # --------------------------------------------------------------------------
-# 7e. Foremen (spec §17): a roadmap commit on main turns them on; the
+# 7e. Foremen: a roadmap commit on main turns them on; the
 #     player launches a fake foreman for the newly planned epsilon in
 #     its own tmux session; it posts (imported as the foreman's), the
 #     worker finishes, the foreman reports accept, the director accepts
@@ -889,11 +889,11 @@ if git --git-dir "$HOME_DIR/hub.git" cat-file -e refs/heads/main:cache/built 2>/
 fi
 
 # --------------------------------------------------------------------------
-# 7g. Scoped runs (spec §6.6, §8.3): modules `a` and `b`; `b_only` covers
+# 7g. Scoped runs: modules `a` and `b`; `b_only` covers
 #     `b` and fails once conf/a.flag exists (under `test_paths`, so in every
 #     view), which task `a`'s post adds; it is out of reach of task `a` (on
 #     modules ["a"]), whose finish imports. Its worker sees a sparse
-#     tree without b/ (spec §21), builds `a` in its view with `dashboard
+#     tree without b/, builds `a` in its view with `dashboard
 #     build`, and declares its own check in Tests/a.worker.lean on
 #     stories/a_own.sh, a path `dashboard test` opens in its tree;
 #     `dashboard scope` from its clone shows the scope and the working tree.
@@ -983,7 +983,7 @@ case "$scope_out" in *b_only*) echo "e2e: b_only is in task a's run set" >&2; ex
 wait_until "task/a tested" task_status_is a tested
 a_tip=$(git --git-dir "$HOME_DIR/hub.git" rev-parse refs/heads/task/a)
 git --git-dir "$HOME_DIR/hub.git" cat-file -e "$a_tip:architecture/Tests/a.worker.lean" || { echo "e2e: a's worker check missing" >&2; exit 1; }
-# The sparse tree (spec §21): no b/, a build in a's view, the declared
+# The sparse tree: no b/, a build in a's view, the declared
 # check's file opened and committed.
 assert_contains "$(cat "$AGENT_LOGS/a.tree")" "partial" "a's worker tree"
 assert_contains "$(cat "$AGENT_LOGS/a.build")" "built-a" "dashboard build a"

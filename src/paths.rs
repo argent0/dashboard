@@ -39,7 +39,7 @@ impl Home {
         self.root.join("work")
     }
 
-    /// Per-check views (spec §6.6): a copy of a check's `covers`, built
+    /// Per-check views: a copy of a check's `covers`, built
     /// for each run and removed after.
     pub fn views(&self) -> PathBuf {
         self.root.join("views")
@@ -58,7 +58,7 @@ impl Home {
         self.root.join("director.cursor")
     }
 
-    /// The player's own per-tick status snapshot (spec.md's step 7: `last`,
+    /// The player's own per-tick status snapshot (`last`,
     /// persisted so a restart doesn't re-emit events for statuses the
     /// director has already been told about).
     pub fn player_state(&self) -> PathBuf {
@@ -96,8 +96,8 @@ impl Home {
 /// trust dialog. A worktree shares its repository's identity with
 /// `worker_workspace`, so it inherits the one trust decision the operator
 /// already made for that single, permanent repo instead of needing a fresh
-/// one per task — safe because task names are never reused (spec §8.1), so
-/// worktrees never collide on a branch name. Parallel tasks (spec §4) do
+/// one per task — safe because task names are never reused, so
+/// worktrees never collide on a branch name. Parallel tasks do
 /// share `refs/remotes/origin/*`, so two workers fetching at the same
 /// instant can see a transient ref-lock error; a retry clears it.
 pub fn workers_root(director: &Path) -> PathBuf {
@@ -105,12 +105,12 @@ pub fn workers_root(director: &Path) -> PathBuf {
 }
 
 /// An ordinary task's worker worktree is a sparse checkout holding its
-/// task's files only (spec §21); a spike's is full.
+/// task's files only; a spike's is full.
 pub fn worker_clone(director: &Path, task_name: &str) -> PathBuf {
     workers_root(director).join(task_name)
 }
 
-/// Where a task's foreman works (spec §17): another worktree of
+/// Where a task's foreman works: another worktree of
 /// `worker_workspace`, for the same trust reason, on the local branch
 /// `foreman/<task>` (the worker's worktree has `task/<task>`), with a full
 /// working tree.

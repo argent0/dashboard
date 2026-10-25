@@ -1,4 +1,4 @@
-// roadmap.toml / task.toml schemas and the Lean suite's checks (spec.md §6.2, §8.2, §10),
+// roadmap.toml / task.toml schemas and the Lean suite's checks,
 // with serde defaults so every section and field is optional.
 
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 // --------------------------------------------------------------------------
-// roadmap.toml (spec §8.2, §10)
+// roadmap.toml
 // --------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -131,7 +131,7 @@ fn validate_milestones(ms: &[Milestone]) -> Result<(), String> {
 pub struct Limits {
     pub max_review_rounds: u32,
     /// How many times a worker may contest the tests it must pass
-    /// (spec §18); one more escalates.
+    ///; one more escalates.
     pub max_contest_rounds: u32,
     /// How many times `dashboard relaunch` may restart a task's worker, and
     /// separately its foreman, since that session last made progress;
@@ -166,7 +166,7 @@ pub struct StrikeLimits {
     pub claims: u32,
     /// A test run past its `[test_time]` limit.
     pub tests_late: u32,
-    /// A worker's finish writing outside its task's modules (spec §8.3).
+    /// A worker's finish writing outside its task's modules.
     pub scope: u32,
 }
 
@@ -211,10 +211,10 @@ impl StrikeLimits {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct PlayerConfig {
-    /// Launches a task's implementing worker (spec §9's launch row).
+    /// Launches a task's implementing worker.
     pub agent_cmd: String,
     /// Launches a task's foreman, the director's delegate that posts and
-    /// reviews it (spec §17). Empty turns foremen off: the director
+    /// reviews it. Empty turns foremen off: the director
     /// posts and sends back itself.
     pub foreman_cmd: String,
     /// Seconds a live session that owes work may show the same screen
@@ -233,7 +233,7 @@ pub struct PlayerConfig {
     /// the result and lets the suite judge it; any other conflict still goes
     /// to the director. Default none.
     pub lock_regen: BTreeMap<String, String>,
-    /// How tasks run (spec §4). Default sequential.
+    /// How tasks run. Default sequential.
     pub runs: Runs,
 }
 
@@ -273,7 +273,7 @@ impl PlayerConfig {
 }
 
 // --------------------------------------------------------------------------
-// Rejection reasons (spec §10)
+// Rejection reasons
 // --------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -288,7 +288,7 @@ pub enum Reason {
     Review,
     Accept,
     Retire,
-    /// A spike's finish claim whose findings or claims don't validate (spec §14).
+    /// A spike's finish claim whose findings or claims don't validate.
     Claims,
     /// A test run reached its `[test_time]` limit and was stopped.
     TestsLate,
@@ -354,7 +354,7 @@ impl FromStr for Reason {
 }
 
 // --------------------------------------------------------------------------
-// Checks (spec §6.1) — shared by the Lean suite and task.toml
+// Checks — shared by the Lean suite and task.toml
 // --------------------------------------------------------------------------
 
 // `pub` (not `pub(crate)` like the rest of this module): src/checks.rs's
@@ -368,7 +368,7 @@ pub struct Check {
     pub runs: u32,
     #[serde(default = "default_min_pass")]
     pub min_pass: u32,
-    /// What this check tests (spec §6.6), `"all"` or a list of modules and
+    /// What this check tests, `"all"` or a list of modules and
     /// roots.
     #[serde(default)]
     pub covers: Covers,
@@ -397,7 +397,7 @@ impl Default for Check {
     }
 }
 
-/// What a check tests (spec §6.6). `Only` names modules and roots: the check
+/// What a check tests. `Only` names modules and roots: the check
 /// runs in a view of their files and joins the run set of a task on any of
 /// them. `All` (written `covers = all`, `"all"` in JSON and TOML) runs it in
 /// the whole worktree, in every run set.
@@ -461,7 +461,7 @@ fn default_min_pass() -> u32 {
 }
 
 // --------------------------------------------------------------------------
-// The suite (spec §6.2): architecture/Tests.lean and architecture/Tests/
+// The suite: architecture/Tests.lean and architecture/Tests/
 // --------------------------------------------------------------------------
 
 /// The director's suite file: checks and the `suite where` block.
@@ -515,12 +515,12 @@ impl Suite {
 }
 
 // --------------------------------------------------------------------------
-// tasks/<task>/task.toml (spec §8.2)
+// tasks/<task>/task.toml
 // --------------------------------------------------------------------------
 
 /// What a task produces: ordinary code that merges into `main`, or a spike —
 /// an answer to a pinned question, backed by claims, that never merges
-/// (spec §14).
+///.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskKind {
@@ -536,10 +536,10 @@ pub struct TaskConfig {
     pub kind: TaskKind,
     pub phase: String,
     pub depends_on: Vec<String>,
-    /// The modules and roots the task changes (spec §8.2): its worker's
+    /// The modules and roots the task changes: its worker's
     /// scope and its run set. Required for `kind = "task"`.
     pub modules: Vec<String>,
-    /// The director's context for the foreman (spec §17): pasted into
+    /// The director's context for the foreman: pasted into
     /// its prompt verbatim.
     pub brief: String,
 }
@@ -562,7 +562,7 @@ impl TaskConfig {
 }
 
 // --------------------------------------------------------------------------
-// Spikes (spec §14): questions/<n>.toml, baseline/<n>.toml, claims/<n>.toml
+// Spikes: questions/<n>.toml, baseline/<n>.toml, claims/<n>.toml
 // --------------------------------------------------------------------------
 
 /// The one answer every spike question allows besides its own `answers`.
@@ -751,7 +751,7 @@ pub(crate) fn baseline_file_from_str(s: &str) -> Result<BaselineFile, String> {
 // Loading helpers
 // --------------------------------------------------------------------------
 
-/// `path` is exactly one of `test_paths` (spec §6.2), or falls under one of
+/// `path` is exactly one of `test_paths`, or falls under one of
 /// them treated as a directory prefix. Used by the send-back path check.
 pub(crate) fn path_under_test_paths(path: &str, test_paths: &[String]) -> bool {
     test_paths.iter().any(|t| {
@@ -775,7 +775,7 @@ pub(crate) fn check_lock_files(lock_files: &[String], test_paths: &[String]) -> 
 }
 
 // --------------------------------------------------------------------------
-// The architecture manifest (architect-v3.md)
+// The architecture manifest
 // --------------------------------------------------------------------------
 
 /// `architecture/Architecture.lean` on `main`, as exported: the modules, the
@@ -896,7 +896,7 @@ pub struct ApiConfig {
     pub max_string_len: u64,
     pub max_bytes_len: u64,
     /// Comparisons across the API's `where` refinements, and tokens
-    /// declared (architect-v3.md, "Proofs supplied by the caller").
+    /// declared.
     pub max_rules: u64,
     pub max_tokens: u64,
     /// The hand-written instance of the API's container classes: under the

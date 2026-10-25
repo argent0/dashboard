@@ -1,5 +1,5 @@
-// Thin synchronous wrapper around the `git` CLI (spec.md's player shells out
-// to git rather than linking a git library).
+// Thin synchronous wrapper around the `git` CLI: the player shells out to
+// git.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -152,8 +152,7 @@ impl Git {
     }
 
     /// Compare-and-delete: removes `name` only if it currently points at
-    /// `old` (spec.md §9's retire transition: "delete the branch with an
-    /// old-value check").
+    /// `old` (a retire deletes the branch with an old-value check).
     pub fn delete_ref_cas(&self, name: &str, old: &str) -> Result<(), GitError> {
         self.run(&["update-ref", "-d", name, old]).map(|_| ())
     }
@@ -352,7 +351,7 @@ impl Git {
     }
 
     /// Runs `git <args>` with extra environment variables set (e.g. explicit
-    /// author/committer identity for the player's own commits, spec.md §11).
+    /// author/committer identity for the player's own commits).
     pub fn run_with_env(&self, args: &[&str], envs: &[(&str, &str)]) -> Result<String, GitError> {
         let output = Command::new("git")
             .args(args)
@@ -376,7 +375,7 @@ impl Git {
     }
 
     /// `git merge-tree --write-tree <ours> <theirs>`, run without a worktree
-    /// (spec.md §11's unblock merge). Returns the merged tree's sha on a
+    /// (the unblock merge). Returns the merged tree's sha on a
     /// clean merge, or `None` on conflicts (exit code 1) — the caller skips
     /// those and reports them rather than treating them as a hard error.
     pub fn merge_tree_write(&self, ours: &str, theirs: &str) -> Result<Option<String>, GitError> {
@@ -390,7 +389,7 @@ impl Git {
     /// `git merge-tree --write-tree --name-only` that also succeeds on
     /// conflicts: the merged tree (conflict markers written into conflicted
     /// files) plus the conflicted paths, empty on a clean merge. A director's
-    /// conflict resolution (spec §11) may differ from this tree only on those paths.
+    /// conflict resolution may differ from this tree only on those paths.
     pub fn merge_tree_conflicts(
         &self,
         ours: &str,
@@ -428,7 +427,7 @@ impl Git {
 
     /// `git commit-tree <tree> -p <parent> ... -m <message>`, with the
     /// player's own author/committer identity forced via env vars so it
-    /// never depends on the user's global git config (spec.md §11).
+    /// never depends on the user's global git config.
     pub fn commit_tree(
         &self,
         tree: &str,
@@ -498,7 +497,7 @@ impl Git {
     }
 
     /// `git sparse-checkout set --no-cone`: this worktree's patterns become
-    /// `patterns` (spec §21). Git writes them to the worktree's own config,
+    /// `patterns`. Git writes them to the worktree's own config,
     /// so sibling worktrees keep theirs. A modified or untracked file whose
     /// path leaves the patterns stays on disk.
     pub fn sparse_set(&self, patterns: &[String]) -> Result<(), GitError> {

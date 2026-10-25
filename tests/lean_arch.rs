@@ -149,8 +149,7 @@ module web where\n  lang = rust\n  paths = [\"web\"]\n\n\
 api «nutrition-db» : db → nutrition where\n  paths = [\"apis/nutrition-db\"]\n  max_rules = 9\n  max_tokens = 3\n\n\
 api «nutrition-web» : nutrition → web where\n  paths = [\"apis/nutrition-web\"]\n";
 
-/// Refinements, products and tokens (architect-v3.md, "Proofs supplied by
-/// the caller").
+/// Refinements, products and tokens.
 const PROOFS_IDL: &str = "import Architecture\nopen Dashboard\n\nidl «nutrition-db» where\n  \
 type Grams : f64 where 0 < v ∧ v ≤ 20000\n  \
 type Day : string 10 where v.length = 10\n  \

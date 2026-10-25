@@ -39,7 +39,7 @@ impl DirectorRepo {
 }
 
 /// Appended to every fixture `roadmap.toml`: these tests drive the
-/// director's own posts and send-backs, so foremen (spec §17) are off
+/// director's own posts and send-backs, so foremen are off
 /// unless a test turns them on.
 pub const NO_FOREMEN: &str = "\n[player]\nruns = \"parallel\"\nforeman_cmd = \"\"\n";
 
@@ -85,8 +85,8 @@ pub fn write_file(repo: &Path, rel: &str, content: &str) {
 }
 
 /// `git add --sparse -A && git commit -m <msg>`, returning the new commit's
-/// SHA. `--sparse` stages a file outside a worker's sparse tree too (spec
-/// §21), as a misbehaving worker would; absent files stay as they are.
+/// SHA. `--sparse` stages a file outside a worker's sparse tree too, as a
+/// misbehaving worker would; absent files stay as they are.
 pub fn commit(repo: &Path, msg: &str) -> String {
     let git = Git::new(repo);
     git.run(&["add", "--sparse", "-A"]).expect("git add");
@@ -224,7 +224,7 @@ pub fn worker_commit(hub_path: &Path, task_name: &str, rel: &str, content: &str,
 }
 
 /// Same as `worker_commit`, for an empty marker commit — the worker's
-/// only other legitimate commit shape (spec §7's `block:`).
+/// only other legitimate commit shape (`block:`).
 pub fn worker_empty_commit(hub_path: &Path, task_name: &str, msg: &str) -> String {
     let clone_dir = worker_clone(hub_path, task_name);
     let sha = commit_empty(clone_dir.path(), msg);

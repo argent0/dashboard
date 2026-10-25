@@ -160,8 +160,8 @@ fn ensure_identity(dir: &Path) {
 /// Writes every `(rel, content)` pair into `task name`'s clone and commits them
 /// together — simulating the worker's own commit, made directly in the
 /// clone the player created (`paths::worker_clone`), never pushed
-/// anywhere: the player fetches from this clone itself (spec's "provenance
-/// by fetch source").
+/// anywhere: the player fetches from this clone itself (provenance by
+/// fetch source).
 fn commit_multi_in_clone(
     repo: &DirectorRepo,
     task_name: &str,

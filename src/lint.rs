@@ -1,4 +1,4 @@
-// The consumer contract checks (architect-v3.md, "Contracts"), language-aware
+// The consumer contract checks, language-aware
 // through tree-sitter rather than a toolchain: a consumer must match every
 // constructor of an API exhaustively, with no wildcard, and must not reach
 // into a T through the generated wire helpers. The same holds for each of
@@ -118,7 +118,7 @@ fn wildcards_over(lang: &str, language: Language, src: &[u8], en: &str, variants
 const TUNNEL: &str = "serialized structure crosses the API as a string: declare it as constructors, Ts or an element";
 
 /// Serialized structure handed to an API as a string, or a T's text parsed
-/// back into structure (architect-v3.md, "No tunnels"): a `::new(` whose
+/// back into structure: a `::new(` whose
 /// argument serializes (`serde_json::to_string`, `json!`), a `serde_json::
 /// from_str`/`from_value` of a `.to_string()`; `JSON.stringify` inside a
 /// `new T(` and `JSON.parse(String(t))` in TypeScript; `encodeToString` into

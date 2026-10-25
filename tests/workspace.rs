@@ -1,4 +1,4 @@
-// The task workspace's git ground (spec §21): a worker's worktree is a
+// The task workspace's git ground: a worker's worktree is a
 // non-cone sparse checkout of the task branch, and `queue::snapshot` of
 // such a tree keeps every absent file at its `HEAD` content while staging
 // only paths inside the patterns.
