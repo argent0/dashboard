@@ -31,9 +31,9 @@ the worker, a scope strike. -/
 def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
   if rev = "out" then some (.writtenByNobody r [.other ["out"]]) else none
 
-/-- Every revision carries the job certification of a passing run on the
-empty run set. -/
-def certification (rev : Revision) : Option TestRunner.JobCertification :=
+/-- Every revision carries a player-minted job certification of a passing
+run on the empty check list (the job's `runSet` in these examples). -/
+def certification (rev : Revision) : Option Worker.JobCertification :=
   some ⟨rev, []⟩
 
 def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns, fun _ => [], certification⟩

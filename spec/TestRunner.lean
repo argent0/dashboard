@@ -2,30 +2,24 @@ import Agents.Machine
 import Data.Timely
 
 /-!
-# The test runner: a machine that runs the suite and reports evidence
+# The test runner: a machine that runs checks and reports evidence
 
-The one component that runs tests. Its own process; the player and every role
-are its clients. A client asks for one run on one commit; the runner answers
-with a `Timely CheckResult`. Wall-clock duration chooses the arm on a step and
+The one component that runs tests. Its own process. A sole client — the
+player — asks for one run on one commit; the runner answers with a
+`Timely CheckResult`. Wall-clock duration chooses the arm on a step and
 is absent from the value. Memory (`μ`) is the runner's alone.
+
+Job certification (minting a pass token into the hub oracle) lives on the
+worker→player→hub admission path, not here.
 
 ## Jargon
 
-- client: the player or an agent in one role, asking for a run.
 - request: one run on one commit, total or partial.
 - memory: the runner's private state across requests, `μ`.
-- job certification: a pass-by-construction token that a job's run set passed
-  on a revision, `JobCertification`.
 
 -/
 namespace TestRunner
 open Kernel
-
-/-- Who asks for a run: the player, or an agent in one role. -/
-inductive Client
-  | player
-  | role (r : Role)
-  deriving Repr, DecidableEq
 
 /-- A total suite run: every check of the suite at `rev`, as one unit. -/
 structure TotalRun where
@@ -38,7 +32,7 @@ structure PartialRun where
   checks : List String
   deriving Repr, DecidableEq
 
-/-- One run a client asks for. -/
+/-- One run the player asks for. -/
 inductive Request
   | total (r : TotalRun)
   | part (r : PartialRun)
@@ -68,26 +62,13 @@ inductive CheckResult
   | failed (failing : List String)
   deriving Repr, DecidableEq
 
-/-- Pass-by-construction: `runSet` passed on `rev`. -/
-structure JobCertification where
-  rev : Revision
-  runSet : List String
-  deriving Repr, DecidableEq
-
-/-- Always `.timely .passed`. -/
-def JobCertification.result (_c : JobCertification) : Timely CheckResult :=
-  .timely .passed
-
-/-- The run a certification answers: the partial run of `runSet` on `rev`. -/
-def JobCertification.request (c : JobCertification) : Request := .part ⟨c.rev, c.runSet⟩
-
 /-- The runner's live states, over its memory `μ`. -/
 inductive Live (μ : Type)
   /-- Waiting for a request. -/
   | idle (m : μ)
   /-- Running request `q`. -/
   | running (m : μ) (q : Request)
-  /-- Ready for the client: `Timely CheckResult` (`timeout` | `timely`). -/
+  /-- Ready for the player: `Timely CheckResult` (`timeout` | `timely`). -/
   | answered (m : μ) (q : Request) (r : Timely CheckResult)
 
 /-- The runner's ends: it has none; it serves for as long as it runs. -/
@@ -98,7 +79,7 @@ abbrev State (μ : Type) := At (Live μ) End
 /-- The runner's legal transitions, under limits `l`. From `running`, one step
 answers: timeout, pass, or fail. Duration `ms` is local to `pass` and `fail`. -/
 inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
-  /-- A client asks for run `q`. -/
+  /-- The player asks for run `q`. -/
   | ask {m} (q : Request) : Step l (.idle m) (.live (.running m q))
   /-- The run hit its limit: timeout. -/
   | overrun {m q} : Step l (.running m q) (.live (.answered m q .timeout))
@@ -108,7 +89,7 @@ inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
   /-- The run finished in `ms`, within its limit; `failing` is non-empty. -/
   | fail {m q} (ms : Nat) (h : ms ≤ l.of q) (failing : List String) (hf : failing ≠ []) :
       Step l (.running m q) (.live (.answered m q (.timely (.failed failing))))
-  /-- The client has the answer; the runner keeps what it chooses, `m'`. -/
+  /-- The player has the answer; the runner keeps what it chooses, `m'`. -/
   | done {m q a} (m' : μ) : Step l (.answered m q a) (.live (.idle m'))
 
 /-- The states where the runner acts: it is running a request. -/
@@ -134,7 +115,7 @@ def map : Map where
     pass : running ⟶ answered,
     fail : running ⟶ answered,
     done : answered ⟶ idle]
-  peers := ["player", "architect", "planner", "foreman", "worker"]
+  peers := ["player"]
 
 /-- The runner as a machine, under limits `l`, with memory `μ`. -/
 abbrev machine (l : Limits) (μ : Type) : Machine where

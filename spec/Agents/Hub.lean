@@ -126,7 +126,7 @@ structure Oracles where
   archOk : Revision → Except Staged.Rejection Unit
   owns : Role → Revision → Option Staged.Trespass
   runSet : Revision → List String := fun _ => []
-  certification : Revision → Option TestRunner.JobCertification := fun _ => none
+  certification : Revision → Option Worker.JobCertification := fun _ => none
 
 /-- The hub's limits; `strikes` is the roadmap's `[limits.strikes]`. Open:
 `continues`, `conflicts`, `proposals` and `needs` have no roadmap key yet. -/
@@ -177,7 +177,7 @@ def Hub.project {Legal : Log → Push → Type} {V : Type} (v : Log → V) (R : 
 
 /-- The worker's move a foreman ask answers. -/
 def _root_.Foreman.Ask.held : Foreman.Ask → Worker.Move
-  | .review _ sub => .submit sub
+  | .review _ _ => .submit
   | .contest _ t w => .contest t w
 
 /-- A task's work on the hub: the worker's job, and the round of the
@@ -222,7 +222,7 @@ inductive Phase
   | asking (w : Work) (k : Foreman.Ask)
   /-- The planner decides on the recommendation for `sub`; `tip` is what
   an accept lands: `sub`'s revision, or the trim on it. -/
-  | deciding (w : Work) (trim : List String) (tip : Revision) (sub : TestRunner.JobCertification)
+  | deciding (w : Work) (trim : List String) (tip : Revision) (sub : Worker.JobCertification)
   /-- The planner decides on the foreman's doubt. -/
   | doubting (a : Foreman.Assignment) (why : String) (held : Held)
   /-- Stopped for `cause`; `worker` tells whether a worker was there. -/
@@ -230,7 +230,7 @@ inductive Phase
   /-- The planner resolves a conflict on `paths`: merging `tip` onto
   `onto`, the `main` it was recorded against. The worker waits
   on `sub`. -/
-  | resolving (w : Work) (paths : List String) (sub : TestRunner.JobCertification)
+  | resolving (w : Work) (paths : List String) (sub : Worker.JobCertification)
       (tip onto : Revision)
   /-- On `main`. An end. -/
   | landed (p : Plan)
@@ -407,7 +407,7 @@ a conflict recorded against `m`. The broken run set is a strike when `main`
 held still since the work's base, and free when `main` brought it in.
 
 Open: a broken landing strikes `suite` here, `accept`. -/
-def land (s : Spent) (m : Revision) (w : Work) (sub : TestRunner.JobCertification)
+def land (s : Spent) (m : Revision) (w : Work) (sub : Worker.JobCertification)
     (tip : Revision) : Phase :=
   match o.merge m tip with
   | .onto m' =>
@@ -539,8 +539,8 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   | post {p h s m hd} (rev : Revision) : Allowed (.posting p h) s m hd ⟨.foreman, rev, .post⟩
   | postUnsure {p h s m hd} (rev : Revision) (why : String) :
       Allowed (.posting p h) s m hd ⟨.foreman, rev, .unsure why⟩
-  /-- The submission carries its job certification: on the work's own
-  revision, and on the job's run set. -/
+  /-- The tip is admitted when the player has minted a matching job
+  certification into the oracle: on this revision, on the job's checks. -/
   | submit {w s m hd c} (rev : Revision) (hc : o.certification rev = some c) (hr : c.rev = rev)
       (hs : c.runSet = w.job.runSet) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
   | contest {w s m hd} (rev : Revision) (t why : String) :

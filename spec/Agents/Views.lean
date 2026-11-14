@@ -22,7 +22,7 @@ def Phase.worker (s : Spent) : Phase → Option Worker.State
   | .posting _ (some (w, m)) | .doubting _ _ (some (w, m)) => some (.awaiting w.job s.rounds m)
   | .serving w => some (.build w.job s.rounds)
   | .asking w k => some (.awaiting w.job s.rounds k.held)
-  | .deciding w _ _ sub | .resolving w _ sub _ _ => some (.submit w.job s.rounds sub)
+  | .deciding w _ _ _ | .resolving w _ _ _ _ => some (.submit w.job s.rounds)
   | .stopping _ _ c true => some (.dropped c)
   | .landed _ => some .accepted
   | .dropped _ _ _ (some c) => some (.dropped c)
@@ -105,11 +105,11 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
   | @submit w s m hd c rev hc _ hs =>
     simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
-    · exact .inl (Worker.submitThen c hs .stay)
+    · exact .inl (Steps.one .submit)
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
-      · exact .inl (Worker.submitThen c hs (.one (.submitAnswer (.refused r (left lim s r)))))
-      · exact .inl (Worker.submitThen c hs (.one (.submitAnswer (.dropped (.strikes r)))))
+      · exact .inl (Steps.two .submit (.submitAnswer (.refused r (left lim s r))))
+      · exact .inl (Steps.two .submit (.submitAnswer (.dropped (.strikes r))))
   | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds

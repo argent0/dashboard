@@ -1,5 +1,5 @@
 import Agents.Machine
-import TestRunner
+import Agents.Worker
 
 /-!
 The foreman's work. One foreman per task. It starts with something to do,
@@ -11,7 +11,7 @@ It writes within its scope alone (`inBounds`).
 -/
 namespace Foreman
 open Kernel Dashboard
-open TestRunner (JobCertification)
+open Worker (JobCertification)
 
 /-- What the foreman is handed: the plan of its task, and the round the
 hub is in when it hands it. -/
@@ -21,8 +21,8 @@ structure Assignment where
 
 /-- What the hub asks of the foreman after the post. -/
 inductive Ask
-  /-- Review the submission `sub`, made in round `round`: the work and its
-  job certification. -/
+  /-- Review the submission `sub`, made in round `round`: the tip and the
+  job certification the player minted into the hub oracle. -/
   | review (round : Nat) (sub : JobCertification)
   /-- The worker contests `test` in round `round`. -/
   | contest (round : Nat) (test why : String)
