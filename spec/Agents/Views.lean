@@ -115,7 +115,6 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inl (Steps.one (.contest t why))
     · exact .inl (Steps.two (.contest t why) (.contestAnswer (.dropped .contestRounds)))
-  | block rev why => exact .inl (Steps.two (.block why) (.blockAnswer (.dropped .blocked)))
   | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
@@ -195,7 +194,6 @@ def foremanPart (h : Allowed lim o ph s m hd p) :
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inl (Steps.one (.asked (.contest s.rounds t why)))
     · exact .inr ⟨rfl⟩
-  | block => exact .inr ⟨rfl⟩
   | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
@@ -272,7 +270,6 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd p) :
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inr ⟨rfl⟩
     · exact .inl (Steps.one (.report (.stopped .contestRounds) rfl))
-  | block rev why => exact .inl (Steps.one (.report (.stopped .blocked) rfl))
   | @sendBack w n sub s m hd note =>
     simp only [Status.next, Phase.next]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only

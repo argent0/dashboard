@@ -86,7 +86,6 @@ inductive Commit
   -- the worker's
   | submit
   | contest (test why : String)
-  | block (why : String)
   deriving Repr, DecidableEq
 
 def Commit.author : Commit → Role
@@ -94,7 +93,7 @@ def Commit.author : Commit → Role
   | .drop _ => .planner
   | .propose | .decline _ => .architect
   | .post | .unsure _ | .sendBack | .recommend _ | .reply => .foreman
-  | .submit | .contest .. | .block _ => .worker
+  | .submit | .contest .. => .worker
 
 /-- A commit as it reaches the hub: pushed by `role`, on a ref of its own
 as the git commit `rev`. -/
@@ -336,7 +335,7 @@ def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
     | none => if o.failing rev = [] then some (.counterevidence .runSetFails .passes) else none
   | .reply => (o.owns .foreman rev).map .trespass
   | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
-  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
+  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. => none
 
 /-- The strike the hub counts for commit `c` at `rev`, if refused: its rejection's cost (`Staged.Rejection.kernelStrike?`). The four
 commits that run `confine` and `weigh` are the ones refused. -/
@@ -345,7 +344,7 @@ def Commit.refusal (rev : Revision) (c : Commit) : Option Reason :=
   | .post | .submit | .sendBack | .reply =>
     (c.rejection o rev).bind Staged.Rejection.kernelStrike?
   | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
-  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
+  | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. => none
 
 /-- Every rejection the hub finds costs a strike it counts: the
 stages lose no refusal on the way to `Kernel.Reason`. -/
@@ -389,7 +388,7 @@ def Spent.spend (s : Spent) (ph : Phase) (m : Revision) (p : Push) : Spent :=
   | .continue _ => { s with continues := s.continues + 1 }
   | .accept | .resolve => s.land o (ph.base m) m (ph.landing p.rev)
   | .plan _ | .abandon _ | .trim | .drop _ | .decline _ | .post | .unsure _ | .recommend _
-  | .reply | .submit | .block _ => s
+  | .reply | .submit => s
 
 /-- What a push spends at phase `ph`, at `main` `m`: a strike if
 refused. -/
@@ -448,7 +447,6 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
   | .serving w, .contest t why =>
     if s.contests + 1 ≤ lim.contestRounds then .asking w (.contest s.rounds t why)
     else w.stop .contestRounds
-  | .serving w, .block _ => w.stop .blocked
   | .serving w, _ => .serving w
   | .asking w (.review n sub), .sendBack => match Commit.refusal o p.rev .sendBack with
     | some r => strike lim s r (.asking w (.review n sub)) (w.stop (.strikes r))
@@ -500,7 +498,7 @@ def Push.main? (ph : Phase) (m : Revision) (p : Push) : Option Revision :=
     | .onto m' => if o.failing m' = [] then some m' else none
     | .conflict _ => none
   | .plan _ | .trim | .continue _ | .drop _ | .post | .unsure _ | .sendBack | .recommend _
-  | .reply | .submit | .contest .. | .block _ => none
+  | .reply | .submit | .contest .. => none
 
 /-- Whether the hub takes push `p` onto the goal's branch: a refused commit
 and a refused design go to the rejected ledger instead. -/
@@ -547,8 +545,6 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
       (hs : c.runSet = w.job.runSet) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
   | contest {w s m hd} (rev : Revision) (t why : String) :
       Allowed (.serving w) s m hd ⟨.worker, rev, .contest t why⟩
-  | block {w s m hd} (rev : Revision) (why : String) :
-      Allowed (.serving w) s m hd ⟨.worker, rev, .block why⟩
   | sendBack {w n sub s m hd} (rev : Revision) :
       Allowed (.asking w (.review n sub)) s m hd ⟨.foreman, rev, .sendBack⟩
   | recommend {w n sub s m hd} (rev : Revision) (t : List String) :
@@ -603,7 +599,7 @@ def Phase.move {s m hd} : (ph : Phase) → ph.final = false →
   | .toPlan, _ => ⟨_, .abandon "" ""⟩
   | .designing _, _ => ⟨_, .decline "" ""⟩
   | .posting .., _ => ⟨_, .postUnsure "" ""⟩
-  | .serving _, _ => ⟨_, .block "" ""⟩
+  | .serving _, _ => ⟨_, .contest "" "" ""⟩
   | .asking .., _ => ⟨_, .askUnsure "" ""⟩
   | .deciding .., _ => ⟨_, .accept ""⟩
   | .doubting .., _ => ⟨_, .drop "" "" rfl⟩

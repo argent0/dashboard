@@ -43,8 +43,8 @@ structure Job where
 inductive Move
   /-- The work, for review, with its certification. -/
   | submit (c : JobCertification)
+  /-- Raise check `test` to the foreman, because `why`. -/
   | contest (test why : String)
-  | block (why : String)
 
 /-- The hub's possible replies to each move. -/
 inductive Reply : Move → Type
@@ -75,14 +75,11 @@ inductive Live
   | submit (j : Job) (round : Nat) (c : JobCertification)
   /-- Contested check `test`, because `why`; the hub's reply is due. -/
   | contest (j : Job) (round : Nat) (test why : String)
-  /-- Blocked, because `why`; the hub's reply is due. -/
-  | block (j : Job) (round : Nat) (why : String)
 
 /-- The live state that awaits the reply to move `m`. -/
 def Live.awaiting (j : Job) (n : Nat) : Move → Live
   | .submit c => .submit j n c
   | .contest t w => .contest j n t w
-  | .block w => .block j n w
 
 /-- The worker's ends. -/
 inductive End
@@ -103,8 +100,6 @@ abbrev State := At Live End
   .live (.submit j round c)
 @[match_pattern] abbrev State.contest (j : Job) (round : Nat) (test why : String) : State :=
   .live (.contest j round test why)
-@[match_pattern] abbrev State.block (j : Job) (round : Nat) (why : String) : State :=
-  .live (.block j round why)
 abbrev State.awaiting (j : Job) (round : Nat) (m : Move) : State := .live (.awaiting j round m)
 @[match_pattern] abbrev State.accepted : State := .done .accepted
 @[match_pattern] abbrev State.dropped (c : Cause) : State := .done (.dropped c)
@@ -138,26 +133,21 @@ inductive Step : Live → State → Type
       Step (.certify j n rev) .nonCertified
   /-- Contest check `test`, because `why`. -/
   | contest {j n} (test why : String) : Step (.build j n) (.contest j n test why)
-  /-- Block, because `why`. -/
-  | block {j n} (why : String) : Step (.build j n) (.block j n why)
   /-- The review's outcome: a revision request, the acceptance, or the drop. -/
   | submitAnswer {j n c} (r : Reply (.submit c)) : Step (.submit j n c) (after j n _ r)
   /-- The hub's reply to the contest. -/
   | contestAnswer {j n t w} (r : Reply (.contest t w)) :
       Step (.contest j n t w) (after j n _ r)
-  /-- The hub's reply to the block. -/
-  | blockAnswer {j n w} (r : Reply (.block w)) : Step (.block j n w) (after j n _ r)
 
 /-- The hub's reply `r` to move `m`, from the state that awaits it. -/
 def Step.reply {j n} : {m : Move} → (r : Reply m) → Step (.awaiting j n m) (after j n m r)
   | .submit _, r => .submitAnswer r
   | .contest .., r => .contestAnswer r
-  | .block _, r => .blockAnswer r
 
 /-- The states where the worker acts. -/
 def Live.acts : Live → Bool
   | .build .. => true
-  | .certify .. | .submit .. | .contest .. | .block .. => false
+  | .certify .. | .submit .. | .contest .. => false
 
 /-- The worker awaits each move's reply without acting. -/
 @[simp] theorem Live.awaiting_acts (j : Job) (n : Nat) (m : Move) :
@@ -166,7 +156,7 @@ def Live.acts : Live → Bool
 
 def Live.isStart : Live → Bool
   | .build _ 0 => true
-  | .build _ (_ + 1) | .certify .. | .submit .. | .contest .. | .block .. => false
+  | .build _ (_ + 1) | .certify .. | .submit .. | .contest .. => false
 
 /-- A submission follows a certification: the one step into `submit` with
 certification `c` is `certified`, from `certify` on `c.rev`, and `c` is
@@ -175,8 +165,8 @@ theorem submit_certified (st : Step s t) (h : t = .submit j n c) :
     s = .certify j n c.rev ∧ c.runSet = j.runSet := by
   cases st with
   | certified => cases h; exact ⟨rfl, rfl⟩
-  | certify | nonCertified | contest | block => cases h
-  | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [after] at h
+  | certify | nonCertified | contest => cases h
+  | submitAnswer r | contestAnswer r => cases r <;> simp [after] at h
 
 /-- While it waits on a submission, the worker's only step is the hub's
 reply. -/
@@ -199,12 +189,10 @@ theorem merged_kept (j : Job) (n : Nat) (c : JobCertification) (main : Revision)
       .build { j with base := main, failing := fl } n := rfl
 
 def Live.round : Live → Nat
-  | .build _ n | .certify _ n _ | .submit _ n _ | .contest _ n _ _
-  | .block _ n _ => n
+  | .build _ n | .certify _ n _ | .submit _ n _ | .contest _ n _ _ => n
 
 def Live.job : Live → Job
-  | .build j _ | .certify j _ _ | .submit j _ _ | .contest j _ _ _
-  | .block j _ _ => j
+  | .build j _ | .certify j _ _ | .submit j _ _ | .contest j _ _ _ => j
 
 def State.round : State → Nat
   | .live s => s.round
@@ -215,7 +203,7 @@ def State.job? : State → Option Job
   | .done _ => none
 
 /-- The worker's map: it builds; it submits through a certification, or
-contests, or blocks; it awaits the hub's reply; and it ends. -/
+contests; it awaits the hub's reply; and it ends. -/
 def map : Map where
   name := "worker"
   live := ``Live
@@ -228,10 +216,8 @@ def map : Map where
     certified : certify ⟶ submit,
     nonCertified : certify ⟶ nonCertified,
     contest : build ⟶ contest,
-    block : build ⟶ block,
     submitAnswer : submit ⟶ build | accepted | dropped,
-    contestAnswer : contest ⟶ build | dropped,
-    blockAnswer : block ⟶ build | dropped]
+    contestAnswer : contest ⟶ build | dropped]
   peers := ["hub", "test runner"]
 
 /-- The worker as a machine. -/
@@ -247,9 +233,9 @@ abbrev machine : Machine where
   map := map
   sound st := by
     cases st with
-    | certify | certified | nonCertified | contest | block =>
+    | certify | certified | nonCertified | contest =>
       simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
-    | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
+    | submitAnswer r | contestAnswer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
   startSound s h := by
     cases s with
     | build _ n => cases n <;> simp_all [Live.isStart, map, Live.ctorIdx]
@@ -268,9 +254,9 @@ def submitThen {j : Job} {n : Nat} {t : State} (c : JobCertification)
 /-- The round never goes back from one live state to the next. -/
 theorem step_round (st : Step s t) : ∀ u, t = .live u → s.round ≤ u.round := by
   cases st with
-  | certify | certified | contest | block => intro u h; cases h; exact Nat.le_refl _
+  | certify | certified | contest => intro u h; cases h; exact Nat.le_refl _
   | nonCertified => intro u h; cases h
-  | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
+  | submitAnswer r | contestAnswer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
 
 /-- Along a run that ends live, the round never goes back. -/
 theorem run_round (r : machine.Run s t) : ∀ u, t = .live u → State.round s ≤ u.round := by

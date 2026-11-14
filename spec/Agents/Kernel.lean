@@ -61,7 +61,6 @@ inductive Cause
   | contestRounds
   /-- A merge conflict would pass the conflicts allowed. -/
   | conflicts
-  | blocked
   /-- Dropped by the planner. -/
   | retired
   deriving Repr, DecidableEq, Inhabited

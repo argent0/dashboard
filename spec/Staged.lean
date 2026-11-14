@@ -50,7 +50,7 @@ of their own. The failures the stages give sit one level lower, in
   send back, trim, accept, resolve, retire, … `HubLog.Commit` lists them.
   "Commit" stays the word for a git commit.
 - marker: an empty commit whose subject starts with a transition's name
-  (`block: …`, `accept: …`).
+  (`contest: …`, `accept: …`).
 - phase: where the task stands on the hub (`HubLog.Phase`); it names whose
   turn it is and which transitions it takes.
 - writer: a role that may change a path on a branch. `writers` is the one
@@ -175,7 +175,6 @@ where
     let touches (p : Spec.Path → Bool) := w.changed.any p
     if w.changed.isEmpty then
       match w.sender.role, marker w.tip with
-      | .worker, "block" => .ok (.block s)
       | .worker, "contest" => .ok (.contest s (body w.tip))
       | .foreman, "unsure" => .ok (.unsure s)
       | .foreman, "recommend" =>
@@ -230,7 +229,7 @@ def phaseTakes : HubLog.Phase → Transition → Bool
   | .toPlan, .ask _ | .toPlan, .plan _ | .toPlan, .abandon _ => true
   | .designing _, .propose | .designing _, .decline _ => true
   | .posting .., .unsure _ => true
-  | .serving _, .submit | .serving _, .contest .. | .serving _, .block _ => true
+  | .serving _, .submit | .serving _, .contest .. => true
   | .asking _ (.review ..), .sendBack | .asking _ (.review ..), .recommend _ => true
   | .asking _ (.contest ..), .reply | .asking .., .unsure _ => true
   | .doubting .., .continue _ => true
@@ -602,14 +601,10 @@ def facts (extendsHub alreadyInHub : Bool) (merges : List Revision) : GitFacts :
 def emptyCommit (role : Role) (message : String) : NewWork :=
   ⟨⟨role, .task "alpha"⟩, "t0", { id := "t1", author := .agent role, message }, []⟩
 
-#guard match recognize (emptyCommit .worker "block: stuck") with
-  | .ok ⟨_, .block _⟩ => true | _ => false
 #guard match recognize (emptyCommit .worker "contest: alpha_parses") with
   | .ok ⟨_, .contest "alpha_parses" _⟩ => true | _ => false
 #guard match recognize (emptyCommit .worker "contest: alpha_parses\n\nthe spec says so") with
   | .ok ⟨_, .contest "alpha_parses" "the spec says so"⟩ => true | _ => false
-#guard match recognize (emptyCommit .worker "block: stuck") with
-  | .ok ⟨_, .block "stuck"⟩ => true | _ => false
 -- The markers on `main` (the planner's question, the architect's decline)
 -- and the foreman's recommendation, whose body names the checks to drop.
 #guard match recognize (emptyCommit .planner "ask: an api") with
