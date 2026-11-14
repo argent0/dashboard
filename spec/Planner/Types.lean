@@ -66,8 +66,8 @@ structure Limits where
   strikes : StrikeLimits := {}
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[test_time]`: the test runner's ambient limit (`TestRunner.Limits`), in
-seconds; 0 is off. -/
+/-- `[test_time]`: wall-clock budget the dirty test oracle uses when producing
+a `Timely CheckResult`, in seconds; 0 is off. Outside the runner machine. -/
 structure TestTime where
   seconds : Nat := 0
   deriving Repr, DecidableEq, Inhabited

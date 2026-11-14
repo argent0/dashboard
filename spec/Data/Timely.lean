@@ -5,8 +5,8 @@
 (`timeout`), or a value of type `α` arrived in time (`timely`). Same shape
 as `Option`, with a named empty arm for a missed limit.
 
-Wall-clock samples stay out of this type: duration is how a process *chooses*
-an arm, not part of the value.
+Wall-clock samples stay out of this type: a dirty oracle under load chooses
+the arm; the value carries only the judgment.
 -/
 
 /-- A value that arrived in time, or a timeout. -/
