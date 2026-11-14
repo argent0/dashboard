@@ -6,9 +6,8 @@ import Data.Timely
 
 The one component that runs tests. Its own process; the player and every role
 are its clients. A client asks for one run on one commit; the runner answers
-with evidence, in two questions asked in order: in time?, then pass or fail.
-Wall-clock duration chooses the arm on a step and is absent from the value.
-Memory (`μ`) is the runner's alone.
+with a `Timely CheckResult`. Wall-clock duration chooses the arm on a step and
+is absent from the value. Memory (`μ`) is the runner's alone.
 
 ## Jargon
 
@@ -88,8 +87,6 @@ inductive Live (μ : Type)
   | idle (m : μ)
   /-- Running request `q`. -/
   | running (m : μ) (q : Request)
-  /-- `q` finished within its limit; pass or fail is next. -/
-  | completed (m : μ) (q : Request)
   /-- Ready for the client: `Timely CheckResult` (`timeout` | `timely`). -/
   | answered (m : μ) (q : Request) (r : Timely CheckResult)
 
@@ -98,49 +95,44 @@ inductive End
 
 abbrev State (μ : Type) := At (Live μ) End
 
-/-- The runner's legal transitions, under limits `l`. The order of the two
-questions is the order of the states: `pass` and `fail` leave `completed`
-alone, and only `complete` reaches it, within the limit. Duration `ms` is
-local to `complete`'s premise. -/
+/-- The runner's legal transitions, under limits `l`. From `running`, one step
+answers: timeout, pass, or fail. Duration `ms` is local to `pass` and `fail`. -/
 inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
   /-- A client asks for run `q`. -/
   | ask {m} (q : Request) : Step l (.idle m) (.live (.running m q))
   /-- The run hit its limit: timeout. -/
   | overrun {m q} : Step l (.running m q) (.live (.answered m q .timeout))
-  /-- The run finished in `ms`, within its limit. -/
-  | complete {m q} (ms : Nat) (h : ms ≤ l.of q) :
-      Step l (.running m q) (.live (.completed m q))
-  | pass {m q} : Step l (.completed m q) (.live (.answered m q (.timely .passed)))
-  /-- Some checks failed: `failing`, at least one. -/
-  | fail {m q} (failing : List String) (h : failing ≠ []) :
-      Step l (.completed m q) (.live (.answered m q (.timely (.failed failing))))
+  /-- The run finished in `ms`, within its limit, and passed. -/
+  | pass {m q} (ms : Nat) (h : ms ≤ l.of q) :
+      Step l (.running m q) (.live (.answered m q (.timely .passed)))
+  /-- The run finished in `ms`, within its limit; `failing` is non-empty. -/
+  | fail {m q} (ms : Nat) (h : ms ≤ l.of q) (failing : List String) (hf : failing ≠ []) :
+      Step l (.running m q) (.live (.answered m q (.timely (.failed failing))))
   /-- The client has the answer; the runner keeps what it chooses, `m'`. -/
   | done {m q a} (m' : μ) : Step l (.answered m q a) (.live (.idle m'))
 
-/-- The states where the runner acts: it runs, then weighs what ran. -/
+/-- The states where the runner acts: it is running a request. -/
 def Live.acts {μ : Type} : Live μ → Bool
-  | .running .. | .completed .. => true
+  | .running .. => true
   | .idle _ | .answered .. => false
 
 def Live.isStart {μ : Type} : Live μ → Bool
   | .idle _ => true
-  | .running .. | .completed .. | .answered .. => false
+  | .running .. | .answered .. => false
 
-/-- The runner's map: a cycle from waiting, through the two questions, to
-waiting. -/
+/-- The runner's map: wait, run, answer, wait. -/
 def map : Map where
   name := "test runner"
   live := ``Live
   ends := ``End
   step := ``Step
   starts := modes% Live [idle]
-  actors := modes% Live [running, completed]
+  actors := modes% Live [running]
   edges := edges% Live End Step [
     ask : idle ⟶ running,
     overrun : running ⟶ answered,
-    complete : running ⟶ completed,
-    pass : completed ⟶ answered,
-    fail : completed ⟶ answered,
+    pass : running ⟶ answered,
+    fail : running ⟶ answered,
     done : answered ⟶ idle]
   peers := ["player", "architect", "planner", "foreman", "worker"]
 
@@ -167,21 +159,14 @@ theorem idle_steps {m : μ} {t : State μ} (st : Step l (.idle m) t) :
   cases st with
   | ask q => exact ⟨q, rfl⟩
 
-/-- A run goes one of two ways: timeout, or completed within its limit. -/
+/-- A run answers in one step: timeout, or a timely `CheckResult` under the limit. -/
 theorem running_steps {m : μ} {q : Request} {t : State μ} (st : Step l (.running m q) t) :
     t = .live (.answered m q .timeout) ∨
-      ∃ ms, ms ≤ l.of q ∧ t = .live (.completed m q) := by
+      ∃ ms cr, ms ≤ l.of q ∧ t = .live (.answered m q (.timely cr)) := by
   cases st with
   | overrun => exact .inl rfl
-  | complete ms h => exact .inr ⟨ms, h, rfl⟩
-
-/-- A completed run is answered timely: a `CheckResult` under `timely`. -/
-theorem completed_timely {m m' : μ} {q q' : Request} {r : Timely CheckResult}
-    (st : Step l (.completed m q) (.live (.answered m' q' r))) :
-    ∃ cr, r = .timely cr := by
-  cases st with
-  | pass => exact ⟨_, rfl⟩
-  | fail f _ => exact ⟨_, rfl⟩
+  | pass ms h => exact .inr ⟨ms, .passed, h, rfl⟩
+  | fail ms h f _ => exact .inr ⟨ms, .failed f, h, rfl⟩
 
 /-- An answered request's only step is back to waiting. -/
 theorem answered_steps {m : μ} {q : Request} {r : Timely CheckResult} {t : State μ}
@@ -207,8 +192,7 @@ def alphaChecks : Request := .part { rev := "t9", checks := ["alpha-check"] }
 def failedOnce : Served limits () () where
   request := alphaChecks
   result := .timely (.failed ["alpha-check"])
-  toAnswer := .next (.ask _) (.next (.complete 1200 (by decide))
-    (.one (.fail ["alpha-check"] (by decide))))
+  toAnswer := .two (.ask _) (.fail 1200 (by decide) ["alpha-check"] (by decide))
   back := .done ()
 
 /-- A total run hit its limit: timeout, with no check result. -/
