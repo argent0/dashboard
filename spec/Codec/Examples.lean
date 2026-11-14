@@ -123,7 +123,7 @@ def retire : Goal lim o retireLog :=
 
 -- A refused send-back -----------------------------------------------------------
 
-/-- The foreman's note `note` passes the run set: refused, a review strike,
+/-- The foreman's note `note` passes the checks: refused, a review strike,
 in the task's ledger after the submission. -/
 def sendBackLog : Log := honest [("note", .sendBack), ("sub", .submit), ("post", .post),
   ("plan", .plan p)]

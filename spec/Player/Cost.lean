@@ -22,13 +22,13 @@ inductive Reason
   | pins
   /-- A finish outside the task's scope. -/
   | scope
-  /-- A finish whose run set fails. -/
+  /-- A finish whose checks fail. -/
   | suite
   /-- An invalid plan or replan: bad task name, bad dependency, cycle. -/
   | plan
   /-- A post whose task check passes, or whose dependencies are unmet. -/
   | post
-  /-- A send-back whose run set still passes. -/
+  /-- A send-back whose checks still pass. -/
   | review
   /-- An accept or trim while the task is other than `tested`. -/
   | accept

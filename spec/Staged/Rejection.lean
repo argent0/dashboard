@@ -139,12 +139,12 @@ inductive Claim
   | nothing
   /-- A post: the task check fails, so work is left to do. -/
   | taskCheckFails
-  /-- A submission: the run set passes within its limit. -/
-  | runSetPasses
-  /-- A trim: the run set passes without the dropped checks. -/
-  | trimmedRunSetPasses
-  /-- A send-back: the run set fails on the new test. -/
-  | runSetFails
+  /-- A submission: the job's checks pass within their limit. -/
+  | checksPass
+  /-- A trim: the remaining checks pass without the dropped ones. -/
+  | trimmedChecksPass
+  /-- A send-back: the job's checks fail on the new test. -/
+  | checksFail
   /-- A spike's submission: every claim passes. -/
   | claimsHold
   deriving Repr, DecidableEq
@@ -214,9 +214,9 @@ def Rejection.cost : Rejection → Cost
   | .trespass (.writtenByOthers _ _) | .trespass (.writtenByNobody _ _) => .strike .ownership
   | .malformed (.architecture _) => .strike .ownership
   | .malformed (.tasks _) | .malformed (.nameTaken _) => .strike .plan
-  | .counterevidence c .passes => .strike (if c == .runSetFails then .review else .post)
+  | .counterevidence c .passes => .strike (if c == .checksFail then .review else .post)
   | .counterevidence c (.fails _) =>
-    .strike (if c == .trimmedRunSetPasses then .accept else .suite)
+    .strike (if c == .trimmedChecksPass then .accept else .suite)
   | .counterevidence _ (.mainFailsToo _) => .wait
   | .counterevidence _ .late => .strike .testsLate
   | .counterevidence _ (.claimFails _) => .strike .claims
@@ -260,10 +260,10 @@ def everyRejection : List Rejection :=
     .trespass (.writtenByOthers .worker []), .trespass (.writtenByNobody .worker []),
     .trespass (.writtenByOthers .foreman []), .trespass (.coversOtherModule "c"),
     .malformed (.architecture ""), .malformed (.tasks ""), .malformed (.nameTaken "a"),
-    .counterevidence .taskCheckFails .passes, .counterevidence .runSetFails .passes,
-    .counterevidence .runSetPasses (.fails []), .counterevidence .trimmedRunSetPasses (.fails []),
-    .counterevidence .runSetPasses (.mainFailsToo []),
-    .counterevidence .runSetPasses .late,
+    .counterevidence .taskCheckFails .passes, .counterevidence .checksFail .passes,
+    .counterevidence .checksPass (.fails []), .counterevidence .trimmedChecksPass (.fails []),
+    .counterevidence .checksPass (.mainFailsToo []),
+    .counterevidence .checksPass .late,
     .counterevidence .claimsHold (.claimFails "c") ]
 
 -- Every `Spec.Reason` is some rejection's strike.
@@ -276,7 +276,7 @@ def everyRejection : List Rejection :=
 
 -- A misnamed task branch is a `plan` strike.
 example : (Rejection.misnamed (.taskName "Alpha")).cost = .strike .plan := rfl
-example : (Rejection.counterevidence .runSetFails .passes).cost = .strike .review := rfl
+example : (Rejection.counterevidence .checksFail .passes).cost = .strike .review := rfl
 example : (Rejection.counterevidence .taskCheckFails .passes).cost = .strike .post := rfl
 example : (Rejection.outOfTurn (.dependenciesOpen ["beta"])).cost = .strike .post := rfl
 -- A worker's trespass on another role's path is a `pins` strike; a

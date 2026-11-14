@@ -94,7 +94,7 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
       · exact .inl ⟨by simp [Machine.isStart, Worker.Live.isStart, ok.rounds rfl]⟩
-      · exact .inl (Steps.one (.reply (.restarted ⟨p, rev, m, o.failing rev, w.job.notes, o.runSet rev⟩)))
+      · exact .inl (Steps.one (.reply (.restarted ⟨p, rev, m, o.failing rev, w.job.notes, o.checks rev⟩)))
     · simp only [strike]
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩

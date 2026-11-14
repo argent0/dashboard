@@ -10,7 +10,7 @@ where each role ends, and where `main` stands.
 namespace HubLog.Example
 open Kernel
 
-/-- The run set fails `t` at the post, and `u` at the merge `m1`. -/
+/-- The job's checks fail `t` at the post, and `u` at the merge `m1`. -/
 def failing (rev : Revision) : List String :=
   if rev = "post" then ["t"] else if rev = "m1" then ["u"] else []
 
@@ -32,7 +32,7 @@ def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
   if rev = "out" then some (.writtenByNobody r [.other ["out"]]) else none
 
 /-- Every revision carries a player-minted job certification of a passing
-run on the empty check list (the job's `runSet` in these examples). -/
+run on the empty check list (the job's `checks` in these examples). -/
 def certification (rev : Revision) : Option Worker.JobCertification :=
   some ⟨rev, []⟩
 
@@ -65,9 +65,9 @@ example : (status lim o loopLog).main = "m2" := rfl
 /-- The task's branch is at the accept marker, the last push the hub took. -/
 example : (status lim o loopLog).head = "acc" := rfl
 
--- A merge that breaks the run set --------------------------------------------
+-- A merge that breaks the checks --------------------------------------------
 
-/-- The first landing, `m1`, breaks the run set: a suite strike, since
+/-- The first landing, `m1`, breaks the checks: a suite strike, since
 `main` held still, and the worker builds again on `main0`, against `u`, the
 check the merge broke; its next submission lands as `m2`. -/
 def brokenLog : Log :=
@@ -199,7 +199,7 @@ the log, and `d1` is refused, so the planner still designs.
     but is expected to have type
       Foreman.Step (Foreman.State.posted …) (Foreman.State.owing … (Foreman.Ask.review … "sub"))
 
-(iii) Planner: it lands while the merge breaks the run set.
+(iii) Planner: it lands while the merge breaks the checks.
 
     example : Planner.machine.Present
         (plannerView lim o g (brokenLog.drop 4)) (plannerView lim o g (brokenLog.drop 3)) :=

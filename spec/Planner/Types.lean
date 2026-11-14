@@ -117,7 +117,7 @@ structure Roadmap where
   deriving Repr, DecidableEq, Inhabited
 
 /-- What every task declares, whatever its kind. `components` names the modules
-and roots the task changes: its worker's scope and its run set.
+and roots the task changes: its worker's scope and its checks.
 `dependsOn` names tasks: a dependency's declaration lives on its own branch
 until it is accepted. `brief` is pasted into the foreman's prompt. -/
 structure Header where

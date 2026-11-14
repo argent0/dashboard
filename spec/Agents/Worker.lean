@@ -14,7 +14,7 @@ is accepted or dropped.
 
 ## Jargon
 
-- job checks: the checks the hub weighs a submission against, `Job.runSet`.
+- job checks: the checks the hub weighs a submission against, `Job.checks`.
 - testing: what the worker does while it builds; it lives inside `build`,
   with no state or step of its own.
 - submit: the worker's tip for review; admission needs the player's mint in
@@ -27,25 +27,25 @@ namespace Worker
 open Kernel
 
 /-- What the worker is handed. `base` is the `main` it builds on; `notes`
-are the foreman's notes and contest replies, oldest first; `runSet` is the
-checks the hub weighs its submission against. -/
+are the foreman's notes and contest replies, oldest first; `checks` names
+the list the hub weighs its submission against (`Request.checks`). -/
 structure Job where
   plan : Plan
   prompt : Revision
   base : Revision
   failing : List String
   notes : List Revision := []
-  runSet : List String := []
+  checks : List String := []
 
 /-- The request the player asks the test runner when minting a certification
 for this job on `rev`: the job's whole check list. -/
-def Job.run (j : Job) (rev : Revision) : TestRunner.Request := ⟨rev, j.runSet⟩
+def Job.run (j : Job) (rev : Revision) : TestRunner.Request := ⟨rev, j.checks⟩
 
-/-- Pass-by-construction: `runSet` passed on `rev`. The player mints this
+/-- Pass-by-construction: `checks` passed on `rev`. The player mints this
 into the hub oracle from a timely pass of `Job.run` on that tip. -/
 structure JobCertification where
   rev : Revision
-  runSet : List String
+  checks : List String
   deriving Repr, DecidableEq
 
 /-- Always `.timely .passed`. -/
@@ -54,13 +54,13 @@ def JobCertification.result (_c : JobCertification) : Timely TestRunner.CheckRes
 
 /-- The run a certification answers. -/
 def JobCertification.request (c : JobCertification) : TestRunner.Request :=
-  ⟨c.rev, c.runSet⟩
+  ⟨c.rev, c.checks⟩
 
 /-- Mint a certification from a timely pass of the job's checks on `rev`.
 Worker→player→hub admission only; the test runner never mints. -/
-def mint (rev : Revision) (runSet : List String)
+def mint (rev : Revision) (checks : List String)
     (_r : Timely TestRunner.CheckResult) (_h : _r = .timely .passed) : JobCertification :=
-  ⟨rev, runSet⟩
+  ⟨rev, checks⟩
 
 /-- A commit the worker makes: a request the hub answers. -/
 inductive Move

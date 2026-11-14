@@ -58,7 +58,7 @@ of their own. The failures the stages give sit one level lower, in
   paths are all its answers.
 - pins: files a worker keeps byte for byte. scope: files a worker
   may change.
-- run set: the checks a commit's components select.
+- checks: the check names a commit's components select.
 - task check: the checks a post adds; the post claims they fail.
 - landing: merging accepted work onto `main`.
 - strike: one count against a task on one `Spec.Reason`; at the reason's
@@ -385,9 +385,9 @@ def Transition.claim (task? : Option Dashboard.Task) : Transition → Claim
   | .post => .taskCheckFails
   | .submit => match task? with
     | some (.spike _) => .claimsHold
-    | _ => .runSetPasses
-  | .trim => .trimmedRunSetPasses
-  | .sendBack => .runSetFails
+    | _ => .checksPass
+  | .trim => .trimmedChecksPass
+  | .sendBack => .checksFail
   | _ => .nothing
 
 /-- The task the sender's branch builds, as the commit's plan declares it. -/
@@ -403,11 +403,11 @@ def Elaborated.claim (e : Elaborated) : Claim := e.transition.claim e.task?
 structure CheckResults where
   /-- The task check's failing checks. -/
   taskCheckFailing : List String := []
-  /-- The run set's failing checks. -/
-  runSetFailing : List String := []
-  /-- Of the run set's failing checks, those that fail on `main` too. -/
+  /-- Which of the job's checks fail at the commit. -/
+  checksFailing : List String := []
+  /-- Of those failing checks, the ones that fail on `main` too. -/
   failingOnMain : List String := []
-  /-- The run set's run reached its `[test_time]` limit
+  /-- The run of the job's checks reached its `[test_time]` limit
   (`Timely.timeout`): it has no check result. -/
   late : Bool := false
   /-- A spike's first claim that fails, its findings read as a claim. -/
@@ -434,15 +434,15 @@ def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :
   | .nothing => ok []
   | .taskCheckFails =>
     if r.taskCheckFailing.isEmpty then .error .passes else ok r.taskCheckFailing
-  | .runSetFails =>
-    if r.runSetFailing.isEmpty then .error .passes else ok r.runSetFailing
-  | .trimmedRunSetPasses =>
-    if r.runSetFailing.isEmpty then ok [] else .error (.fails r.runSetFailing)
-  | .runSetPasses =>
+  | .checksFail =>
+    if r.checksFailing.isEmpty then .error .passes else ok r.checksFailing
+  | .trimmedChecksPass =>
+    if r.checksFailing.isEmpty then ok [] else .error (.fails r.checksFailing)
+  | .checksPass =>
     if r.late then .error .late
-    else if !r.runSetFailing.isEmpty then
-      if r.runSetFailing.all r.failingOnMain.contains then .error (.mainFailsToo r.runSetFailing)
-      else .error (.fails r.runSetFailing)
+    else if !r.checksFailing.isEmpty then
+      if r.checksFailing.all r.failingOnMain.contains then .error (.mainFailsToo r.checksFailing)
+      else .error (.fails r.checksFailing)
     else ok []
   | .claimsHold =>
     match r.failingClaim with
@@ -454,7 +454,7 @@ def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :
 -- ===========================================================================
 
 /-- What `land` reads: `main`, the `main` the task's branch last saw, and
-git's merge and the run set at a commit. -/
+git's merge and the checks at a commit. -/
 structure Merger where
   main : Revision
   /-- The `main` commit the task branch last saw. -/
@@ -469,11 +469,11 @@ inductive Landing
   /-- Git's merge conflicts on `paths`; the planner resolves against `main`.
   Free. -/
   | conflict (paths : List String) (main : Revision)
-  /-- The run set fails on the merge, and `main` moved since the task's base:
-  the worker fixes it on the new `main`. Free. -/
+  /-- The job's checks fail on the merge, and `main` moved since the task's
+  base: the worker fixes it on the new `main`. Free. -/
   | brokenByMain (checks : List String)
-  /-- The run set fails on the merge, and `main` held still: the one landing
-  that strikes.
+  /-- The job's checks fail on the merge, and `main` held still: the one
+  landing that strikes.
 
   Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
   | brokenByTask (checks : List String)
@@ -485,7 +485,7 @@ def Weighed.landingTip (w : Weighed) : Revision :=
   w.elaborated.confined.admitted.phase.landing w.work.tip.id
 
 /-- Stage 8. Input: a `Weighed` accept or resolution. Output: the `Landing`.
-Reads: git's merge of the tip onto `main`, and the run set on the merge. An
+Reads: git's merge of the tip onto `main`, and the checks on the merge. An
 effect: it rejects nothing, and `Landing.strike?` says which outcome
 strikes.
 -/
@@ -742,14 +742,14 @@ def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
 
 #guard match weigh {} (elaborated .post) with
   | .error .passes => true | _ => false
-#guard match weigh { runSetFailing := ["c"], failingOnMain := ["c"] } (elaborated .submit) with
+#guard match weigh { checksFailing := ["c"], failingOnMain := ["c"] } (elaborated .submit) with
   | .error (.mainFailsToo ["c"]) => true | _ => false
-#guard match weigh { runSetFailing := ["c"] } (elaborated .trim) with
-  | .error e => (Rejection.counterevidence .trimmedRunSetPasses e).cost == .strike .accept
+#guard match weigh { checksFailing := ["c"] } (elaborated .trim) with
+  | .error e => (Rejection.counterevidence .trimmedChecksPass e).cost == .strike .accept
   | _ => false
 #guard match weigh { late := true } (elaborated .submit) with
   | .error .late => true | _ => false
-#guard match weigh { runSetFailing := ["new_test"] } (elaborated .sendBack) with
+#guard match weigh { checksFailing := ["new_test"] } (elaborated .sendBack) with
   | .ok w => w.toFix == ["new_test"] | _ => false
 #guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) .submit) == .claimsHold
 
@@ -784,7 +784,7 @@ def submitFacts : Facts where
 
 #guard match judge "refs/incoming/worker/alpha" submitFacts with
   | .taken w => (w.transition matches .submit) | _ => false
-#guard match judge "refs/incoming/worker/alpha" { submitFacts with results := { runSetFailing := ["c"] } } with
+#guard match judge "refs/incoming/worker/alpha" { submitFacts with results := { checksFailing := ["c"] } } with
   | .rejected _ (.strike .suite) => true | _ => false
 #guard match judge "refs/notes/dashboard" submitFacts with | .ignored => true | _ => false
 

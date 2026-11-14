@@ -49,7 +49,7 @@ def Advice.cause : Advice → Cause
 inductive Decision : Advice → Type
   /-- Land `tip`, the work the foreman recommends (or its trim). -/
   | accept {t} : Decision (.recommend t)
-  /-- Commit `rev`, which drops the checks of `t`; the hub runs the run set on it, and acceptance waits again. -/
+  /-- Commit `rev`, which drops the checks of `t`; the hub runs the checks on it, and acceptance waits again. -/
   | trim {t} (rev : Revision) (h : t ≠ []) : Decision (.recommend t)
   /-- Continue with a revised plan. -/
   | continue {w} (p : Plan) : Decision (.doubt w)
@@ -122,7 +122,7 @@ inductive Step : Live → State → Type
   | conflict {g p} (paths : List String) : Step (.landing g p) (.advised g p (.conflict paths))
   | decide {g p a} (d : Decision a) : Step (.advised g p a) (after g p a d)
   | land {g p} : Step (.landing g p) (.landed p)
-  /-- The merge broke the run set: the work goes on. -/
+  /-- The merge broke the checks: the work goes on. -/
   | reopened {g p} : Step (.landing g p) (.running g p)
 
 /-- The states where the planner acts. -/

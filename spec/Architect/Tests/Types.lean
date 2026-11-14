@@ -1,7 +1,7 @@
 /-
 The suite's data: the types `Tests.lean`
 and `Tests/*.lean` declare and the exporter writes, and `impacted`, the
-reference run set.
+reference checks.
 
 Vendored as `architecture/Architect/Tests/Types.lean`. Plain Lean with no
 `syntax`, like `Architect.Types`.
@@ -12,7 +12,7 @@ namespace Dashboard
 
 
 /-- What a check tests. `only cs` names modules and roots: the check runs
-in a view of their files and joins the run set of a task on any of them.
+in a view of their files and joins the checks of a task on any of them.
 `all` (written `covers = all`) runs it in the whole worktree for every task. -/
 inductive Covers
   | all
@@ -34,7 +34,7 @@ structure Suite where
   test_paths : List String := []
   deriving Repr, DecidableEq, Inhabited
 
-/-- The run set of a task on `components`: every check covering one
+/-- The checks of a task on `components`: every check covering one
 of them, plus every `covers = all` check. The reference definition. -/
 def impacted (checks : List Check) (components : List Component) : List Check :=
   checks.filter fun c => match c.covers with

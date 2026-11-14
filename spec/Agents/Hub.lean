@@ -27,7 +27,7 @@ on the goal's branch, a resolution of the recorded merge, a continuation of
 the same task. Its effect then reads the oracles
 through two stages of the staged verification (`Staged.lean`): `confine`,
 a commit outside its author's paths (`owns`, a `Staged.Trespass`), and
-`weigh`, a post whose tests pass, a submission that fails the run set and
+`weigh`, a post whose tests pass, a submission that fails the checks and
 a send-back whose test passes (`failing`, a `Staged.Counterevidence`).
 `Commit.rejection` is what they find, and `Commit.refusal` the strike it
 costs, through `Staged.Rejection.cost`. A landing merges onto `main`
@@ -107,9 +107,9 @@ structure Push where
 abbrev Log := List Push
 
 /-- What the hub reads a commit through. `base`: `main` when the goal
-starts. `parents rev`: the commits `rev` sits on, as git records them. `runSet rev`: the
-run set at `rev`, the checks a task posted at `rev` is weighed against. `failing
-rev`: the checks of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
+starts. `parents rev`: the commits `rev` sits on, as git records them. `checks rev`: the
+checks at `rev`, the list a task posted at `rev` is weighed against. `failing
+rev`: which of those checks fail at `rev`. `merge main rev`: merging `rev` onto
 `main`. `archOk rev`: the architect's design at `rev` passes `confine`
 and `elaborate`, or the
 rejection they give. `owns r rev`: how `rev`, pushed by `r`, leaves `r`'s
@@ -125,7 +125,7 @@ structure Oracles where
   merge : Revision → Revision → Merge
   archOk : Revision → Except Staged.Rejection Unit
   owns : Role → Revision → Option Staged.Trespass
-  runSet : Revision → List String := fun _ => []
+  checks : Revision → List String := fun _ => []
   certification : Revision → Option Worker.JobCertification := fun _ => none
 
 /-- The hub's limits; `strikes` is the roadmap's `[limits.strikes]`. Open:
@@ -319,7 +319,7 @@ variable (lim : Limits) (o : Oracles)
 
 /-- What the hub finds wrong with commit `c` at revision `rev`, if anything
 : `confine` first, its author's paths (`owns`),
-then `weigh`, its claim against the run set (`failing`). -/
+then `weigh`, its claim against the checks (`failing`). -/
 def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
   | .post => match o.owns .foreman rev with
     | some t => some (.trespass t)
@@ -329,10 +329,10 @@ def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
     | some t => some (.trespass t)
     | none =>
       if o.failing rev = [] then none
-      else some (.counterevidence .runSetPasses (.fails (o.failing rev)))
+      else some (.counterevidence .checksPass (.fails (o.failing rev)))
   | .sendBack => match o.owns .foreman rev with
     | some t => some (.trespass t)
-    | none => if o.failing rev = [] then some (.counterevidence .runSetFails .passes) else none
+    | none => if o.failing rev = [] then some (.counterevidence .checksFail .passes) else none
   | .reply => (o.owns .foreman rev).map .trespass
   | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
   | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. => none
@@ -357,9 +357,9 @@ theorem Commit.refusal_of_rejection (rev : Revision) (c : Commit)
         | none => simp only [ho, Option.map] at h ⊢; (try split) <;> simp_all <;> rfl)
     | simp at h
 
-/-- What landing `rev`, built on `base`, onto `main` `m` spends: a broken
-run set is a strike when `main` held still, and free when `main` brought
-it in.
+/-- What landing `rev`, built on `base`, onto `main` `m` spends: failing
+checks are a strike when `main` held still, and free when `main` brought
+them in.
 
 Open: a broken landing strikes `suite` here, `accept`. -/
 def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
@@ -402,9 +402,9 @@ def strike (s : Spent) (r : Reason) (stay stop : Phase) : Phase :=
   if s.strikes.get r + 1 < lim.strike r then stay else stop
 
 /-- Landing `tip` onto `main` `m` for work `w`, whose worker waits on `sub`:
-on `main`; a broken run set, back to the worker on `m` with what broke; or
-a conflict recorded against `m`. The broken run set is a strike when `main`
-held still since the work's base, and free when `main` brought it in.
+on `main`; failing checks send the worker back on `m` with what broke; or
+a conflict recorded against `m`. Failing checks are a strike when `main`
+held still since the work's base, and free when `main` brought them in.
 
 Open: a broken landing strikes `suite` here, `accept`. -/
 def land (s : Spent) (m : Revision) (w : Work) (sub : Worker.JobCertification)
@@ -436,7 +436,7 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
   | .posting pl h, .post => match Commit.refusal o p.rev .post with
     | some r =>
       strike lim s r (.posting pl h) (.stopping ⟨pl, s.rounds⟩ p.rev (.strikes r) h.isSome)
-    | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h, o.runSet p.rev⟩, s.rounds⟩
+    | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h, o.checks p.rev⟩, s.rounds⟩
   | .posting pl h, .unsure why => .doubting ⟨pl, s.rounds⟩ why h
   | .posting pl h, _ => .posting pl h
   | .serving w, .submit => match o.certification p.rev with
@@ -542,7 +542,7 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   /-- The tip is admitted when the player has minted a matching job
   certification into the oracle: on this revision, on the job's checks. -/
   | submit {w s m hd c} (rev : Revision) (hc : o.certification rev = some c) (hr : c.rev = rev)
-      (hs : c.runSet = w.job.runSet) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
+      (hs : c.checks = w.job.checks) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
   | contest {w s m hd} (rev : Revision) (t why : String) :
       Allowed (.serving w) s m hd ⟨.worker, rev, .contest t why⟩
   | sendBack {w n sub s m hd} (rev : Revision) :
@@ -554,7 +554,7 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   | askUnsure {w k s m hd} (rev : Revision) (why : String) :
       Allowed (.asking w k) s m hd ⟨.foreman, rev, .unsure why⟩
   /-- The planner's trim sits on the goal's branch, stays in its paths and
-  passes the run set. -/
+  passes the checks. -/
   | trim {w t tip sub s m hd} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
       (hparent : o.parents rev = [hd]) (ho : o.owns .planner rev = none) :
       Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .trim⟩

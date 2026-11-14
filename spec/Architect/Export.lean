@@ -272,7 +272,7 @@ def exportTo (path : String) : CoreM Unit := do
   let j ← exportAll
   IO.FS.writeFile path (j.compress ++ "\n")
 
-/-- Writes the run set of `components` as a JSON array of check names: every
+/-- Writes the checks of `components` as a JSON array of check names: every
 declared check plus each module's implicit `test_cmd` check, through
 `impacted`. -/
 def impactedTo (path : String) (components : List Component) : CoreM Unit := do

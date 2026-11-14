@@ -46,7 +46,7 @@ inductive Reason
   /-- A send-back whose new test already passes on the worker's code:
   `weigh`'s `Counterevidence`. -/
   | review
-  /-- A submission whose run set fails: `weigh`'s `Counterevidence`. The hub log's broken landing counts here too (`HubLog.land`).
+  /-- A submission whose checks fail: `weigh`'s `Counterevidence`. The hub log's broken landing counts here too (`HubLog.land`).
 
   Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
   | suite

@@ -174,7 +174,7 @@ def names (cs : List Component) (c : Component) : Bool :=
 
 /-- What the foreman of task `s` on `cs` may write, at a commit whose
 manifest is `m`, with the roadmap's `lockFiles`: the task's checks file,
-the task directory, the run set's check files, the APIs with both ends in
+the task directory, those checks' files, the APIs with both ends in
 `cs` and their files, the frames of `cs`, the fixtures they use, the
 suite's `test_paths` and the lock files. `inBounds` takes `Task.lean` out. -/
 def writable (m : Manifest) (lockFiles : List String) (s : TaskName) (cs : List Component) :
