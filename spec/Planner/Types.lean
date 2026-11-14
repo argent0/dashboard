@@ -66,12 +66,10 @@ structure Limits where
   strikes : StrikeLimits := {}
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[test_time]`: the test runner's two limits (`TestRunner.Limits`), in
-seconds; 0 is off. `total` holds for a total run, `partial` for a partial
-run whatever its size, with `partial < total`. -/
+/-- `[test_time]`: the test runner's ambient limit (`TestRunner.Limits`), in
+seconds; 0 is off. -/
 structure TestTime where
-  total : Nat := 0
-  «partial» : Nat := 0
+  seconds : Nat := 0
   deriving Repr, DecidableEq, Inhabited
 
 /-- Whether a jailed check reaches the network. -/

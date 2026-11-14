@@ -39,7 +39,7 @@ structure Job where
 
 /-- The request the player asks the test runner when minting a certification
 for this job on `rev`: the job's whole check list. -/
-def Job.run (j : Job) (rev : Revision) : TestRunner.Request := .part ⟨rev, j.runSet⟩
+def Job.run (j : Job) (rev : Revision) : TestRunner.Request := ⟨rev, j.runSet⟩
 
 /-- Pass-by-construction: `runSet` passed on `rev`. The player mints this
 into the hub oracle from a timely pass of `Job.run` on that tip. -/
@@ -54,7 +54,7 @@ def JobCertification.result (_c : JobCertification) : Timely TestRunner.CheckRes
 
 /-- The run a certification answers. -/
 def JobCertification.request (c : JobCertification) : TestRunner.Request :=
-  .part ⟨c.rev, c.runSet⟩
+  ⟨c.rev, c.runSet⟩
 
 /-- Mint a certification from a timely pass of the job's checks on `rev`.
 Worker→player→hub admission only; the test runner never mints. -/

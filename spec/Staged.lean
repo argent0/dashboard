@@ -407,7 +407,7 @@ structure CheckResults where
   runSetFailing : List String := []
   /-- Of the run set's failing checks, those that fail on `main` too. -/
   failingOnMain : List String := []
-  /-- The run set's partial run reached its `[test_time]` limit
+  /-- The run set's run reached its `[test_time]` limit
   (`Timely.timeout`): it has no check result. -/
   late : Bool := false
   /-- A spike's first claim that fails, its findings read as a claim. -/

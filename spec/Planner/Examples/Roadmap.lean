@@ -23,6 +23,6 @@ def roadmap : Roadmap :=
         lock_files := ["Cargo.lock"], lock_regen := [("Cargo.lock", "cargo generate-lockfile")],
         runs := .parallel },
     sandbox := .jail .offline ["~/.cargo"],
-    test_time := { total := 600, «partial» := 60 } }
+    test_time := { seconds := 600 } }
 
 end Spec.Examples.Roadmap

@@ -14,46 +14,25 @@ worker→player→hub admission path, not here.
 
 ## Jargon
 
-- request: one run on one commit, total or partial.
+- request: one run on one commit — revision plus the checks to run.
 - memory: the runner's private state across requests, `μ`.
 
 -/
 namespace TestRunner
 open Kernel
 
-/-- A total suite run: every check of the suite at `rev`, as one unit. -/
-structure TotalRun where
-  rev : Revision
-  deriving Repr, DecidableEq
-
-/-- A partial suite run: the checks `checks` of the suite at `rev`. -/
-structure PartialRun where
+/-- One run the player asks for: the checks `checks` at `rev`. A full suite
+run is the same shape with `checks` filled to the suite. -/
+structure Request where
   rev : Revision
   checks : List String
   deriving Repr, DecidableEq
 
-/-- One run the player asks for. -/
-inductive Request
-  | total (r : TotalRun)
-  | part (r : PartialRun)
-  deriving Repr, DecidableEq
-
-/-- The two limits, in milliseconds: `totalMs` for a total run, `partialMs`
-for a partial run, with `partialMs < totalMs`. The roadmap sets them in
-seconds as `[test_time] total` and `partial` (`Dashboard.TestTime`). -/
+/-- Ambient wall-clock budget for every ask, in milliseconds. The roadmap
+sets it in seconds as `[test_time]` (`Dashboard.TestTime`). -/
 structure Limits where
-  totalMs : Nat
-  partialMs : Nat
+  ms : Nat
   deriving Repr, DecidableEq
-
-/-- The limits are well formed: a partial run's limit lies under the total
-run's. -/
-def Limits.ok (l : Limits) : Bool := l.partialMs < l.totalMs
-
-/-- The limit a request runs under. -/
-def Limits.of (l : Limits) : Request → Nat
-  | .total _ => l.totalMs
-  | .part _ => l.partialMs
 
 /-- Pass or fail under `timely`. Open: whether failing names are evidence or
 reference; the player hands them to the worker today (`Worker.Reply.sentBack`). -/
@@ -84,10 +63,10 @@ inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
   /-- The run hit its limit: timeout. -/
   | overrun {m q} : Step l (.running m q) (.live (.answered m q .timeout))
   /-- The run finished in `ms`, within its limit, and passed. -/
-  | pass {m q} (ms : Nat) (h : ms ≤ l.of q) :
+  | pass {m q} (ms : Nat) (h : ms ≤ l.ms) :
       Step l (.running m q) (.live (.answered m q (.timely .passed)))
   /-- The run finished in `ms`, within its limit; `failing` is non-empty. -/
-  | fail {m q} (ms : Nat) (h : ms ≤ l.of q) (failing : List String) (hf : failing ≠ []) :
+  | fail {m q} (ms : Nat) (h : ms ≤ l.ms) (failing : List String) (hf : failing ≠ []) :
       Step l (.running m q) (.live (.answered m q (.timely (.failed failing))))
   /-- The player has the answer; the runner keeps what it chooses, `m'`. -/
   | done {m q a} (m' : μ) : Step l (.answered m q a) (.live (.idle m'))
@@ -143,7 +122,7 @@ theorem idle_steps {m : μ} {t : State μ} (st : Step l (.idle m) t) :
 /-- A run answers in one step: timeout, or a timely `CheckResult` under the limit. -/
 theorem running_steps {m : μ} {q : Request} {t : State μ} (st : Step l (.running m q) t) :
     t = .live (.answered m q .timeout) ∨
-      ∃ ms cr, ms ≤ l.of q ∧ t = .live (.answered m q (.timely cr)) := by
+      ∃ ms cr, ms ≤ l.ms ∧ t = .live (.answered m q (.timely cr)) := by
   cases st with
   | overrun => exact .inl rfl
   | pass ms h => exact .inr ⟨ms, .passed, h, rfl⟩
@@ -162,23 +141,22 @@ structure Served (l : Limits) {μ : Type} (m m' : μ) where
   toAnswer : (machine l μ).Run (.live (.idle m)) (.live (.answered m request result))
   back : Step l (.answered m request result) (.live (.idle m'))
 
--- Examples: one partial run that fails, one total run that times out.
+-- Examples: one run that fails, one that times out.
 
-def limits : Limits := { totalMs := 600000, partialMs := 60000 }
-example : limits.ok = true := rfl
+def limits : Limits := { ms := 60000 }
 
-def alphaChecks : Request := .part { rev := "t9", checks := ["alpha-check"] }
+def alphaChecks : Request := { rev := "t9", checks := ["alpha-check"] }
 
-/-- A partial run finishes within its limit and fails `alpha-check`. -/
+/-- A run finishes within its limit and fails `alpha-check`. -/
 def failedOnce : Served limits () () where
   request := alphaChecks
   result := .timely (.failed ["alpha-check"])
   toAnswer := .two (.ask _) (.fail 1200 (by decide) ["alpha-check"] (by decide))
   back := .done ()
 
-/-- A total run hit its limit: timeout, with no check result. -/
-def lateTotal : Served limits () () where
-  request := .total { rev := "m0" }
+/-- A run hit its limit: timeout, with no check result. -/
+def lateOnce : Served limits () () where
+  request := { rev := "m0", checks := ["suite-a", "suite-b"] }
   result := .timeout
   toAnswer := .two (.ask _) .overrun
   back := .done ()
