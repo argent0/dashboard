@@ -174,8 +174,8 @@ inductive Counterevidence
   /-- These checks fail where the transition claims a pass, and fail on
   `main` too: the work waits for `main` (spec §11). -/
   | mainFailsToo (checks : List String)
-  /-- The run reached its `[test_time]` limit: late, with no passing
-  (`TestRunner.Timing.late`). -/
+  /-- The run reached its `[test_time]` limit: timeout, with no check result
+  (`Timely.timeout`). -/
   | late
   /-- A spike's claim fails (spec §14). -/
   | claimFails (claim : String)

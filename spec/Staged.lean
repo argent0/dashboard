@@ -432,7 +432,7 @@ structure CheckResults where
   §6.6, §11). -/
   failingOnMain : List String := []
   /-- The run set's partial run reached its `[test_time]` limit
-  (`TestRunner.Timing.late`): it has no passing. -/
+  (`Timely.timeout`): it has no check result. -/
   late : Bool := false
   /-- A spike's first claim that fails, its findings read as a claim (spec
   §14). -/

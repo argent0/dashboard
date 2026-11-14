@@ -34,7 +34,7 @@ def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
 /-- Every revision carries the job certification of a passing run on the
 empty run set. -/
 def certification (rev : Revision) : Option TestRunner.JobCertification :=
-  some ⟨rev, [], ⟨.inTime .passed, 0⟩, rfl⟩
+  some ⟨rev, []⟩
 
 def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns, fun _ => [], certification⟩
 def lim : Limits := {}

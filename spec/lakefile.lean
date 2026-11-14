@@ -12,9 +12,13 @@ its failures (`Staged.Rejection`) sit under the hub log (`Agents`), which
 reads them, and its stages (`Staged`) over it. `Codec` writes the hub
 log as the git layer stores it and reads it back, so it sits over both.
 `TestRunner` is the machine that runs the suite and reports evidence to
-its clients.
+its clients. `Data` holds small shared shapes (`Timely`, …).
 -/
 package spec
+
+@[default_target]
+lean_lib Data where
+  globs := #[.submodules `Data]
 
 @[default_target]
 lean_lib Architect where

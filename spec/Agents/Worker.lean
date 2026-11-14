@@ -127,13 +127,13 @@ inductive Step : Live → State → Type
   /-- The work looks done: ask the test runner to certify `rev`, by run
   `j.run rev`. -/
   | certify {j n} (rev : Revision) : Step (.build j n) (.certify j n rev)
-  /-- The runner's report `r` on `j.run rev` passed: submit `rev`, with
-  the job certification that `r` and its proof make. -/
-  | certified {j n rev} (r : TestRunner.Report) (h : r.passed = true) :
-      Step (.certify j n rev) (.submit j n ⟨rev, j.runSet, r, h⟩)
-  /-- The runner's report `r` on `j.run rev` reads a failing or late run:
+  /-- The runner's answer `a` on `j.run rev` is a timely pass: submit `rev`
+  with the job certification that pass makes. -/
+  | certified {j n rev} (a : TestRunner.CheckAnswer) (h : a = .timely .passed) :
+      Step (.certify j n rev) (.submit j n ⟨rev, j.runSet⟩)
+  /-- The runner's answer `a` on `j.run rev` is a timeout or a timely fail:
   the worker ends. -/
-  | nonCertified {j n rev} (r : TestRunner.Report) (h : r.passed = false) :
+  | nonCertified {j n rev} (a : TestRunner.CheckAnswer) (h : a ≠ .timely .passed) :
       Step (.certify j n rev) .nonCertified
   /-- Contest check `test`, because `why`. -/
   | contest {j n} (test why : String) : Step (.build j n) (.contest j n test why)
@@ -261,7 +261,8 @@ def submitThen {j : Job} {n : Nat} {t : State} (c : JobCertification)
     (hs : c.runSet = j.runSet) (r : machine.Run (State.submit j n c) t) :
     Steps machine.Next (State.build j n) t :=
   match c, hs with
-  | ⟨rev, _, rep, hp⟩, rfl => .mk (Step.certify rev) (.next (Step.certified rep hp) r)
+  | ⟨rev, _⟩, rfl =>
+    .mk (Step.certify rev) (.next (Step.certified (.timely .passed) rfl) r)
 
 /-- The round never goes back from one live state to the next. -/
 theorem step_round (st : Step s t) : ∀ u, t = .live u → s.round ≤ u.round := by

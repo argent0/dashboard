@@ -36,7 +36,7 @@ inductive Reason
   | retire
   /-- A spike's finish whose findings or claims fail to validate (§14). -/
   | claims
-  /-- A test run past its `[test_time]` limit (`TestRunner.Timing.late`). -/
+  /-- A test run past its `[test_time]` limit (`Timely.timeout`). -/
   | testsLate
   deriving Repr, DecidableEq, Inhabited
 

@@ -1,4 +1,5 @@
 import Agents.Machine
+import Data.Timely
 
 /-!
 # The test runner: a machine that runs the suite and reports evidence
@@ -7,8 +8,8 @@ The one component that runs tests (operator, 2026-10-25). Its own process;
 the player and every role are its clients. A client asks for one run on one
 commit; the runner answers with evidence, in two questions asked in order:
 
-1. Timing: did the run complete within its limit?
-2. Passing: given it completed, does it pass? A late run has no answer here.
+1. Did we get an answer in time? — `Timely` (`timeout` | `timely …`)
+2. What was the answer? — `CheckResult` (`passed` | `failed`), under `timely`
 
 There are two kinds of run, each with its own limit:
 
@@ -21,19 +22,20 @@ There are two kinds of run, each with its own limit:
   every check stays partial.
 
 The runner's memory (`μ`) is its own: it decides alone whether to run a check
-or answer from what it holds, deterministically. A report says what this
+or answer from what it holds, deterministically. A check answer says what this
 run did, on this request, with the memory the runner had at that moment.
-Clients read reports alone.
+Clients read check answers alone. Wall-clock duration is used only to choose
+`timeout` vs `timely` on a step; it is absent from the answer.
 
 ## Jargon
 
 - client: the player or an agent in one role, asking for a run.
 - request: one run on one commit, total or partial.
-- report: the runner's answer: the timing, then the passing, and the run's
-  wall time for reference.
+- check result: pass or fail (with failing check names) for a timely finish.
+- check answer: `Timely CheckResult` — both questions, in order.
 - memory: the runner's private state across requests, `μ`.
-- job certification: a passing report on a job's whole run set, with its
-  proof, `JobCertification`.
+- job certification: a pass-by-construction token that a job's run set passed
+  on a revision, `JobCertification`.
 
 Replaces: spec §6.2 "The project suite", §6.6 "Scoped runs", §16 retries
 (gone: one run decides), §15 flaky-test fixes (gone with them), §15.1
@@ -84,43 +86,31 @@ def Limits.of (l : Limits) : Request → Nat
   | .total _ => l.totalMs
   | .part _ => l.partialMs
 
-/-- The second question, asked of a run that completed in time.
+/-- The second question: what was the answer, given a timely finish.
 
 Open: whether the failing checks' names are evidence or reference; the
 player hands them to the worker today (`Worker.Reply.sentBack`). -/
-inductive Passing
+inductive CheckResult
   | passed
   | failed (failing : List String)
   deriving Repr, DecidableEq
 
-/-- The first question. Passing exists only under `inTime`, so a late run
-has no passing by its type. -/
-inductive Timing
-  | late
-  | inTime (p : Passing)
-  deriving Repr, DecidableEq
+/-- Both questions, in order: did it finish in time? If yes, passed or failed?
+Duration stays on the step that chose the arm; it is absent here. -/
+abbrev CheckAnswer := Timely CheckResult
 
-/-- What a client reads: the evidence, and the run's wall time for
-reference. -/
-structure Report where
-  timing : Timing
-  ms : Nat
-  deriving Repr, DecidableEq
-
-/-- The report reads a pass: the run completed in time and passed. -/
-def Report.passed : Report → Bool
-  | ⟨.inTime .passed, _⟩ => true
-  | ⟨.inTime (.failed _), _⟩ | ⟨.late, _⟩ => false
-
-/-- A job's certification: the runner's proof that the run set `runSet`
-passed on `rev`, in time. The worker attaches it to its submission; the hub
-stores it; the foreman reviews it. -/
+/-- A job's certification: the run set `runSet` passed on `rev`. Pass by
+construction — the token *is* a pass; recover the answer as
+`.timely .passed`. The worker attaches it to its submission; the hub stores
+it; the foreman reviews it. -/
 structure JobCertification where
   rev : Revision
   runSet : List String
-  report : Report
-  passed : report.passed = true
   deriving Repr, DecidableEq
+
+/-- The check answer a certification stands for. -/
+def JobCertification.answer (_c : JobCertification) : CheckAnswer :=
+  .timely .passed
 
 /-- The run a certification answers: the partial run of `runSet` on `rev`. -/
 def JobCertification.request (c : JobCertification) : Request := .part ⟨c.rev, c.runSet⟩
@@ -131,10 +121,10 @@ inductive Live (μ : Type)
   | idle (m : μ)
   /-- Running request `q`. -/
   | running (m : μ) (q : Request)
-  /-- `q` completed in `ms`, within its limit; passing is next. -/
-  | completed (m : μ) (q : Request) (ms : Nat)
-  /-- The report on `q` is ready for its client. -/
-  | answered (m : μ) (q : Request) (r : Report)
+  /-- `q` finished within its limit; the check result is next. -/
+  | completed (m : μ) (q : Request)
+  /-- The check answer on `q` is ready for its client. -/
+  | answered (m : μ) (q : Request) (a : CheckAnswer)
 
 /-- The runner's ends: it has none; it serves for as long as it runs. -/
 inductive End
@@ -143,21 +133,22 @@ abbrev State (μ : Type) := At (Live μ) End
 
 /-- The runner's legal transitions, under limits `l`. The order of the two
 questions is the order of the states: `pass` and `fail` leave `completed`
-alone, and only `complete` reaches it, within the limit. -/
+alone, and only `complete` reaches it, within the limit. Duration `ms` is
+local to `complete`'s premise. -/
 inductive Step (l : Limits) {μ : Type} : Live μ → State μ → Type
   /-- A client asks for run `q`. -/
   | ask {m} (q : Request) : Step l (.idle m) (.live (.running m q))
-  /-- The run hit its limit: late, stopped at the limit. -/
-  | overrun {m q} : Step l (.running m q) (.live (.answered m q ⟨.late, l.of q⟩))
-  /-- The run completed in `ms`, within its limit. -/
+  /-- The run hit its limit: timeout. -/
+  | overrun {m q} : Step l (.running m q) (.live (.answered m q .timeout))
+  /-- The run finished in `ms`, within its limit. -/
   | complete {m q} (ms : Nat) (h : ms ≤ l.of q) :
-      Step l (.running m q) (.live (.completed m q ms))
-  | pass {m q ms} : Step l (.completed m q ms) (.live (.answered m q ⟨.inTime .passed, ms⟩))
+      Step l (.running m q) (.live (.completed m q))
+  | pass {m q} : Step l (.completed m q) (.live (.answered m q (.timely .passed)))
   /-- Some checks failed: `failing`, at least one. -/
-  | fail {m q ms} (failing : List String) (h : failing ≠ []) :
-      Step l (.completed m q ms) (.live (.answered m q ⟨.inTime (.failed failing), ms⟩))
-  /-- The client has the report; the runner keeps what it chooses, `m'`. -/
-  | done {m q r} (m' : μ) : Step l (.answered m q r) (.live (.idle m'))
+  | fail {m q} (failing : List String) (h : failing ≠ []) :
+      Step l (.completed m q) (.live (.answered m q (.timely (.failed failing))))
+  /-- The client has the answer; the runner keeps what it chooses, `m'`. -/
+  | done {m q a} (m' : μ) : Step l (.answered m q a) (.live (.idle m'))
 
 /-- The states where the runner acts: it runs, then weighs what ran. -/
 def Live.acts {μ : Type} : Live μ → Bool
@@ -168,7 +159,7 @@ def Live.isStart {μ : Type} : Live μ → Bool
   | .idle _ => true
   | .running .. | .completed .. | .answered .. => false
 
-/-- The runner's map: a cycle from waiting, through timing and passing, to
+/-- The runner's map: a cycle from waiting, through the two questions, to
 waiting. -/
 def map : Map where
   name := "test runner"
@@ -209,53 +200,54 @@ theorem idle_steps {m : μ} {t : State μ} (st : Step l (.idle m) t) :
   cases st with
   | ask q => exact ⟨q, rfl⟩
 
-/-- A run goes one of two ways: late, or completed within its limit. -/
+/-- A run goes one of two ways: timeout, or completed within its limit. -/
 theorem running_steps {m : μ} {q : Request} {t : State μ} (st : Step l (.running m q) t) :
-    t = .live (.answered m q ⟨.late, l.of q⟩) ∨ ∃ ms, ms ≤ l.of q ∧ t = .live (.completed m q ms) := by
+    t = .live (.answered m q .timeout) ∨
+      ∃ ms, ms ≤ l.of q ∧ t = .live (.completed m q) := by
   cases st with
   | overrun => exact .inl rfl
   | complete ms h => exact .inr ⟨ms, h, rfl⟩
 
-/-- A completed run is answered in time: passing follows timing. -/
-theorem completed_inTime {m m' : μ} {q q' : Request} {ms : Nat} {r : Report}
-    (st : Step l (.completed m q ms) (.live (.answered m' q' r))) :
-    ∃ p, r = ⟨.inTime p, ms⟩ := by
+/-- A completed run is answered timely: a `CheckResult` under `timely`. -/
+theorem completed_timely {m m' : μ} {q q' : Request} {a : CheckAnswer}
+    (st : Step l (.completed m q) (.live (.answered m' q' a))) :
+    ∃ r, a = .timely r := by
   cases st with
   | pass => exact ⟨_, rfl⟩
   | fail f _ => exact ⟨_, rfl⟩
 
 /-- An answered request's only step is back to waiting. -/
-theorem answered_steps {m : μ} {q : Request} {r : Report} {t : State μ}
-    (st : Step l (.answered m q r) t) : ∃ m', t = .live (.idle m') := by
+theorem answered_steps {m : μ} {q : Request} {a : CheckAnswer} {t : State μ}
+    (st : Step l (.answered m q a) t) : ∃ m', t = .live (.idle m') := by
   cases st with
   | done m' => exact ⟨m', rfl⟩
 
-/-- One request served: from waiting, through the report `r`, to waiting. -/
+/-- One request served: from waiting, through the answer `a`, to waiting. -/
 structure Served (l : Limits) {μ : Type} (m m' : μ) where
   request : Request
-  report : Report
-  toAnswer : (machine l μ).Run (.live (.idle m)) (.live (.answered m request report))
-  back : Step l (.answered m request report) (.live (.idle m'))
+  answer : CheckAnswer
+  toAnswer : (machine l μ).Run (.live (.idle m)) (.live (.answered m request answer))
+  back : Step l (.answered m request answer) (.live (.idle m'))
 
--- Examples: one partial run that fails, one total run that is late.
+-- Examples: one partial run that fails, one total run that times out.
 
 def limits : Limits := { totalMs := 600000, partialMs := 60000 }
 example : limits.ok = true := rfl
 
 def alphaChecks : Request := .part { rev := "t9", checks := ["alpha-check"] }
 
-/-- A partial run completes in 1.2 s and fails `alpha-check`. -/
+/-- A partial run finishes within its limit and fails `alpha-check`. -/
 def failedOnce : Served limits () () where
   request := alphaChecks
-  report := ⟨.inTime (.failed ["alpha-check"]), 1200⟩
+  answer := .timely (.failed ["alpha-check"])
   toAnswer := .next (.ask _) (.next (.complete 1200 (by decide))
     (.one (.fail ["alpha-check"] (by decide))))
   back := .done ()
 
-/-- A total run stopped at its limit: late, with no passing. -/
+/-- A total run hit its limit: timeout, with no check result. -/
 def lateTotal : Served limits () () where
   request := .total { rev := "m0" }
-  report := ⟨.late, 600000⟩
+  answer := .timeout
   toAnswer := .two (.ask _) .overrun
   back := .done ()
 
