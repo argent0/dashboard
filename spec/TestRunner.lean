@@ -9,11 +9,12 @@ player — asks for one run on one commit; the runner answers with a
 `Timely CheckResult`. Wall-clock budget and load live in the dirty oracle
 that produces that answer; the machine carries only the judged `Timely`.
 Memory (`μ`) is the runner's alone; `Memory` laws let it reuse a prior
-answer for the same `Request` and skip the oracle.
+answer for the same `Request` and skip the oracle. `ask` requires a miss
+(`lookup = none`); a hit takes only `reuse`. Invalidating a cached key
+(so a later `ask` is legal again) is an open neighbor.
 
 Job certification (minting a pass token into the hub oracle) lives on the
-worker→player→hub admission path, not here. Invalidating a cached key is
-an open neighbor.
+worker→player→hub admission path, not here.
 
 ## Jargon
 
@@ -21,6 +22,8 @@ an open neighbor.
 - memory: the runner's private state across requests, `μ`.
 - reuse: idle → answered from `lookup`, without `running` (Lean reserves
   `recall` as a command name).
+- ask: idle → running when `lookup` misses; exclusive with `reuse` for
+  that key.
 - oracle: the stateful process that runs checks under load and yields a
   `Timely CheckResult` (timeout vs timely pass/fail).
 
@@ -68,13 +71,15 @@ inductive End
 
 abbrev State (μ : Type) := At (Live μ) End
 
-/-- The runner's legal transitions. From `idle`, `ask` runs the oracle, or
-`reuse` serves a cached `Timely`. From `running`, one step answers with
-the oracle's `Timely CheckResult`. `done` writes that answer into `μ`. -/
+/-- The runner's legal transitions. From `idle`, `ask` runs the oracle on
+a miss, or `reuse` serves a cached `Timely` on a hit. From `running`, one
+step answers with the oracle's `Timely CheckResult`. `done` writes that
+answer into `μ`. -/
 inductive Step {μ : Type} (M : Memory μ) : Live μ → State μ → Type
-  /-- The player asks for run `q` (miss path, or a forced fresh run). -/
-  | ask {m} (q : Request) : Step M (.idle m) (.live (.running m q))
-  /-- Cached answer for `q`: skip the oracle. -/
+  /-- Miss: run `q` on the oracle. -/
+  | ask {m q} (h : M.lookup m q = none) :
+      Step M (.idle m) (.live (.running m q))
+  /-- Hit: cached answer for `q`; skip the oracle. -/
   | reuse {m q r} (h : M.lookup m q = some r) :
       Step M (.idle m) (.live (.answered m q r))
   /-- The oracle reported timeout. -/
@@ -131,12 +136,12 @@ abbrev machine (μ : Type) (M : Memory μ) : Machine where
 
 variable {μ : Type} {M : Memory μ}
 
-/-- Waiting, the runner asks or reuses. -/
+/-- Waiting, miss asks and hit reuses — a partition on `lookup`. -/
 theorem idle_steps {m : μ} {t : State μ} (st : Step M (.idle m) t) :
-    (∃ q, t = .live (.running m q)) ∨
+    (∃ q, M.lookup m q = none ∧ t = .live (.running m q)) ∨
       ∃ q r, M.lookup m q = some r ∧ t = .live (.answered m q r) := by
   cases st with
-  | ask q => exact .inl ⟨q, rfl⟩
+  | ask h => exact .inl ⟨_, h, rfl⟩
   | reuse h => exact .inr ⟨_, _, h, rfl⟩
 
 /-- A run answers in one step: timeout, or a timely `CheckResult`. -/
@@ -225,14 +230,15 @@ def alphaChecks : Request := { rev := "t9", checks := ["alpha-check"] }
 def failedOnce : Served storeMemory [] where
   request := alphaChecks
   result := .timely (.failed ["alpha-check"])
-  toAnswer := .two (.ask _) (.fail ["alpha-check"] (by decide))
+  toAnswer := .two (.ask (by simp [storeMemory, Store.lookup]))
+    (.fail ["alpha-check"] (by decide))
   back := .done
 
 /-- The oracle reports timeout. -/
 def lateOnce : Served storeMemory [] where
   request := { rev := "m0", checks := ["suite-a", "suite-b"] }
   result := .timeout
-  toAnswer := .two (.ask _) .overrun
+  toAnswer := .two (.ask (by simp [storeMemory, Store.lookup])) .overrun
   back := .done
 
 /-- After `failedOnce`, the same key is served from memory. -/
