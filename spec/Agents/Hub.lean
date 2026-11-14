@@ -116,7 +116,8 @@ and `elaborate` (spec §5 "`main` is player-only", `arch check`), or the
 rejection they give. `owns r rev`: how `rev`, pushed by `r`, leaves `r`'s
 paths, if it does: `confine`'s `Staged.Trespass` over `Staged.writers`
 (spec §5 "Path ownership", §8.3, §17), whose cost is the worker's `pins`
-and `scope` and the others' `ownership`. Open: these path rules become
+and `scope` and the others' `ownership`. `certification rev`: the job
+certification the hub stores with the submission `rev`, if any. Open: these path rules become
 rules over the tree when the hub log's oracles meet the git layer's. -/
 structure Oracles where
   base : Revision
@@ -126,6 +127,7 @@ structure Oracles where
   archOk : Revision → Except Staged.Rejection Unit
   owns : Role → Revision → Option Staged.Trespass
   runSet : Revision → List String := fun _ => []
+  certification : Revision → Option TestRunner.JobCertification := fun _ => none
 
 /-- The hub's limits; `strikes` is the roadmap's `[limits.strikes]`. Open:
 `continues`, `conflicts`, `proposals` and `needs` have no roadmap key yet. -/
@@ -221,8 +223,8 @@ inductive Phase
   /-- The foreman owes the answer to `k`. -/
   | asking (w : Work) (k : Foreman.Ask)
   /-- The planner decides on the recommendation for `sub`; `tip` is what
-  an accept lands: `sub`, or the trim on it. -/
-  | deciding (w : Work) (trim : List String) (tip sub : Revision)
+  an accept lands: `sub`'s revision, or the trim on it. -/
+  | deciding (w : Work) (trim : List String) (tip : Revision) (sub : TestRunner.JobCertification)
   /-- The planner decides on the foreman's doubt. -/
   | doubting (a : Foreman.Assignment) (why : String) (held : Held)
   /-- Stopped for `cause`; `worker` tells whether a worker was there. -/
@@ -230,7 +232,8 @@ inductive Phase
   /-- The planner resolves a conflict on `paths`: merging `tip` onto
   `onto`, the `main` it was recorded against (spec §11). The worker waits
   on `sub`. -/
-  | resolving (w : Work) (paths : List String) (sub tip onto : Revision)
+  | resolving (w : Work) (paths : List String) (sub : TestRunner.JobCertification)
+      (tip onto : Revision)
   /-- On `main`. An end. -/
   | landed (p : Plan)
   /-- Dropped for `cause`; `worker` holds the worker's end cause. An end. -/
@@ -408,7 +411,8 @@ held still since the work's base, and free when `main` brought it in (spec
 §11; `Staged.land` gives the same four outcomes as a `Staged.Landing`).
 
 Open: a broken landing strikes `suite` here, `accept` in spec §11. -/
-def land (s : Spent) (m : Revision) (w : Work) (sub tip : Revision) : Phase :=
+def land (s : Spent) (m : Revision) (w : Work) (sub : TestRunner.JobCertification)
+    (tip : Revision) : Phase :=
   match o.merge m tip with
   | .onto m' =>
     if o.failing m' = [] then .landed w.job.plan
@@ -439,9 +443,11 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
     | none => .serving ⟨⟨pl, p.rev, m, o.failing p.rev, notesOf h, o.runSet p.rev⟩, s.rounds⟩
   | .posting pl h, .unsure why => .doubting ⟨pl, s.rounds⟩ why h
   | .posting pl h, _ => .posting pl h
-  | .serving w, .submit => match Commit.refusal o p.rev .submit with
-    | some r => strike lim s r (.serving w) (w.stop (.strikes r))
-    | none => .asking w (.review s.rounds p.rev)
+  | .serving w, .submit => match o.certification p.rev with
+    | none => .serving w
+    | some c => match Commit.refusal o p.rev .submit with
+      | some r => strike lim s r (.serving w) (w.stop (.strikes r))
+      | none => .asking w (.review s.rounds c)
   | .serving w, .contest t why =>
     if s.contests + 1 ≤ lim.contestRounds then .asking w (.contest s.rounds t why)
     else w.stop .contestRounds
@@ -452,7 +458,7 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
     | none =>
       if s.rounds + 1 ≤ lim.reviewRounds then .serving (w.sentBack p.rev (o.failing p.rev))
       else w.stop .reviewRounds
-  | .asking w (.review _ sub), .recommend t => .deciding w t sub sub
+  | .asking w (.review _ sub), .recommend t => .deciding w t sub.rev sub
   | .asking w (.contest n t why), .reply => match Commit.refusal o p.rev .reply with
     | some r => strike lim s r (.asking w (.contest n t why)) (w.stop (.strikes r))
     | none => .serving (w.replied p.rev)
@@ -538,7 +544,10 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   | post {p h s m hd} (rev : Revision) : Allowed (.posting p h) s m hd ⟨.foreman, rev, .post⟩
   | postUnsure {p h s m hd} (rev : Revision) (why : String) :
       Allowed (.posting p h) s m hd ⟨.foreman, rev, .unsure why⟩
-  | submit {w s m hd} (rev : Revision) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
+  /-- The submission carries its job certification: on the work's own
+  revision, and on the job's run set. -/
+  | submit {w s m hd c} (rev : Revision) (hc : o.certification rev = some c) (hr : c.rev = rev)
+      (hs : c.runSet = w.job.runSet) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
   | contest {w s m hd} (rev : Revision) (t why : String) :
       Allowed (.serving w) s m hd ⟨.worker, rev, .contest t why⟩
   | block {w s m hd} (rev : Revision) (why : String) :

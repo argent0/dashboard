@@ -1,4 +1,5 @@
 import Agents.Machine
+import TestRunner
 
 /-!
 The foreman's work. One foreman per task. It starts with something to do,
@@ -10,6 +11,7 @@ It writes within its scope alone (`inBounds`).
 -/
 namespace Foreman
 open Kernel Dashboard
+open TestRunner (JobCertification)
 
 /-- What the foreman is handed: the plan of its task, and the round the
 hub is in when it hands it. -/
@@ -19,8 +21,9 @@ structure Assignment where
 
 /-- What the hub asks of the foreman after the post. -/
 inductive Ask
-  /-- Review submission `sub`, made in round `round`. -/
-  | review (round : Nat) (sub : Revision)
+  /-- Review the submission `sub`, made in round `round`: the work and its
+  job certification. -/
+  | review (round : Nat) (sub : JobCertification)
   /-- The worker contests `test` in round `round`. -/
   | contest (round : Nat) (test why : String)
 

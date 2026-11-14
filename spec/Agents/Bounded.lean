@@ -79,8 +79,8 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd p) (hb : ph.base m = m) :
     rcases Commit.refusal o rev .post with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @submit w s m hd rev =>
-    simp only [Phase.next, Spent.add, Spent.spend]
+  | @submit w s m hd c rev hc =>
+    simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases Commit.refusal o rev .submit with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)

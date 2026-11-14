@@ -7,9 +7,10 @@ job: the plan, the prompt and the checks that fail. While it builds, it
 tests its work as it likes, the test runner among its tools; that testing
 is part of `build`. When it thinks the work is done, it asks the test
 runner to certify a revision: a passing run submits that revision, and a
-failing or late one sends it back to `build`. A submission thus always
-follows a certification. Each commit it makes is a request; the reply has a
-type fixed by that request. It ends when the task is accepted or dropped.
+failing or late one ends the worker; whether the task goes on is the
+foreman's call. A submission thus always follows a certification. Each
+commit it makes is a request; the reply has a type fixed by that request.
+It ends when the task is accepted or dropped, or on a non-certified run.
 
 ## Jargon
 
@@ -19,11 +20,12 @@ type fixed by that request. It ends when the task is accepted or dropped.
   `build`, with no state or step of its own.
 - certify: the worker's request to the test runner for a run of the job's
   whole run set on the revision it thinks done, `Job.run`.
-- certification: the runner's report on that run reading `inTime passed`,
-  `passed`.
+- certification: the runner's passing report on that run, with its proof,
+  a `JobCertification`. The submission carries it to the hub and the foreman.
 -/
 namespace Worker
 open Kernel
+open TestRunner (JobCertification)
 
 /-- What the worker is handed. `base` is the `main` it builds on; `notes`
 are the foreman's notes and contest replies, oldest first; `runSet` is the
@@ -38,23 +40,23 @@ structure Job where
 
 /-- A commit the worker makes: a request the hub answers. -/
 inductive Move
-  /-- The work, for review. -/
-  | submit (rev : Revision)
+  /-- The work, for review, with its certification. -/
+  | submit (c : JobCertification)
   | contest (test why : String)
   | block (why : String)
 
 /-- The hub's possible replies to each move. -/
 inductive Reply : Move → Type
   /-- Back, with the foreman's note and the checks that now fail. -/
-  | sentBack {rev} (note : Revision) (failing : List String) : Reply (.submit rev)
+  | sentBack {c} (note : Revision) (failing : List String) : Reply (.submit c)
   /-- Refused: why, and strikes left. -/
-  | refused {rev} (r : Reason) (strikesLeft : Nat) : Reply (.submit rev)
-  | accepted {rev} : Reply (.submit rev)
+  | refused {c} (r : Reason) (strikesLeft : Nat) : Reply (.submit c)
+  | accepted {c} : Reply (.submit c)
   /-- Its landing onto `main` broke the checks `failing`: build again on
   `main`, in the same round. `some n` when the failure is the work's own,
   a suite strike with `n` left; `none` when `main` brought it in (spec §11). -/
-  | merged {rev} (main : Revision) (failing : List String) (strikesLeft : Option Nat) :
-      Reply (.submit rev)
+  | merged {c} (main : Revision) (failing : List String) (strikesLeft : Option Nat) :
+      Reply (.submit c)
   | replied {t w} (reply : Revision) : Reply (.contest t w)
   /-- Go on with a revised job, in the same round. -/
   | restarted {m} (j : Job) : Reply m
@@ -67,9 +69,9 @@ inductive Live
   | build (j : Job) (round : Nat)
   /-- Asked the test runner to certify `rev`; its report is due. -/
   | certify (j : Job) (round : Nat) (rev : Revision)
-  /-- Submitted `rev`, under review: the worker awaits a revision request
-  or the acceptance. -/
-  | submit (j : Job) (round : Nat) (rev : Revision)
+  /-- Submitted the work certified by `c`, under review: the worker awaits
+  a revision request or the acceptance. -/
+  | submit (j : Job) (round : Nat) (c : JobCertification)
   /-- Contested check `test`, because `why`; the hub's reply is due. -/
   | contest (j : Job) (round : Nat) (test why : String)
   /-- Blocked, because `why`; the hub's reply is due. -/
@@ -77,7 +79,7 @@ inductive Live
 
 /-- The live state that awaits the reply to move `m`. -/
 def Live.awaiting (j : Job) (n : Nat) : Move → Live
-  | .submit rev => .submit j n rev
+  | .submit c => .submit j n c
   | .contest t w => .contest j n t w
   | .block w => .block j n w
 
@@ -87,14 +89,17 @@ inductive End
   | accepted
   /-- The task was dropped. -/
   | dropped (c : Cause)
+  /-- The runner's report on the certification run read a failing or late
+  run. -/
+  | nonCertified
 
 abbrev State := At Live End
 @[match_pattern] abbrev State.build (j : Job) (round : Nat) : State :=
   .live (.build j round)
 @[match_pattern] abbrev State.certify (j : Job) (round : Nat) (rev : Revision) : State :=
   .live (.certify j round rev)
-@[match_pattern] abbrev State.submit (j : Job) (round : Nat) (rev : Revision) : State :=
-  .live (.submit j round rev)
+@[match_pattern] abbrev State.submit (j : Job) (round : Nat) (c : JobCertification) : State :=
+  .live (.submit j round c)
 @[match_pattern] abbrev State.contest (j : Job) (round : Nat) (test why : String) : State :=
   .live (.contest j round test why)
 @[match_pattern] abbrev State.block (j : Job) (round : Nat) (why : String) : State :=
@@ -102,6 +107,7 @@ abbrev State := At Live End
 abbrev State.awaiting (j : Job) (round : Nat) (m : Move) : State := .live (.awaiting j round m)
 @[match_pattern] abbrev State.accepted : State := .done .accepted
 @[match_pattern] abbrev State.dropped (c : Cause) : State := .done (.dropped c)
+@[match_pattern] abbrev State.nonCertified : State := .done .nonCertified
 
 /-- Where reply `r` to move `m` leaves the worker. -/
 def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
@@ -116,29 +122,25 @@ def after (j : Job) (n : Nat) : (m : Move) → Reply m → State
 /-- The certification request on `rev`: the job's whole run set. -/
 def Job.run (j : Job) (rev : Revision) : TestRunner.Request := .part ⟨rev, j.runSet⟩
 
-/-- The report certifies: the run set passed in time. -/
-def passed : TestRunner.Report → Bool
-  | ⟨.inTime .passed, _⟩ => true
-  | ⟨.inTime (.failed _), _⟩ | ⟨.late, _⟩ => false
-
 /-- The worker's legal transitions. -/
 inductive Step : Live → State → Type
   /-- The work looks done: ask the test runner to certify `rev`, by run
   `j.run rev`. -/
   | certify {j n} (rev : Revision) : Step (.build j n) (.certify j n rev)
-  /-- The runner's report `r` on `j.run rev` certifies: submit `rev`. -/
-  | certified {j n rev} (r : TestRunner.Report) (h : passed r = true) :
-      Step (.certify j n rev) (.submit j n rev)
+  /-- The runner's report `r` on `j.run rev` passed: submit `rev`, with
+  the job certification that `r` and its proof make. -/
+  | certified {j n rev} (r : TestRunner.Report) (h : r.passed = true) :
+      Step (.certify j n rev) (.submit j n ⟨rev, j.runSet, r, h⟩)
   /-- The runner's report `r` on `j.run rev` reads a failing or late run:
-  build again. -/
-  | nonCertified {j n rev} (r : TestRunner.Report) (h : passed r = false) :
-      Step (.certify j n rev) (.build j n)
+  the worker ends. -/
+  | nonCertified {j n rev} (r : TestRunner.Report) (h : r.passed = false) :
+      Step (.certify j n rev) .nonCertified
   /-- Contest check `test`, because `why`. -/
   | contest {j n} (test why : String) : Step (.build j n) (.contest j n test why)
   /-- Block, because `why`. -/
   | block {j n} (why : String) : Step (.build j n) (.block j n why)
   /-- The review's outcome: a revision request, the acceptance, or the drop. -/
-  | submitAnswer {j n rev} (r : Reply (.submit rev)) : Step (.submit j n rev) (after j n _ r)
+  | submitAnswer {j n c} (r : Reply (.submit c)) : Step (.submit j n c) (after j n _ r)
   /-- The hub's reply to the contest. -/
   | contestAnswer {j n t w} (r : Reply (.contest t w)) :
       Step (.contest j n t w) (after j n _ r)
@@ -165,32 +167,34 @@ def Live.isStart : Live → Bool
   | .build _ 0 => true
   | .build _ (_ + 1) | .certify .. | .submit .. | .contest .. | .block .. => false
 
-/-- A submission follows a certification: the one step into `submit` on
-`rev` is `certified`, from `certify` on `rev`. -/
-theorem submit_certified (st : Step s t) (h : t = .submit j n rev) :
-    s = .certify j n rev := by
+/-- A submission follows a certification: the one step into `submit` with
+certification `c` is `certified`, from `certify` on `c.rev`, and `c` is
+on the job's run set. -/
+theorem submit_certified (st : Step s t) (h : t = .submit j n c) :
+    s = .certify j n c.rev ∧ c.runSet = j.runSet := by
   cases st with
-  | certified => cases h; rfl
+  | certified => cases h; exact ⟨rfl, rfl⟩
   | certify | nonCertified | contest | block => cases h
   | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [after] at h
 
 /-- While it waits on a submission, the worker's only step is the hub's
 reply. -/
-theorem submit_steps (st : Step (.submit j n rev) t) :
-    ∃ r : Reply (.submit rev), t = after j n _ r := by
+theorem submit_steps (st : Step (.submit j n c) t) :
+    ∃ r : Reply (.submit c), t = after j n _ r := by
   cases st with
   | submitAnswer r => exact ⟨r, rfl⟩
 
 /-- A send-back hands the worker its note and the checks that now fail. -/
-theorem sentBack_kept (j : Job) (n : Nat) (rev note : Revision) (fl : List String) :
-    after j n (.submit rev) (.sentBack note fl) =
+theorem sentBack_kept (j : Job) (n : Nat) (c : JobCertification) (note : Revision)
+    (fl : List String) :
+    after j n (.submit c) (.sentBack note fl) =
       .build { j with failing := fl, notes := j.notes ++ [note] } (n + 1) := rfl
 
 /-- A broken landing hands the worker what broke, and the `main` to build
 on, in the same round. -/
-theorem merged_kept (j : Job) (n : Nat) (rev main : Revision) (fl : List String)
-    (k : Option Nat) :
-    after j n (.submit rev) (.merged main fl k) =
+theorem merged_kept (j : Job) (n : Nat) (c : JobCertification) (main : Revision)
+    (fl : List String) (k : Option Nat) :
+    after j n (.submit c) (.merged main fl k) =
       .build { j with base := main, failing := fl } n := rfl
 
 def Live.round : Live → Nat
@@ -221,7 +225,7 @@ def map : Map where
   edges := edges% Live End Step [
     certify : build ⟶ certify,
     certified : certify ⟶ submit,
-    nonCertified : certify ⟶ build,
+    nonCertified : certify ⟶ nonCertified,
     contest : build ⟶ contest,
     block : build ⟶ block,
     submitAnswer : submit ⟶ build | accepted | dropped,
@@ -243,7 +247,7 @@ abbrev machine : Machine where
   sound st := by
     cases st with
     | certify | certified | nonCertified | contest | block =>
-      simp [map, At.mode, Live.ctorIdx, Step.ctorIdx]
+      simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
     | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> simp [map, after, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
   startSound s h := by
     cases s with
@@ -251,18 +255,19 @@ abbrev machine : Machine where
     | _ => simp_all [Live.isStart]
   actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
 
-/-- A submission and what follows it, from `build`: the certification of
-`rev`, its submit, then `r`. -/
-def submitThen {j : Job} {n : Nat} {rev : Revision} {t : State}
-    (r : machine.Run (State.submit j n rev) t) :
+/-- A submission and what follows it, from `build`: the certification `c`
+on the job's run set, its submit, then `r`. -/
+def submitThen {j : Job} {n : Nat} {t : State} (c : JobCertification)
+    (hs : c.runSet = j.runSet) (r : machine.Run (State.submit j n c) t) :
     Steps machine.Next (State.build j n) t :=
-  .mk (Step.certify rev) (.next (Step.certified (j := j) (n := n) ⟨.inTime .passed, 0⟩ rfl) r)
+  match c, hs with
+  | ⟨rev, _, rep, hp⟩, rfl => .mk (Step.certify rev) (.next (Step.certified rep hp) r)
 
 /-- The round never goes back from one live state to the next. -/
 theorem step_round (st : Step s t) : ∀ u, t = .live u → s.round ≤ u.round := by
   cases st with
-  | certify | certified | nonCertified | contest | block =>
-    intro u h; cases h; exact Nat.le_refl _
+  | certify | certified | contest | block => intro u h; cases h; exact Nat.le_refl _
+  | nonCertified => intro u h; cases h
   | submitAnswer r | contestAnswer r | blockAnswer r => cases r <;> intro u h <;> simp [after] at h <;> subst h <;> simp [Live.round]
 
 /-- Along a run that ends live, the round never goes back. -/

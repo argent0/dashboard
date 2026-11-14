@@ -95,7 +95,7 @@ def contestLog : Log :=
 def contest : Goal lim o' contestLog :=
   .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
     (.plan "plan" p)) (.post "post")) (.contest "con" "t" "t asks for more than the brief"))
-    (.reply "rep")) (.submit "sub")) (.recommend "rec" ["t"]))
+    (.reply "rep")) (.submit "sub" rfl rfl rfl)) (.recommend "rec" ["t"]))
     (.trim "trim" (by decide) rfl rfl rfl)) (.accept "acc")
 
 /-- The landing merges the trim. -/

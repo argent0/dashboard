@@ -31,7 +31,12 @@ the worker, a scope strike. -/
 def owns (r : Role) (rev : Revision) : Option Staged.Trespass :=
   if rev = "out" then some (.writtenByNobody r [.other ["out"]]) else none
 
-def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns, fun _ => []⟩
+/-- Every revision carries the job certification of a passing run on the
+empty run set. -/
+def certification (rev : Revision) : Option TestRunner.JobCertification :=
+  some ⟨rev, [], ⟨.inTime .passed, 0⟩, rfl⟩
+
+def o : Oracles := ⟨"main0", parents, failing, merge, archOk, owns, fun _ => [], certification⟩
 def lim : Limits := {}
 def p : Plan := { name := ⟨"a"⟩ }
 def g : Planner.Goal := .fromOperator "ship a"
@@ -50,7 +55,7 @@ def loopLog : Log :=
 
 def loop : Goal lim o loopLog :=
   .commit (.commit (.commit (.commit (.commit .empty (.plan "plan" p)) (.post "post"))
-    (.submit "sub")) (.recommend "rec" [])) (.accept "acc")
+    (.submit "sub" rfl rfl rfl)) (.recommend "rec" [])) (.accept "acc")
 
 example : workerView lim o loopLog = some .accepted := rfl
 example : foremanView lim o loopLog = some .accepted := rfl
@@ -71,8 +76,8 @@ def brokenLog : Log :=
 
 def brokenLoop : Goal lim o brokenLog :=
   .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
-    (.plan "plan" p)) (.post "post")) (.submit "sub1")) (.recommend "rec1" []))
-    (.accept "acc1")) (.submit "sub")) (.recommend "rec2" [])) (.accept "acc2")
+    (.plan "plan" p)) (.post "post")) (.submit "sub1" rfl rfl rfl)) (.recommend "rec1" []))
+    (.accept "acc1")) (.submit "sub" rfl rfl rfl)) (.recommend "rec2" [])) (.accept "acc2")
 
 /-- After `m1`, the worker builds again, in the same round, against what
 broke, and `main` stays. -/
@@ -90,7 +95,7 @@ again. -/
 def scopeLog : Log := honest [("out", .submit), ("post", .post), ("plan", .plan p)]
 
 def scope : Goal lim o scopeLog :=
-  .commit (.commit (.commit .empty (.plan "plan" p)) (.post "post")) (.submit "out")
+  .commit (.commit (.commit .empty (.plan "plan" p)) (.post "post")) (.submit "out" rfl rfl rfl)
 
 example : workerView lim o scopeLog = some (.build ⟨p, "post", "main0", ["t"], [], []⟩ 0) := rfl
 example : (status lim o scopeLog).spent.strikes.scope = 1 := rfl
@@ -228,7 +233,7 @@ the log, and `d1` is refused, so the planner still designs.
 
     example : Goal lim o (⟨.worker, "acc", .accept⟩ :: loopLog.drop 1) :=
       .commit (.commit (.commit (.commit (.commit .empty (.plan "plan" p)) (.post "post"))
-        (.submit "sub")) (.recommend "rec" [])) (.accept "acc")
+        (.submit "sub" rfl rfl rfl)) (.recommend "rec" [])) (.accept "acc")
 
     error: Application type mismatch: The argument
       Allowed.accept "acc"
@@ -272,7 +277,7 @@ is at the recommendation `rec`.
         (honest [("x", .trim), ("rec", .recommend ["t"]), ("sub", .submit), ("post", .post),
           ("plan", .plan p)]) :=
       .commit (.commit (.commit (.commit (.commit .empty (.plan "plan" p)) (.post "post"))
-        (.submit "sub")) (.recommend "rec" ["t"])) (.trim "x" (by decide) rfl rfl rfl)
+        (.submit "sub" rfl rfl rfl)) (.recommend "rec" ["t"])) (.trim "x" (by decide) rfl rfl rfl)
 
     error: Application type mismatch: The argument
       rfl

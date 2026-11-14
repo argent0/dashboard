@@ -102,14 +102,14 @@ def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
         · exact .inr ⟨rfl⟩
         · exact .inl (Steps.one (.reply (.dropped (.strikes r))))
   | @postUnsure p held s m hd rev why => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
-  | @submit w s m hd rev =>
-    simp only [Phase.next, Spent.add, Spent.spend]
+  | @submit w s m hd c rev hc _ hs =>
+    simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
-    · exact .inl (Worker.submitThen .stay)
+    · exact .inl (Worker.submitThen c hs .stay)
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r
-      · exact .inl (Worker.submitThen (rev := rev) (.one (.submitAnswer (.refused r (left lim s r)))))
-      · exact .inl (Worker.submitThen (rev := rev) (.one (.submitAnswer (.dropped (.strikes r)))))
+      · exact .inl (Worker.submitThen c hs (.one (.submitAnswer (.refused r (left lim s r)))))
+      · exact .inl (Worker.submitThen c hs (.one (.submitAnswer (.dropped (.strikes r)))))
   | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
@@ -184,10 +184,10 @@ def foremanPart (h : Allowed lim o ph s m hd p) :
       · exact .inl (Steps.two (.post rev) (.repost ⟨p, s.rounds⟩))
       · exact .inl (Steps.one (.post rev))
   | postUnsure rev why => exact .inl (Steps.one (.postUnsure why))
-  | @submit w s m hd rev =>
-    simp only [Phase.next, Spent.add, Spent.spend]
+  | @submit w s m hd c rev hc =>
+    simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
-    · exact .inl (Steps.one (.asked (.review s.rounds rev)))
+    · exact .inl (Steps.one (.asked (.review s.rounds c)))
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r <;> exact .inr ⟨rfl⟩
   | @contest w s m hd rev t why =>
@@ -259,8 +259,8 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd p) :
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.report (.stopped (.strikes r)) rfl))
   | postUnsure rev why => exact .inl (Steps.one (.report (.doubt why) rfl))
-  | @submit w s m hd rev =>
-    simp only [Status.next, Phase.next]
+  | @submit w s m hd c rev hc =>
+    simp only [Status.next, Phase.next, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
     · exact .inr ⟨rfl⟩
     · simp only [strike, Work.stop]

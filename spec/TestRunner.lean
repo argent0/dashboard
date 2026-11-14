@@ -32,6 +32,8 @@ Clients read reports alone.
 - report: the runner's answer: the timing, then the passing, and the run's
   wall time for reference.
 - memory: the runner's private state across requests, `μ`.
+- job certification: a passing report on a job's whole run set, with its
+  proof, `JobCertification`.
 
 Replaces: spec §6.2 "The project suite", §6.6 "Scoped runs", §16 retries
 (gone: one run decides), §15 flaky-test fixes (gone with them), §15.1
@@ -104,6 +106,24 @@ structure Report where
   timing : Timing
   ms : Nat
   deriving Repr, DecidableEq
+
+/-- The report reads a pass: the run completed in time and passed. -/
+def Report.passed : Report → Bool
+  | ⟨.inTime .passed, _⟩ => true
+  | ⟨.inTime (.failed _), _⟩ | ⟨.late, _⟩ => false
+
+/-- A job's certification: the runner's proof that the run set `runSet`
+passed on `rev`, in time. The worker attaches it to its submission; the hub
+stores it; the foreman reviews it. -/
+structure JobCertification where
+  rev : Revision
+  runSet : List String
+  report : Report
+  passed : report.passed = true
+  deriving Repr, DecidableEq
+
+/-- The run a certification answers: the partial run of `runSet` on `rev`. -/
+def JobCertification.request (c : JobCertification) : Request := .part ⟨c.rev, c.runSet⟩
 
 /-- The runner's live states, over its memory `μ`. -/
 inductive Live (μ : Type)
