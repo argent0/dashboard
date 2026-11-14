@@ -9,7 +9,7 @@ One file per FSM. Start a session with a single file:
 | Planner | [`fsm-planner.md`](fsm-planner.md) |
 | Worker | [`fsm-worker.md`](fsm-worker.md) |
 
-TestRunner was worked in the main session (Timely / CheckResult / CheckAnswer);
+TestRunner was worked in the main session (`Timely` / `CheckResult`);
 it has no review file here.
 
 Each FSM file is self-contained: final review plus nested design alternatives.

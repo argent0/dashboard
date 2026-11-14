@@ -20,8 +20,9 @@ It ends when the task is accepted or dropped, or on a non-certified run.
   `build`, with no state or step of its own.
 - certify: the worker's request to the test runner for a run of the job's
   whole run set on the revision it thinks done, `Job.run`.
-- certification: the runner's passing report on that run, with its proof,
-  a `JobCertification`. The submission carries it to the hub and the foreman.
+- certification: a pass-by-construction token that the job's run set passed
+  on a revision, `JobCertification`. The submission carries it to the hub
+  and the foreman.
 -/
 namespace Worker
 open Kernel
@@ -127,13 +128,13 @@ inductive Step : Live → State → Type
   /-- The work looks done: ask the test runner to certify `rev`, by run
   `j.run rev`. -/
   | certify {j n} (rev : Revision) : Step (.build j n) (.certify j n rev)
-  /-- The runner's answer `a` on `j.run rev` is a timely pass: submit `rev`
-  with the job certification that pass makes. -/
-  | certified {j n rev} (a : TestRunner.CheckAnswer) (h : a = .timely .passed) :
+  /-- The runner's `Timely CheckResult` `r` on `j.run rev` is a timely pass:
+  submit `rev` with the job certification that pass makes. -/
+  | certified {j n rev} (r : Timely TestRunner.CheckResult) (h : r = .timely .passed) :
       Step (.certify j n rev) (.submit j n ⟨rev, j.runSet⟩)
-  /-- The runner's answer `a` on `j.run rev` is a timeout or a timely fail:
-  the worker ends. -/
-  | nonCertified {j n rev} (a : TestRunner.CheckAnswer) (h : a ≠ .timely .passed) :
+  /-- The runner's `Timely CheckResult` `r` on `j.run rev` is a timeout or a
+  timely fail: the worker ends. -/
+  | nonCertified {j n rev} (r : Timely TestRunner.CheckResult) (h : r ≠ .timely .passed) :
       Step (.certify j n rev) .nonCertified
   /-- Contest check `test`, because `why`. -/
   | contest {j n} (test why : String) : Step (.build j n) (.contest j n test why)
