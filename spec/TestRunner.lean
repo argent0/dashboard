@@ -4,34 +4,16 @@ import Data.Timely
 /-!
 # The test runner: a machine that runs the suite and reports evidence
 
-The one component that runs tests (operator, 2026-10-25). Its own process;
-the player and every role are its clients. A client asks for one run on one
-commit; the runner answers with evidence, in two questions asked in order:
-
-1. Did we get an answer in time? — `Timely` (`timeout` | `timely …`)
-2. What was the answer? — `CheckResult` (`passed` | `failed`), under `timely`
-
-There are two kinds of run, each with its own limit:
-
-- A total suite run asks: does the whole suite, on this commit, complete
-  within `Limits.totalMs`, and does it pass? Evidence on the code as
-  one unit.
-- A partial suite run asks: do these checks, on this commit, complete
-  within `Limits.partialMs`, and do they pass? Its limit holds for
-  the run as a whole, whatever its size. A partial run holding
-  every check stays partial.
-
-The runner's memory (`μ`) is its own: it decides alone whether to run a check
-or answer from what it holds, deterministically. Clients read a
-`Timely CheckResult`: what this run did, on this request, with the memory the
-runner had at that moment. Wall-clock duration is used only to choose
-`timeout` vs `timely` on a step; it is absent from that value.
+The one component that runs tests. Its own process; the player and every role
+are its clients. A client asks for one run on one commit; the runner answers
+with evidence, in two questions asked in order: in time?, then pass or fail.
+Wall-clock duration chooses the arm on a step and is absent from the value.
+Memory (`μ`) is the runner's alone.
 
 ## Jargon
 
 - client: the player or an agent in one role, asking for a run.
 - request: one run on one commit, total or partial.
-- check result: pass or fail (with failing check names) for a timely finish.
 - memory: the runner's private state across requests, `μ`.
 - job certification: a pass-by-construction token that a job's run set passed
   on a revision, `JobCertification`.
@@ -80,25 +62,20 @@ def Limits.of (l : Limits) : Request → Nat
   | .total _ => l.totalMs
   | .part _ => l.partialMs
 
-/-- The second question: what was the answer, given a timely finish.
-
-Open: whether the failing checks' names are evidence or reference; the
-player hands them to the worker today (`Worker.Reply.sentBack`). -/
+/-- Pass or fail under `timely`. Open: whether failing names are evidence or
+reference; the player hands them to the worker today (`Worker.Reply.sentBack`). -/
 inductive CheckResult
   | passed
   | failed (failing : List String)
   deriving Repr, DecidableEq
 
-/-- A job's certification: the run set `runSet` passed on `rev`. Pass by
-construction — the token *is* a pass; recover the value as
-`.timely .passed`. The worker attaches it to its submission; the hub stores
-it; the foreman reviews it. -/
+/-- Pass-by-construction: `runSet` passed on `rev`. -/
 structure JobCertification where
   rev : Revision
   runSet : List String
   deriving Repr, DecidableEq
 
-/-- The `Timely CheckResult` a certification stands for. -/
+/-- Always `.timely .passed`. -/
 def JobCertification.result (_c : JobCertification) : Timely CheckResult :=
   .timely .passed
 
@@ -111,9 +88,9 @@ inductive Live (μ : Type)
   | idle (m : μ)
   /-- Running request `q`. -/
   | running (m : μ) (q : Request)
-  /-- `q` finished within its limit; the check result is next. -/
+  /-- `q` finished within its limit; pass or fail is next. -/
   | completed (m : μ) (q : Request)
-  /-- The `Timely CheckResult` on `q` is ready for its client. -/
+  /-- Ready for the client: `Timely CheckResult` (`timeout` | `timely`). -/
   | answered (m : μ) (q : Request) (r : Timely CheckResult)
 
 /-- The runner's ends: it has none; it serves for as long as it runs. -/
