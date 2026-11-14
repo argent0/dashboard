@@ -9,7 +9,7 @@ The hub of one goal (decision 12). Every event of the loop is a commit to
 the hub, pushed by one role; the log holds them newest first. Each push is
 one git commit, named by its own revision: a commit that carries work (a
 design, a post, a submission) is that work, and any other is a marker, an
-empty commit whose subject names it (spec §5). The player is the hub's sole
+empty commit whose subject names it. The player is the hub's sole
 writer: what it does, the checks and the merges, is the effect a legal
 commit has on the hub, read through the oracles (`Oracles`). Git is how the
 log is stored: the codec (`Codec.lean`) writes a log as refs and commits of
@@ -17,7 +17,7 @@ the git layer (`Player.lean`) and reads it back.
 
 The hub's status is a function of the log: `status l` folds each commit's
 effect into where the goal stands, the architect's answers, `main`, the
-goal's branch tip, and the counters (spec §10). Every push the hub takes
+goal's branch tip, and the counters. Every push the hub takes
 sits on the goal's branch and moves its tip: `main` until the plan, the
 task's branch from the plan on. So the planner's question and abandon and
 the architect's decline are markers on `main`, and `main` moves with them.
@@ -45,12 +45,12 @@ inductive Merge
   | onto (merge : Revision)
   | conflict (paths : List String)
 
-/-- A commit to the hub of one goal: what it asks of the hub (spec §9). The
+/-- A commit to the hub of one goal: what it asks of the hub. The
 revision is the push's own (`Push.rev`): for a commit that carries work, the
 work; for a marker, the empty commit.
 
 Open: readers asked to rename `HubLog.Commit` → `Transition` (as
-`Staged.Transition` reads it) and `drop` → `retire` (spec §9's word). -/
+`Staged.Transition` reads it) and `drop` → `retire`. -/
 inductive Commit
   -- the planner's
   /-- A marker on `main` that names a need to the architect. -/
@@ -62,7 +62,7 @@ inductive Commit
   /-- A marker that lands the tip the hub holds: the work the foreman
   recommends, or its trim. -/
   | accept
-  /-- Drops the checks the foreman names (spec §6.5). -/
+  /-- Drops the checks the foreman names. -/
   | trim
   /-- Declares the task again, revised. -/
   | continue (p : Plan)
@@ -96,7 +96,7 @@ def Commit.author : Commit → Role
   | .post | .unsure _ | .sendBack | .recommend _ | .reply => .foreman
   | .submit | .contest .. | .block _ => .worker
 
-/-- A commit as it reaches the hub: pushed by `role`, on a ref of its own,
+/-- A commit as it reaches the hub: pushed by `role`, on a ref of its own
 as the git commit `rev`. -/
 structure Push where
   role : Role
@@ -109,13 +109,13 @@ abbrev Log := List Push
 
 /-- What the hub reads a commit through. `base`: `main` when the goal
 starts. `parents rev`: the commits `rev` sits on, as git records them. `runSet rev`: the
-run set at `rev`, the checks a task posted at `rev` is weighed against (spec §6.6). `failing
+run set at `rev`, the checks a task posted at `rev` is weighed against. `failing
 rev`: the checks of the run set that fail at `rev`. `merge main rev`: merging `rev` onto
 `main`. `archOk rev`: the architect's design at `rev` passes `confine`
-and `elaborate` (spec §5 "`main` is player-only", `arch check`), or the
+and `elaborate`, or the
 rejection they give. `owns r rev`: how `rev`, pushed by `r`, leaves `r`'s
 paths, if it does: `confine`'s `Staged.Trespass` over `Staged.writers`
-(spec §5 "Path ownership", §8.3, §17), whose cost is the worker's `pins`
+, whose cost is the worker's `pins`
 and `scope` and the others' `ownership`. `certification rev`: the job
 certification the hub stores with the submission `rev`, if any. Open: these path rules become
 rules over the tree when the hub log's oracles meet the git layer's. -/
@@ -196,8 +196,7 @@ def Work.sentBack (w : Work) (note : Revision) (fl : List String) : Work :=
 def Work.replied (w : Work) (rev : Revision) : Work :=
   { w with job := { w.job with notes := w.job.notes ++ [rev] } }
 
-/-- The work after its landing onto `m` broke `fl`: it builds on `m` (spec
-§11). -/
+/-- The work after its landing onto `m` broke `fl`: it builds on `m`. -/
 def Work.merged (w : Work) (m : Revision) (fl : List String) : Work :=
   { w with job := { w.job with base := m, failing := fl } }
 
@@ -230,7 +229,7 @@ inductive Phase
   /-- Stopped for `cause`; `worker` tells whether a worker was there. -/
   | stopping (a : Foreman.Assignment) (prompt : Revision) (cause : Cause) (worker : Bool)
   /-- The planner resolves a conflict on `paths`: merging `tip` onto
-  `onto`, the `main` it was recorded against (spec §11). The worker waits
+  `onto`, the `main` it was recorded against. The worker waits
   on `sub`. -/
   | resolving (w : Work) (paths : List String) (sub : TestRunner.JobCertification)
       (tip onto : Revision)
@@ -267,7 +266,7 @@ def Phase.turn : Phase → Option Role
   | .serving _ => some .worker
   | .abandoned _ | .landed _ | .dropped .. => none
 
-/-- Strikes, one counter per reason (spec §10). They never reset. -/
+/-- Strikes, one counter per reason. They never reset. -/
 structure Strikes where
   ownership : Nat := 0
   pins : Nat := 0
@@ -320,7 +319,7 @@ structure Status where
 variable (lim : Limits) (o : Oracles)
 
 /-- What the hub finds wrong with commit `c` at revision `rev`, if anything
-(spec §5, §9's last column): `confine` first, its author's paths (`owns`),
+: `confine` first, its author's paths (`owns`),
 then `weigh`, its claim against the run set (`failing`). -/
 def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
   | .post => match o.owns .foreman rev with
@@ -339,8 +338,7 @@ def Commit.rejection (rev : Revision) : Commit → Option Staged.Rejection
   | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
   | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
-/-- The strike the hub counts for commit `c` at `rev`, if refused (spec
-§10): its rejection's cost (`Staged.Rejection.kernelStrike?`). The four
+/-- The strike the hub counts for commit `c` at `rev`, if refused: its rejection's cost (`Staged.Rejection.kernelStrike?`). The four
 commits that run `confine` and `weigh` are the ones refused. -/
 def Commit.refusal (rev : Revision) (c : Commit) : Option Reason :=
   match c with
@@ -349,7 +347,7 @@ def Commit.refusal (rev : Revision) (c : Commit) : Option Reason :=
   | .ask _ | .plan _ | .abandon _ | .accept | .trim | .continue _ | .resolve | .drop _
   | .propose | .decline _ | .unsure _ | .recommend _ | .contest .. | .block _ => none
 
-/-- Every rejection the hub finds costs a strike it counts (spec §10): the
+/-- Every rejection the hub finds costs a strike it counts: the
 stages lose no refusal on the way to `Kernel.Reason`. -/
 theorem Commit.refusal_of_rejection (rev : Revision) (c : Commit)
     (h : (c.rejection o rev).isSome) : (c.refusal o rev).isSome := by
@@ -362,9 +360,9 @@ theorem Commit.refusal_of_rejection (rev : Revision) (c : Commit)
 
 /-- What landing `rev`, built on `base`, onto `main` `m` spends: a broken
 run set is a strike when `main` held still, and free when `main` brought
-it in (spec §11; `Staged.land`, `Staged.Landing.kernelStrike?`).
+it in.
 
-Open: a broken landing strikes `suite` here, `accept` in spec §11. -/
+Open: a broken landing strikes `suite` here, `accept`. -/
 def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
   match o.merge m rev with
   | .onto m' =>
@@ -407,10 +405,9 @@ def strike (s : Spent) (r : Reason) (stay stop : Phase) : Phase :=
 /-- Landing `tip` onto `main` `m` for work `w`, whose worker waits on `sub`:
 on `main`; a broken run set, back to the worker on `m` with what broke; or
 a conflict recorded against `m`. The broken run set is a strike when `main`
-held still since the work's base, and free when `main` brought it in (spec
-§11; `Staged.land` gives the same four outcomes as a `Staged.Landing`).
+held still since the work's base, and free when `main` brought it in.
 
-Open: a broken landing strikes `suite` here, `accept` in spec §11. -/
+Open: a broken landing strikes `suite` here, `accept`. -/
 def land (s : Spent) (m : Revision) (w : Work) (sub : TestRunner.JobCertification)
     (tip : Revision) : Phase :=
   match o.merge m tip with
@@ -506,7 +503,7 @@ def Push.main? (ph : Phase) (m : Revision) (p : Push) : Option Revision :=
   | .reply | .submit | .contest .. | .block _ => none
 
 /-- Whether the hub takes push `p` onto the goal's branch: a refused commit
-and a refused design go to the rejected ledger instead (spec §5). -/
+and a refused design go to the rejected ledger instead. -/
 def Push.taken (p : Push) : Bool :=
   match p.commit with
   | .propose => match o.archOk p.rev with
@@ -561,7 +558,7 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   | askUnsure {w k s m hd} (rev : Revision) (why : String) :
       Allowed (.asking w k) s m hd ⟨.foreman, rev, .unsure why⟩
   /-- The planner's trim sits on the goal's branch, stays in its paths and
-  passes the run set (spec §6.5). -/
+  passes the run set. -/
   | trim {w t tip sub s m hd} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
       (hparent : o.parents rev = [hd]) (ho : o.owns .planner rev = none) :
       Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .trim⟩
@@ -573,7 +570,7 @@ inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
       (hl : s.continues + 1 ≤ lim.continues) :
       Allowed (.doubting a why h) s m hd ⟨.planner, rev, .continue p⟩
   /-- The resolution merges exactly the recorded `main` into the goal's
-  branch, and stays in its paths (spec §11). -/
+  branch, and stays in its paths. -/
   | resolve {w paths sub tip onto s m hd} (rev : Revision) (h : o.parents rev = [hd, onto])
       (ho : o.owns .planner rev = none) :
       Allowed (.resolving w paths sub tip onto) s m hd ⟨.planner, rev, .resolve⟩
@@ -614,7 +611,7 @@ def Phase.move {s m hd} : (ph : Phase) → ph.final = false →
   | .resolving .., _ => ⟨_, .drop "" "" rfl⟩
   | .abandoned _, h | .landed _, h | .dropped .., h => nomatch h
 
-/-- A legal log that admits no push is at an end. With `Hub.bounded`,
+/-- A legal log that admits no push is at an end. With `Hub.bounded`
 every goal reaches an end. -/
 theorem Hub.ends {l : Log} (h : ∀ p, Legal lim o l p → False) :
     (status lim o l).phase.final = true := by
@@ -632,7 +629,7 @@ def Phase.workerless : Phase → Bool
   | .dropped _ _ _ wc => wc.isNone
   | .serving _ | .asking .. | .deciding .. | .resolving .. | .landed _ => false
 
-/-- No worker, no round; and the work builds on `main`. Within one goal,
+/-- No worker, no round; and the work builds on `main`. Within one goal
 `main` holds still while work is out, so every broken landing is a
 strike: the free one waits for other goals to land. -/
 structure Ok (ph : Phase) (s : Spent) (m : Revision) : Prop where

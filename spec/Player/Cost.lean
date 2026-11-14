@@ -1,6 +1,6 @@
 /-
 What a rejection costs (`Staged.Rejection.cost`): a strike on one `Reason`,
-each with its own counter per task and its limit in the roadmap (spec §10),
+each with its own counter per task and its limit in the roadmap,
 spelled as Rust's `config::Reason` spells it.
 -/
 import Planner.Types
@@ -9,20 +9,20 @@ namespace Spec
 open Dashboard
 
 -- ---------------------------------------------------------------------------
--- Rejections and limits (§10)
+-- Rejections and limits
 -- ---------------------------------------------------------------------------
 
 /-- A rejection reason; each has its own strike counter per task. -/
 inductive Reason
-  /-- Rebase, amend, force push, merge commit (§5). -/
+  /-- Rebase, amend, force push, merge commit. -/
   | history
   /-- A commit that fits no transition, or touches paths it may not. -/
   | ownership
-  /-- A finish that changed a pinned file (§8.3). -/
+  /-- A finish that changed a pinned file. -/
   | pins
-  /-- A finish outside the task's scope (§8.3). -/
+  /-- A finish outside the task's scope. -/
   | scope
-  /-- A finish whose run set fails (§6.6). -/
+  /-- A finish whose run set fails. -/
   | suite
   /-- An invalid plan or replan: bad task name, bad dependency, cycle. -/
   | plan
@@ -34,7 +34,7 @@ inductive Reason
   | accept
   /-- A retire of a task in flight and unescalated. -/
   | retire
-  /-- A spike's finish whose findings or claims fail to validate (§14). -/
+  /-- A spike's finish whose findings or claims fail to validate. -/
   | claims
   /-- A test run past its `[test_time]` limit (`Timely.timeout`). -/
   | testsLate

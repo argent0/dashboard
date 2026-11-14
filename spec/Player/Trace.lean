@@ -1,7 +1,7 @@
 /-
 Stage 2, `Staged.trace`, reads the commit graph. This is what it reads: who
 wrote a commit, its parents, its tree of files, and the store, the hub as
-git holds it: a map from ref to commit (spec §2, §4, §5, §8.2). Git is abstract here: a commit is
+git holds it: a map from ref to commit. Git is abstract here: a commit is
 parents plus a tree, a tree a snapshot of files. The changed files `trace`
 passes on are `Path`s, the values the later stages compare.
 -/
@@ -11,12 +11,12 @@ namespace Spec
 open Dashboard
 
 -- ---------------------------------------------------------------------------
--- Authors (§2, §4)
+-- Authors
 -- ---------------------------------------------------------------------------
 
 /-- Who wrote a commit: an agent, in its role's clone, or the player itself
 (merges, syncs). The player sets it from the clone it fetched the commit from
-(§4: provenance by fetch source); git spells it as the author name. The
+(: provenance by fetch source); git spells it as the author name. The
 player writes every ref.
 
 - agent: a session acting in one role, in that role's own clone.
@@ -31,7 +31,7 @@ inductive Author
 instance : Coe Kernel.Role Author := ⟨.agent⟩
 
 -- ---------------------------------------------------------------------------
--- Files (§8.2)
+-- Files
 -- ---------------------------------------------------------------------------
 
 /-- A file of a tree, named by the role the hub gives it. `rel` is a path as
@@ -40,7 +40,7 @@ reaches them. -/
 inductive Path
   /-- `tasks/Roadmap.lean`: phases, limits, `docs_paths` (decision 6). -/
   | roadmap
-  /-- `prompts.kdl`: every prompt the player sends (§19). -/
+  /-- `prompts.kdl`: every prompt the player sends. -/
   | prompts
   /-- `tasks/<task>/Task.lean`: the task's declaration. -/
   | taskDecl (s : TaskName)
@@ -48,10 +48,10 @@ inductive Path
   | prompt (s : TaskName)
   /-- `tasks/<task>/reviews/r<round>.md`: a send-back's note. -/
   | review (s : TaskName) (round : Nat)
-  /-- Any other file under `tasks/<task>/`: a spike's questions, baselines,
-  claims and findings (§14), a contest (§18). -/
+  /-- Any other file under `tasks/<task>/`: a spike's questions, baselines
+  claims and findings, a contest. -/
   | taskFile (s : TaskName) (rel : List String)
-  /-- `architecture/Tests/<task>.lean`: the checks a task's post adds (§6.3). -/
+  /-- `architecture/Tests/<task>.lean`: the checks a task's post adds. -/
   | tests (s : TaskName)
   /-- `architecture/Tests/<task>.worker.lean`: the checks its worker adds. -/
   | workerTests (s : TaskName)
@@ -171,11 +171,11 @@ def Tree.ofList (fs : List (Path × Blob)) : Tree :=
   ⟨sorted.foldr (fun f acc => if acc.any (·.1 == f.1) then acc else f :: acc) []⟩
 
 -- ---------------------------------------------------------------------------
--- Commits and the hub (§4, §5)
+-- Commits and the hub
 -- ---------------------------------------------------------------------------
 
-/-- A commit: who made it, its parents, its tree and its message (markers,
-§5, are read from the subject; the player's merge carries `Task: <task>`). -/
+/-- A commit: who made it, its parents, its tree and its message (markers
+, are read from the subject; the player's merge carries `Task: <task>`). -/
 structure Commit where
   id : String
   author : Author

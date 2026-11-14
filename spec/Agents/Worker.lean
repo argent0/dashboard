@@ -14,7 +14,7 @@ It ends when the task is accepted or dropped, or on a non-certified run.
 
 ## Jargon
 
-- run set: the checks the hub weighs a submission against (spec §6.6),
+- run set: the checks the hub weighs a submission against,
   `Job.runSet`.
 - testing: what the worker does while it builds; it lives inside
   `build`, with no state or step of its own.
@@ -54,7 +54,7 @@ inductive Reply : Move → Type
   | accepted {c} : Reply (.submit c)
   /-- Its landing onto `main` broke the checks `failing`: build again on
   `main`, in the same round. `some n` when the failure is the work's own,
-  a suite strike with `n` left; `none` when `main` brought it in (spec §11). -/
+  a suite strike with `n` left; `none` when `main` brought it in. -/
   | merged {c} (main : Revision) (failing : List String) (strikesLeft : Option Nat) :
       Reply (.submit c)
   | replied {t w} (reply : Revision) : Reply (.contest t w)

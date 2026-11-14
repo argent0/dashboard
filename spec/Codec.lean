@@ -27,14 +27,14 @@ on the recorded `main`. Its message names the transition (`message`). A
 marker keeps its parent's tree; a commit that carries work has its own
 (`Files`).
 
-| the push                 | what the store gains                                      |
+| the push | what the store gains |
 |--------------------------|-----------------------------------------------------------|
-| any                      | the commit, and `refs/incoming/<role>/<owner>` at it      |
-| taken by the hub         | the goal's branch at it                                   |
-| a marker on `main`, a design taken | `main` at it: `main` is the goal's branch then   |
-| a landing                | the player's merge commit, and `main` at it               |
-| a retire                 | the task's branch moved to `refs/retired/<task>`          |
-| refused                  | the next `refs/rejected/<owner>/<n>` at it                |
+| any | the commit, and `refs/incoming/<role>/<owner>` at it |
+| taken by the hub | the goal's branch at it |
+| a marker on `main`, a design taken | `main` at it: `main` is the goal's branch then |
+| a landing | the player's merge commit, and `main` at it |
+| a retire | the task's branch moved to `refs/retired/<task>` |
+| refused | the next `refs/rejected/<owner>/<n>` at it |
 
 Each fact is kept once: a rejection's reason, the work's base, the strikes
 and the phase follow from the log through the oracles, so the store holds
@@ -48,7 +48,7 @@ contents come from the tasks package of its tree.
 namespace Codec
 open Kernel HubLog
 
-/-- The trees git holds for the revisions the log names: the agents' work,
+/-- The trees git holds for the revisions the log names: the agents' work
 the player's merges, and `main` at the goal's start. -/
 abbrev Files := Revision → Spec.Tree
 
@@ -59,7 +59,7 @@ def _root_.HubLog.Phase.plan? : Phase → Option Plan
   | .serving w | .asking w _ | .deciding w .. | .resolving w .. => some w.job.plan
   | .doubting a .. | .stopping a .. => some a.plan
 
-/-- An empty commit: its tree is its parent's (spec §5 "Marker commits"). -/
+/-- An empty commit: its tree is its parent's. -/
 def _root_.HubLog.Commit.marker : Commit → Bool
   | .ask _ | .abandon _ | .accept | .drop _ | .decline _ | .unsure _ | .recommend _
   | .contest .. | .block _ => true
@@ -67,7 +67,7 @@ def _root_.HubLog.Commit.marker : Commit → Bool
   | .submit => false
 
 /-- The ledger owner of commit `c` at phase `ph`: the task, from its plan
-on; `_main` before (spec §10). -/
+on; `_main` before. -/
 def owner (ph : Phase) (c : Commit) : Spec.Owner :=
   match c, ph.plan? with
   | .plan p, _ => .task p.name

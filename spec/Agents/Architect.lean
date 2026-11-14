@@ -32,8 +32,7 @@ inductive End
   | designed (q : Question) (rev : Revision)
   /-- Declined, with why. -/
   | declined (q : Question) (why : String)
-  /-- The hub refused the last proposal it judges with `r` (`confine` or
-  `elaborate`, spec §5, architect-v3). -/
+  /-- The hub refused the last proposal it judges with `r`. -/
   | refused (q : Question) (r : Staged.Rejection)
 
 abbrev State := At Live End

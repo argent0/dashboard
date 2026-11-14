@@ -15,10 +15,10 @@ There are two kinds of run, each with its own limit:
 
 - A total suite run asks: does the whole suite, on this commit, complete
   within `Limits.totalMs`, and does it pass? Evidence on the code as
-  one unit (spec §6.2).
+  one unit.
 - A partial suite run asks: do these checks, on this commit, complete
   within `Limits.partialMs`, and do they pass? Its limit holds for
-  the run as a whole, whatever its size (spec §6.6). A partial run holding
+  the run as a whole, whatever its size. A partial run holding
   every check stays partial.
 
 The runner's memory (`μ`) is its own: it decides alone whether to run a check
@@ -37,9 +37,6 @@ Clients read check answers alone. Wall-clock duration is used only to choose
 - job certification: a pass-by-construction token that a job's run set passed
   on a revision, `JobCertification`.
 
-Replaces: spec §6.2 "The project suite", §6.6 "Scoped runs", §16 retries
-(gone: one run decides), §15 flaky-test fixes (gone with them), §15.1
-test-speedups (gone with them).
 -/
 namespace TestRunner
 open Kernel
@@ -50,14 +47,12 @@ inductive Client
   | role (r : Role)
   deriving Repr, DecidableEq
 
-/-- A total suite run: every check of the suite at `rev`, as one unit (spec
-§6.2). -/
+/-- A total suite run: every check of the suite at `rev`, as one unit. -/
 structure TotalRun where
   rev : Revision
   deriving Repr, DecidableEq
 
-/-- A partial suite run: the checks `checks` of the suite at `rev` (spec
-§6.6). -/
+/-- A partial suite run: the checks `checks` of the suite at `rev`. -/
 structure PartialRun where
   rev : Revision
   checks : List String

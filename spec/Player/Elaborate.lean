@@ -4,7 +4,7 @@ how it reads them: the architecture and the plan at a commit come from two
 oracles applied to its tree (`Oracles`, decisions 5, 7, 8), so the model
 reads a manifest or a plan only through them. It imports the data of both
 languages and none of their syntax, so their keywords stay free as names
-here. A plan's task name is fresh against the hub's refs (§8.1).
+here. A plan's task name is fresh against the hub's refs.
 -/
 import Architect.Types
 import Architect.Tests.Types
@@ -16,11 +16,11 @@ namespace Spec
 open Dashboard
 
 -- ---------------------------------------------------------------------------
--- Fresh task names (§8.1, §9)
+-- Fresh task names
 -- ---------------------------------------------------------------------------
 
 /-- A task name is fresh when no task branch, retired or explored ref uses it
-(§8.1, §9's plan row). -/
+(, plan row). -/
 def fresh (refs : List Ref) (s : TaskName) : Bool :=
   refs.all fun
     | .task t | .retired t | .explored t => t != s

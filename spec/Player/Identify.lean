@@ -1,7 +1,7 @@
 /-
 Stage 1, `Staged.identify`, reads a ref name. This is what the name means:
 every ref the player writes or reads in the hub, who owns a ledger entry,
-and the spelling of each in git (spec §4, §8.1). The task name grammar sits
+and the spelling of each in git. The task name grammar sits
 here too, since a ref is the first place a task name is read.
 -/
 import Agents.Kernel
@@ -11,49 +11,48 @@ namespace Spec
 open Dashboard
 
 -- ---------------------------------------------------------------------------
--- Owners (§10)
+-- Owners
 -- ---------------------------------------------------------------------------
 
 /-- What a ledger entry belongs to: a task, or a commit to `main` by the
-architect or the planner (spelled `_main`), which is shown and never counted
-(§10). -/
+architect or the planner (spelled `_main`), which is shown and never counted. -/
 inductive Owner
   | main
   | task (s : TaskName)
   deriving Repr, DecidableEq, Inhabited
 
 -- ---------------------------------------------------------------------------
--- Refs (§4, §8.1)
+-- Refs
 -- ---------------------------------------------------------------------------
 
 /-- A numbered ledger per owner: `refs/<kind>/<owner>/<n>`. -/
 inductive LedgerKind
-  /-- A rejected commit, kept as evidence (§5). -/
+  /-- A rejected commit, kept as evidence. -/
   | rejected
-  /-- A commit whose check wrote outside its view (§20). -/
+  /-- A commit whose check wrote outside its view. -/
   | impure
   deriving Repr, DecidableEq, Inhabited
 
 /-- The player's per-task records: `refs/dashboard/<kind>/<task>`. -/
 inductive DashKind
-  /-- The commit the pins were taken from (§8.3). -/
+  /-- The commit the pins were taken from. -/
   | pins
-  /-- A finish held while the hub moved (§20). -/
+  /-- A finish held while the hub moved. -/
   | held
   | escalated
   | released
-  /-- The `main` commit a task branch last saw (§11). -/
+  /-- The `main` commit a task branch last saw. -/
   | base
-  /-- The foreman's last commit, and the step it was asked (§17). -/
+  /-- The foreman's last commit, and the step it was asked. -/
   | foremanTip
   | foremanAsked
   deriving Repr, DecidableEq, Inhabited
 
 /-- A notes ref, one per record kind: `refs/notes/dashboard[-<kind>]`. -/
 inductive NoteKind
-  /-- `refs/notes/dashboard`: check results per commit (§9). -/
+  /-- `refs/notes/dashboard`: check results per commit. -/
   | checks
-  /-- Check results per view tree (§9, §20). -/
+  /-- Check results per view tree. -/
   | views
   | runsets
   | relaunches
@@ -70,7 +69,7 @@ inductive NoteKind
   deriving Repr, DecidableEq, Inhabited
 
 /-- An agent's branch, fetched from its role's clone before import:
-`refs/incoming/<role>/<owner>` (§4). Its owner is `_main` for the branch onto
+`refs/incoming/<role>/<owner>`. Its owner is `_main` for the branch onto
 `main`, or the task the branch builds; its commits are the role's.
 
 - import: the player moves `main` or a task branch onto the commits it accepts. -/
@@ -83,11 +82,11 @@ structure Incoming where
 inductive Ref
   /-- `refs/heads/main`. -/
   | main
-  /-- `refs/heads/task/<task>`: one per task, created at plan (§8.1). -/
+  /-- `refs/heads/task/<task>`: one per task, created at plan. -/
   | task (s : TaskName)
   /-- `refs/retired/<task>`: a retired task's branch; its name stays used. -/
   | retired (s : TaskName)
-  /-- `refs/explored/<task>`: a concluded spike's branch (§14). -/
+  /-- `refs/explored/<task>`: a concluded spike's branch. -/
   | explored (s : TaskName)
   | ledger (k : LedgerKind) (o : Owner) (n : Nat)
   | incoming (i : Incoming)
@@ -106,7 +105,7 @@ inductive Ref
 -- Spellings: git names to the model's values
 -- ---------------------------------------------------------------------------
 
-/-- The task name grammar (§8.1): a lowercase letter or digit, then lowercase
+/-- The task name grammar: a lowercase letter or digit, then lowercase
 letters, digits and `-`. Its alphabet holds no `.` and no `/`, so every
 decode below is unambiguous. -/
 def validTaskName (s : String) : Bool :=
@@ -121,11 +120,11 @@ def canonNat? (s : String) : Option Nat :=
 def taskName? (s : String) : Option TaskName :=
   if validTaskName s then some ⟨s⟩ else none
 
-/-- Why a ref name stays outside the model (§8.1). -/
+/-- Why a ref name stays outside the model. -/
 inductive NameError
   /-- A task branch, or the planner's fetched one, whose name breaks the
-  grammar (§8.1): `Staged.identify` reads it as `Staged.Misnamed`, whose cost
-  is §10's `plan` strike. -/
+  grammar: `Staged.identify` reads it as `Staged.Misnamed`, whose cost
+  is `plan` strike. -/
   | malformed (name : String)
   /-- A ref the player neither writes nor reads. -/
   | foreign

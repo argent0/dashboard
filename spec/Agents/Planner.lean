@@ -24,14 +24,14 @@ inductive Answer
   /-- `rev` is on `main`. -/
   | designed (what : String) (rev : Revision)
   /-- The hub refused its last proposal with `r`: `confine` or `elaborate`
-  rejected it (spec §5, architect-v3). -/
+  rejected it. -/
   | refused (what : String) (r : Staged.Rejection)
   | declined (what : String) (why : String)
 
 /-- What the hub reports about a running plan. -/
 inductive Advice
   /-- The foreman recommends acceptance; `trim` names the task checks it
-  would drop from the suite (spec §6.5). -/
+  would drop from the suite. -/
   | recommend (trim : List String)
   /-- The foreman is unsure. -/
   | doubt (why : String)
@@ -49,8 +49,7 @@ def Advice.cause : Advice → Cause
 inductive Decision : Advice → Type
   /-- Land `tip`, the work the foreman recommends (or its trim). -/
   | accept {t} : Decision (.recommend t)
-  /-- Commit `rev`, which drops the checks of `t` (`dashboard trim`, spec
-  §6.5); the hub runs the run set on it, and acceptance waits again. -/
+  /-- Commit `rev`, which drops the checks of `t`; the hub runs the run set on it, and acceptance waits again. -/
   | trim {t} (rev : Revision) (h : t ≠ []) : Decision (.recommend t)
   /-- Continue with a revised plan. -/
   | continue {w} (p : Plan) : Decision (.doubt w)

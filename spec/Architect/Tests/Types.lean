@@ -1,5 +1,5 @@
 /-
-The suite's data (spec §6, architect-v3 § Tests): the types `Tests.lean`
+The suite's data: the types `Tests.lean`
 and `Tests/*.lean` declare and the exporter writes, and `impacted`, the
 reference run set.
 
@@ -34,7 +34,7 @@ structure Suite where
   test_paths : List String := []
   deriving Repr, DecidableEq, Inhabited
 
-/-- The run set of a task on `components` (spec §6.6): every check covering one
+/-- The run set of a task on `components`: every check covering one
 of them, plus every `covers = all` check. The reference definition. -/
 def impacted (checks : List Check) (components : List Component) : List Check :=
   checks.filter fun c => match c.covers with

@@ -32,7 +32,7 @@ inductive Response : Ask → Type
   /-- The work goes back, with a note and a new failing test. -/
   | sentBack {n s} (note : Revision) : Response (.review n s)
   /-- The work meets the task; `trim` names the task checks to drop from
-  the suite (spec §6.5). -/
+  the suite. -/
   | recommend {n s} (trim : List String) : Response (.review n s)
   /-- The reply to the contest, committed. -/
   | replied {n t w} (rev : Revision) : Response (.contest n t w)

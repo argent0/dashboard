@@ -4,28 +4,27 @@ import Agents.Hub
 /-!
 # Staged: from a pushed commit to a verdict, one stage at a time
 
-The player judges every commit an agent pushes (spec §4, §5, §9). Here the
+The player judges every commit an agent pushes. Here the
 judgement is eight stages. Each stage takes the previous stage's output,
 reads one more kind of fact (cheapest first), and gives a richer value or a
 rejection of its own type. The types fix the order: `confine` accepts only
 an `Admitted` value, which only `admit` makes.
 
-| # | stage       | input        | output       | rejects with      | reads                       |
+| # | stage | input | output | rejects with | reads |
 |---|-------------|--------------|--------------|-------------------|-----------------------------|
-| 1 | `identify`  | ref name     | `Sender`     | `Misnamed`        | the ref name                |
-| 2 | `trace`     | `Sender`     | `NewWork`    | `HistoryBreak`    | the commit graph            |
-| 3 | `recognize` | `NewWork`    | `Recognized` | `Unrecognized`    | subject, changed files      |
-| 4 | `admit`     | `Recognized` | `Admitted`   | `OutOfTurn`       | the task's phase            |
-| 5 | `confine`   | `Admitted`   | `Confined`   | `Trespass`        | who writes each path        |
-| 6 | `elaborate` | `Confined`   | `Elaborated` | `Malformed`       | the two Lean packages       |
-| 7 | `weigh`     | `Elaborated` | `Weighed`    | `Counterevidence` | the check results           |
-| 8 | `land`      | `Weighed`    | `Landing`    | (an effect)       | the merge onto `main`       |
+| 1 | `identify` | ref name | `Sender` | `Misnamed` | the ref name |
+| 2 | `trace` | `Sender` | `NewWork` | `HistoryBreak` | the commit graph |
+| 3 | `recognize` | `NewWork` | `Recognized` | `Unrecognized` | subject, changed files |
+| 4 | `admit` | `Recognized` | `Admitted` | `OutOfTurn` | the task's phase |
+| 5 | `confine` | `Admitted` | `Confined` | `Trespass` | who writes each path |
+| 6 | `elaborate` | `Confined` | `Elaborated` | `Malformed` | the two Lean packages |
+| 7 | `weigh` | `Elaborated` | `Weighed` | `Counterevidence` | the check results |
+| 8 | `land` | `Weighed` | `Landing` | (an effect) | the merge onto `main` |
 
 `judge` runs them in order. A rejection says what the stage found, one cause
 per constructor. What a rejection costs the task is a separate total map,
 `Rejection.cost` (`Staged/Rejection.lean`): one strike for a `Spec.Reason`,
-a wait, or nothing. So the strike reasons stay the operator's limits (spec
-§10), and the rejections stay precise.
+a wait, or nothing. So the strike reasons stay the operator's limits, and the rejections stay precise.
 
 Each failure type describes the pushed commit as the stage finds it: it is
 `Misnamed`, a `HistoryBreak`, `Unrecognized`, `OutOfTurn`, a `Trespass`,
@@ -47,30 +46,30 @@ of their own. The failures the stages give sit one level lower, in
 - sender: the role that pushed, and the branch its commits go to (`main` or a task).
 - hub tip: the commit the hub's own branch points at before the push.
 - new work: the commits a push adds on top of the hub tip.
-- transition: what a commit asks of the hub (spec §9): plan, post, submit,
+- transition: what a commit asks of the hub: plan, post, submit,
   send back, trim, accept, resolve, retire, … `HubLog.Commit` lists them.
   "Commit" stays the word for a git commit.
 - marker: an empty commit whose subject starts with a transition's name
-  (`block: …`, `accept: …`, spec §5).
+  (`block: …`, `accept: …`).
 - phase: where the task stands on the hub (`HubLog.Phase`); it names whose
   turn it is and which transitions it takes.
 - writer: a role that may change a path on a branch. `writers` is the one
   ownership map: pins, scope, the foreman's bounds and `main`'s director
   paths are all its answers.
-- pins: files a worker keeps byte for byte (spec §8.3). scope: files a worker
-  may change (spec §8.3).
-- run set: the checks a commit's components select (spec §6.6).
-- task check: the checks a post adds; the post claims they fail (spec §6.3).
-- landing: merging accepted work onto `main` (spec §11).
+- pins: files a worker keeps byte for byte. scope: files a worker
+  may change.
+- run set: the checks a commit's components select.
+- task check: the checks a post adds; the post claims they fail.
+- landing: merging accepted work onto `main`.
 - strike: one count against a task on one `Spec.Reason`; at the reason's
-  limit the task stops (spec §10).
+  limit the task stops.
 - verdict: what the player does with the push in the end.
 -/
 
 namespace Staged
 open Kernel
 
-/-- What a commit asks of the hub (spec §9). The hub log calls it
+/-- What a commit asks of the hub. The hub log calls it
 `HubLog.Commit`.
 
 Open: readers asked to rename `HubLog.Commit` → `Transition`, `drop` →
@@ -82,15 +81,15 @@ abbrev Transition := HubLog.Commit
 -- ===========================================================================
 
 /-- The role that pushed, and the branch its commits go to: `main` or one
-task (spec §4 "provenance by fetch source"). -/
+task. -/
 structure Sender where
   role : Role
   owner : Spec.Owner
   deriving Repr, DecidableEq
 
 /-- Stage 1. Input: a ref name. Output: the `Sender`, or `none` for a ref the
-player leaves alone. Reads: the name alone. Replaces spec §4 (provenance by
-fetch source) and the bad-name row of spec §9 `plan`. -/
+player leaves alone. Reads: the name alone.
+-/
 def identify (ref : String) : Option (Except Misnamed Sender) :=
   match Spec.Ref.decode ref with
   | .ok (.incoming i) => some (.ok ⟨i.role, i.owner⟩)
@@ -101,24 +100,22 @@ def identify (ref : String) : Option (Except Misnamed Sender) :=
 -- 2. trace: the push extends the hub's branch
 -- ===========================================================================
 
-/-- What git says about a push, read before this stage (spec §5). -/
+/-- What git says about a push, read before this stage. -/
 structure GitFacts where
   hubTip : Revision
   pushed : Spec.Commit
-  /-- The pushed tip descends from the hub tip (spec §5 "Fast-forward
-  only"). -/
+  /-- The pushed tip descends from the hub tip. -/
   extendsHub : Bool
   /-- The hub tip descends from the pushed tip: the push adds nothing. -/
   alreadyInHub : Bool
-  /-- The merge commits between the hub tip and the pushed tip (spec §5). -/
+  /-- The merge commits between the hub tip and the pushed tip. -/
   merges : List Revision := []
   /-- The files that differ between the hub tip and the pushed tip. For the
   planner's resolution, the files that differ from git's own merge of its two
-  parents (spec §11). -/
+  parents. -/
   changed : List Spec.Path := []
 
-/-- A push that extends the hub: the commit on top, and what it changes
-(spec §5). -/
+/-- A push that extends the hub: the commit on top, and what it changes. -/
 structure NewWork where
   sender : Sender
   hubTip : Revision
@@ -127,8 +124,8 @@ structure NewWork where
   deriving Repr
 
 /-- Stage 2. Input: the `Sender`. Output: the `NewWork`, or `none` when the
-push adds nothing. Reads: the commit graph (`GitFacts`). Replaces spec §5
-"Fast-forward only" and "No merge commits from agents". -/
+push adds nothing. Reads: the commit graph (`GitFacts`).
+-/
 def trace (g : GitFacts) (s : Sender) : Option (Except HistoryBreak NewWork) :=
   if g.alreadyInHub then none
   else if !g.extendsHub then some (.error .rewritten)
@@ -140,24 +137,23 @@ def trace (g : GitFacts) (s : Sender) : Option (Except HistoryBreak NewWork) :=
 -- 3. recognize: which transition the commit is
 -- ===========================================================================
 
-/-- New work read as the transition it makes (spec §9). Nothing about it is
+/-- New work read as the transition it makes. Nothing about it is
 checked yet. -/
 structure Recognized where
   work : NewWork
   transition : Transition
 
 /-- The push the hub log reads: the sender's role, the commit, the
-transition (spec §9). -/
+transition. -/
 def Recognized.push (r : Recognized) : HubLog.Push :=
   ⟨r.work.sender.role, r.work.tip.id, r.transition⟩
 
-/-- A commit message's first line (spec §5 "Marker commits"). -/
+/-- A commit message's first line. -/
 def subject (c : Spec.Commit) : String := (c.message.splitOn "\n").headD ""
-/-- The word before the first `:` of the subject (spec §5 "Marker
-commits"). -/
+/-- The word before the first `:` of the subject. -/
 def marker (c : Spec.Commit) : String := ((subject c).splitOn ":").headD ""
 /-- The subject after `<marker>:`: a marker's text, and the test a contest
-names (spec §18). -/
+names. -/
 def afterMarker (c : Spec.Commit) : String :=
   (":".intercalate ((subject c).splitOn ":").tail).trimAscii.toString
 /-- The message after the subject and its blank line: a contest's why, and
@@ -169,14 +165,11 @@ def body (c : Spec.Commit) : String :=
 
 /-- Stage 3. Input: the `NewWork`. Output: the transition it makes. Reads: the
 sender's role, the subject's marker, the changed files and the parents.
-Replaces spec §5 "Marker commits", the commit column of spec §9, and the
-player's `is_trim` (spec §6.5: a planner commit that leaves `tasks/` alone is
-a trim). A marker's text is its subject after the marker; a planner commit
-on a task's files whose marker is `continue` declares the task again. -/
+-/
 def recognize (w : NewWork) : Except Unrecognized Recognized :=
   (Recognized.mk w) <$> transition
 where
-  /-- The transition alone (spec §9). -/
+  /-- The transition alone. -/
   transition : Except Unrecognized Transition :=
     let s := afterMarker w.tip
     let touches (p : Spec.Path → Bool) := w.changed.any p
@@ -215,23 +208,23 @@ where
 -- ===========================================================================
 
 /-- What `admit` reads from the hub: the task's phase, and the tasks its post
-depends on that are still off `main` (spec §9 `post`). -/
+depends on that are still off `main`. -/
 structure Standing where
   phase : HubLog.Phase
   openDependencies : List TaskName := []
 
-/-- A transition the task's phase takes now (spec §9). -/
+/-- A transition the task's phase takes now. -/
 structure Admitted where
   recognized : Recognized
   phase : HubLog.Phase
 
-/-- The new work an admitted transition carries (spec §5). -/
+/-- The new work an admitted transition carries. -/
 def Admitted.work (a : Admitted) : NewWork := a.recognized.work
-/-- The transition admitted (spec §9). -/
+/-- The transition admitted. -/
 def Admitted.transition (a : Admitted) : Transition := a.recognized.transition
 
 /-- The transitions each phase takes, beside the planner's decisions that
-`admit` handles first (spec §9's state column). As `HubLog.Allowed` lists
+`admit` handles first. As `HubLog.Allowed` lists
 them. -/
 def phaseTakes : HubLog.Phase → Transition → Bool
   | .toPlan, .ask _ | .toPlan, .plan _ | .toPlan, .abandon _ => true
@@ -245,7 +238,7 @@ def phaseTakes : HubLog.Phase → Transition → Bool
 
 /-- `phaseTakes` agrees with the hub log: every push `HubLog.Allowed` admits
 is one the phase takes, or a post or a planner's decision, which `admit`
-handles first (spec §9). -/
+handles first. -/
 theorem phaseTakes_of_allowed {lim : HubLog.Limits} {o : HubLog.Oracles} {ph : HubLog.Phase}
     {s : HubLog.Spent} {m hd : Revision} {p : HubLog.Push}
     (h : HubLog.Allowed lim o ph s m hd p) :
@@ -254,9 +247,8 @@ theorem phaseTakes_of_allowed {lim : HubLog.Limits} {o : HubLog.Oracles} {ph : H
   cases h <;> simp [phaseTakes]
 
 /-- Stage 4. Input: the `Recognized` transition. Output: `Admitted`. Reads:
-the task's phase, its open dependencies, the commit's parents. Replaces the
-"task is `tested`" / "task is `conflicted`" / "all `depends_on` accepted"
-checks of spec §9 and the exact-`main` rule of spec §11. -/
+the task's phase, its open dependencies, the commit's parents.
+-/
 def admit (st : Standing) (r : Recognized) : Except OutOfTurn Admitted :=
   let ok : Except OutOfTurn Admitted := .ok ⟨r, st.phase⟩
   match r.transition, st.phase with
@@ -275,58 +267,48 @@ def admit (st : Standing) (r : Recognized) : Except OutOfTurn Admitted :=
 -- 5. confine: every changed path is one the sender writes
 -- ===========================================================================
 
-/-- What `main` lets a director role write (spec §5 "`main` is player-only,
-except …"). -/
+/-- What `main` lets a director role write. -/
 structure MainBranch where
-  /-- The roadmap's `docs_paths`: each an exact file or a directory (spec
-  §5). -/
+  /-- The roadmap's `docs_paths`: each an exact file or a directory. -/
   docsPaths : List String := []
   /-- The paths that ride along with a design: an API's `gen/` files, and a
   new module's scaffold files and `shared` (architect-v3 § Frames). -/
   rideAlong : Spec.Path → Bool := fun _ => false
 
 /-- What a task branch lets each role write. Each field is computed from the
-manifest at the task's base (spec §8.3) or recorded on the hub. -/
+manifest at the task's base or recorded on the hub. -/
 structure TaskBranch where
   name : TaskName
-  /-- The worker's pins, taken at launch and at each send-back (spec §8.3). -/
+  /-- The worker's pins, taken at launch and at each send-back. -/
   pins : Spec.Pins := {}
-  /-- The worker's scope (spec §8.3). -/
+  /-- The worker's scope. -/
   scope : Spec.Scope := fun _ => false
   /-- The foreman's bounds: `foremanBounds`, `Foreman.inBounds` at the
-  commit's manifest (spec §17). -/
+  commit's manifest. -/
   foremanBounds : Spec.Path → Bool := fun _ => false
-  /-- The `files` of the checks the task added: what a trim may drop (spec §6.5). -/
+  /-- The `files` of the checks the task added: what a trim may drop. -/
   taskCheckFiles : List Spec.Path := []
-  /-- The paths of the recorded conflict: what a resolution may change (spec §11). -/
+  /-- The paths of the recorded conflict: what a resolution may change. -/
   conflict : List Spec.Path := []
 
 /-- The foreman's bounds as `writers` reads them: `Foreman.inBounds` on each
 path's spelling, at manifest `m` with the roadmap's `lockFiles`, for task `s`
 on components `cs` with its own checks `own`; `added p` says the commit
-creates `p` (spec §17). -/
+creates `p`. -/
 def foremanBounds (m : Manifest) (lockFiles : List String) (s : TaskName)
     (cs : List Component) (own : List Check) (added : Spec.Path → Bool) : Spec.Path → Bool :=
   fun p => Foreman.inBounds m lockFiles s cs own p.encode (added p)
 
-/-- The branch a push goes to, with what its writers may change there (spec
-§4, §8.1). -/
+/-- The branch a push goes to, with what its writers may change there. -/
 inductive Branch
-  /-- `main`, where the architect and the planner commit (spec §5). -/
+  /-- `main`, where the architect and the planner commit. -/
   | main (m : MainBranch)
-  /-- A task's branch (spec §8.1). -/
+  /-- A task's branch. -/
   | task (t : TaskBranch)
 
 /-- The one ownership map: the roles that may change path `p` on branch `b`.
-An empty list: nobody writes `p` there. Replaces spec §5 "Path ownership" and
-"`main` is player-only", spec §8.3 pins and scope, spec §17's foreman bounds,
-and the player's `path_allowed`.
-
-On `main`: the architect writes the architecture package and what rides
-along with it; the planner writes the roadmap, the prompts and the docs.
-On a task branch: the worker writes its scope minus its pins; the foreman
-writes its bounds; the planner writes the task's declaration, what a trim
-drops and the recorded conflict. -/
+An empty list: nobody writes `p` there.
+-/
 def writers : Branch → Spec.Path → List Role
   | .main m, p =>
     let docs := m.docsPaths.any fun d => p.encode == d || p.encode.startsWith (d ++ "/")
@@ -340,22 +322,20 @@ def writers : Branch → Spec.Path → List Role
     (if t.foremanBounds p then [.foreman] else []) ++
     (if planner then [.planner] else [])
 
-/-- An admitted transition whose changed paths the sender writes (spec §5
-"Path ownership"). -/
+/-- An admitted transition whose changed paths the sender writes. -/
 structure Confined where
   admitted : Admitted
 
-/-- The new work a confined transition carries (spec §5). -/
+/-- The new work a confined transition carries. -/
 def Confined.work (c : Confined) : NewWork := c.admitted.work
-/-- The transition confined (spec §9). -/
+/-- The transition confined. -/
 def Confined.transition (c : Confined) : Transition := c.admitted.transition
 
 /-- Stage 5. Input: the `Admitted` transition. Output: `Confined`. Reads:
 `writers` on the sender's branch; for a worker, its checks whose `covers`
 leave the task's modules (`coverageOutside`, read from the commit's
-manifest). Replaces spec §5 "Path ownership" and "`main` is player-only",
-spec §8.3 pins and scope, spec §6.5 "touches nothing else", spec §11 "differs
-from git's own merge only on the recorded paths". -/
+manifest).
+-/
 def confine (b : Branch) (coverageOutside : List String) (a : Admitted) :
     Except Trespass Confined :=
   let sender := a.work.sender.role
@@ -373,21 +353,21 @@ def confine (b : Branch) (coverageOutside : List String) (a : Admitted) :
 -- ===========================================================================
 
 /-- A confined transition with the architecture and the plan its tree
-declares (decisions 5, 7, 8 of the handover; spec §9 `plan`). -/
+declares. -/
 structure Elaborated where
   confined : Confined
   manifest : Dashboard.Manifest
   plan : Spec.Plan
 
-/-- The new work an elaborated transition carries (spec §5). -/
+/-- The new work an elaborated transition carries. -/
 def Elaborated.work (e : Elaborated) : NewWork := e.confined.work
-/-- The transition elaborated (spec §9). -/
+/-- The transition elaborated. -/
 def Elaborated.transition (e : Elaborated) : Transition := e.confined.transition
 
 /-- Stage 6. Input: the `Confined` transition. Output: `Elaborated`, with the
 manifest and the plan. Reads: the oracles on the commit's tree, and the refs
-for a plan's name. Replaces spec §9 `plan`/`replan` checks and `arch check`
-(spec §5, architect-v3). -/
+for a plan's name.
+-/
 def elaborate (o : Spec.Oracles) (refs : List Spec.Ref) (c : Confined) :
     Except Malformed Elaborated := do
   let tree := c.work.tip.tree
@@ -401,8 +381,7 @@ def elaborate (o : Spec.Oracles) (refs : List Spec.Ref) (c : Confined) :
 -- 7. weigh: the checks bear out the transition's claim
 -- ===========================================================================
 
-/-- The claim of transition `t` on a task declared as `task?` (spec §9,
-§6.3, §6.5, §14). -/
+/-- The claim of transition `t` on a task declared as `task?`. -/
 def Transition.claim (task? : Option Dashboard.Task) : Transition → Claim
   | .post => .taskCheckFails
   | .submit => match task? with
@@ -412,48 +391,44 @@ def Transition.claim (task? : Option Dashboard.Task) : Transition → Claim
   | .sendBack => .runSetFails
   | _ => .nothing
 
-/-- The task the sender's branch builds, as the commit's plan declares it
-(spec §8.1). -/
+/-- The task the sender's branch builds, as the commit's plan declares it. -/
 def Elaborated.task? (e : Elaborated) : Option Dashboard.Task :=
   match e.work.sender.owner with
   | .task s => e.plan.tasks.find? (·.header.name == s)
   | .main => none
 
-/-- The claim of an elaborated transition (spec §9). -/
+/-- The claim of an elaborated transition. -/
 def Elaborated.claim (e : Elaborated) : Claim := e.transition.claim e.task?
 
-/-- The check results at the commit, read before this stage (spec §6, §9). -/
+/-- The check results at the commit, read before this stage. -/
 structure CheckResults where
-  /-- The task check's failing checks (spec §6.3). -/
+  /-- The task check's failing checks. -/
   taskCheckFailing : List String := []
-  /-- The run set's failing checks (spec §6.6). -/
+  /-- The run set's failing checks. -/
   runSetFailing : List String := []
-  /-- Of the run set's failing checks, those that fail on `main` too (spec
-  §6.6, §11). -/
+  /-- Of the run set's failing checks, those that fail on `main` too. -/
   failingOnMain : List String := []
   /-- The run set's partial run reached its `[test_time]` limit
   (`Timely.timeout`): it has no check result. -/
   late : Bool := false
-  /-- A spike's first claim that fails, its findings read as a claim (spec
-  §14). -/
+  /-- A spike's first claim that fails, its findings read as a claim. -/
   failingClaim : Option String := none
 
-/-- A transition whose claim the checks bear out (spec §9). `toFix` is what
+/-- A transition whose claim the checks bear out. `toFix` is what
 the worker is handed: the failing task check of a post, the failing test of
 a send-back. -/
 structure Weighed where
   elaborated : Elaborated
   toFix : List String
 
-/-- The new work a weighed transition carries (spec §5). -/
+/-- The new work a weighed transition carries. -/
 def Weighed.work (w : Weighed) : NewWork := w.elaborated.work
-/-- The transition weighed (spec §9). -/
+/-- The transition weighed. -/
 def Weighed.transition (w : Weighed) : Transition := w.elaborated.transition
 
 /-- Stage 7. Input: the `Elaborated` transition. Output: `Weighed`. Reads:
-the check results at the commit, against the transition's `Claim`. Replaces
-the "task check fails" / "run set passes" / "run set now fails" columns of
-spec §9, spec §6.5, §14's claims and the test runner's timing. -/
+the check results at the commit, against the transition's `Claim`.
+-/
 def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :=
   let ok (toFix : List String) : Except Counterevidence Weighed := .ok ⟨e, toFix⟩
   match e.claim with
@@ -480,40 +455,41 @@ def weigh (r : CheckResults) (e : Elaborated) : Except Counterevidence Weighed :
 -- ===========================================================================
 
 /-- What `land` reads: `main`, the `main` the task's branch last saw, and
-git's merge and the run set at a commit (spec §11). -/
+git's merge and the run set at a commit. -/
 structure Merger where
   main : Revision
-  /-- The `main` commit the task branch last saw (spec §11). -/
+  /-- The `main` commit the task branch last saw. -/
   base : Revision
   merge : Revision → Revision → HubLog.Merge
   failing : Revision → List String
 
-/-- What merging an accepted tip onto `main` gives (spec §11). -/
+/-- What merging an accepted tip onto `main` gives. -/
 inductive Landing
-  /-- On `main`, at merge commit `merge` (spec §11). -/
+  /-- On `main`, at merge commit `merge`. -/
   | onMain (merge : Revision)
   /-- Git's merge conflicts on `paths`; the planner resolves against `main`.
-  Free (spec §11). -/
+  Free. -/
   | conflict (paths : List String) (main : Revision)
   /-- The run set fails on the merge, and `main` moved since the task's base:
-  the worker fixes it on the new `main`. Free (spec §11). -/
+  the worker fixes it on the new `main`. Free. -/
   | brokenByMain (checks : List String)
   /-- The run set fails on the merge, and `main` held still: the one landing
-  that strikes (spec §11).
+  that strikes.
 
-  Open: a broken landing strikes `suite` in `Hub.lean`, `accept` in spec §11. -/
+  Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
   | brokenByTask (checks : List String)
   deriving Repr
 
-/-- The tip a landing merges: the tip the task's phase holds for an accept,
-or the resolution (spec §11). -/
+/-- The tip a landing merges: the tip the task's phase holds for an accept
+or the resolution. -/
 def Weighed.landingTip (w : Weighed) : Revision :=
   w.elaborated.confined.admitted.phase.landing w.work.tip.id
 
 /-- Stage 8. Input: a `Weighed` accept or resolution. Output: the `Landing`.
 Reads: git's merge of the tip onto `main`, and the run set on the merge. An
 effect: it rejects nothing, and `Landing.strike?` says which outcome
-strikes. Replaces spec §11 "Acceptance". -/
+strikes.
+-/
 def land (g : Merger) (w : Weighed) : Landing :=
   match g.merge g.main w.landingTip with
   | .conflict paths => .conflict paths g.main
@@ -523,16 +499,16 @@ def land (g : Merger) (w : Weighed) : Landing :=
     else if g.base != g.main then .brokenByMain broken
     else .brokenByTask broken
 
-/-- The strike a landing costs, by spec §11.
+/-- The strike a landing costs, by .
 
-Open: a broken landing strikes `suite` in `Hub.lean`, `accept` in spec §11. -/
+Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
 def Landing.strike? : Landing → Option Spec.Reason
   | .brokenByTask _ => some .accept
   | .onMain _ | .conflict .. | .brokenByMain _ => none
 
-/-- The strike a landing costs in the hub log (`HubLog.land`, spec §11).
+/-- The strike a landing costs in the hub log.
 
-Open: a broken landing strikes `suite` in `Hub.lean`, `accept` in spec §11. -/
+Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
 def Landing.kernelStrike? : Landing → Option Kernel.Reason
   | .brokenByTask _ => some .suite
   | .onMain _ | .conflict .. | .brokenByMain _ => none
@@ -541,19 +517,19 @@ def Landing.kernelStrike? : Landing → Option Kernel.Reason
 -- The verdict
 -- ===========================================================================
 
-/-- What the player does with a push (spec §5 "Rejection", §9, §11). -/
+/-- What the player does with a push. -/
 inductive Verdict
-  /-- A ref the player leaves alone, or a push that adds nothing (spec §4). -/
+  /-- A ref the player leaves alone, or a push that adds nothing. -/
   | ignored
-  /-- A stage rejected it, at this cost (spec §5 "Rejection", §10). -/
+  /-- A stage rejected it, at this cost. -/
   | rejected (r : Rejection) (cost : Cost)
-  /-- The hub takes the transition (spec §9). -/
+  /-- The hub takes the transition. -/
   | taken (w : Weighed)
-  /-- The hub takes an accept or a resolution, and lands it (spec §11). -/
+  /-- The hub takes an accept or a resolution, and lands it. -/
   | landing (w : Weighed) (l : Landing)
 
 /-- Everything the stages read, gathered from git, the hub's status and the
-check runs before `judge` starts (spec §4, §9). -/
+check runs before `judge` starts. -/
 structure Facts where
   git : GitFacts
   standing : Standing
@@ -564,11 +540,10 @@ structure Facts where
   results : CheckResults := {}
   merger : Merger
 
-/-- A rejection, with its cost (spec §5 "Rejection", §10). -/
+/-- A rejection, with its cost. -/
 def reject (r : Rejection) : Verdict := .rejected r r.cost
 
-/-- The eight stages in order; the first rejection wins (spec §5, §9,
-§11). -/
+/-- The eight stages in order; the first rejection wins. -/
 def judge (ref : String) (f : Facts) : Verdict :=
   match identify ref with
   | none => .ignored
@@ -600,15 +575,15 @@ def judge (ref : String) (f : Facts) : Verdict :=
 #guard match identify "refs/heads/task/Alpha" with
   | some (.error (.taskName "Alpha")) => true | _ => false
 #guard (identify "refs/notes/dashboard").isNone
--- A malformed task branch is §10's `plan` strike; a foreign ref none.
+-- A malformed task branch is `plan` strike; a foreign ref none.
 #guard match identify "refs/incoming/planner/a.b" with
   | some (.error e) => (Rejection.misnamed e).cost == .strike .plan | _ => false
 #guard (identify "refs/incoming/worker/a.b").isNone
 
 -- 2. trace
-/-- A worker on task `alpha` (spec §4). -/
+/-- A worker on task `alpha`. -/
 def workerAlpha : Sender := ⟨.worker, .task "alpha"⟩
-/-- A push from `t0` to `t1` (spec §5). -/
+/-- A push from `t0` to `t1`. -/
 def facts (extendsHub alreadyInHub : Bool) (merges : List Revision) : GitFacts :=
   { hubTip := "t0", pushed := { id := "t1", author := .agent .worker },
     extendsHub, alreadyInHub, merges }
@@ -623,7 +598,7 @@ def facts (extendsHub alreadyInHub : Bool) (merges : List Revision) : GitFacts :
   | some (.ok _) => true | _ => false
 
 -- 3. recognize
-/-- An empty commit by `role` on task `alpha` (spec §5 "Marker commits"). -/
+/-- An empty commit by `role` on task `alpha`. -/
 def emptyCommit (role : Role) (message : String) : NewWork :=
   ⟨⟨role, .task "alpha"⟩, "t0", { id := "t1", author := .agent role, message }, []⟩
 
@@ -655,7 +630,7 @@ def emptyCommit (role : Role) (message : String) : NewWork :=
   | .error (.marker "wip") => true | _ => false
 #guard match recognize { emptyCommit .foreman "post" with changed := [.prompt "alpha"] } with
   | .ok ⟨_, .post⟩ => true | _ => false
--- A planner commit that leaves `tasks/<task>/` alone is a trim (spec §6.5);
+-- A planner commit that leaves `tasks/<task>/` alone is a trim;
 -- one that adds a review note or edits a plan is none.
 #guard match recognize { emptyCommit .planner "trim" with
     changed := [.tests "alpha", .other ["tests", "a.rs"]] } with
@@ -667,9 +642,9 @@ def emptyCommit (role : Role) (message : String) : NewWork :=
   | .ok ⟨_, .trim⟩ => false | _ => true
 
 -- 4. admit
-/-- A worker's job on task `alpha` (spec §17). -/
+/-- A worker's job on task `alpha`. -/
 def job : Worker.Job := { plan := { name := "alpha" }, prompt := "p", base := "m", failing := [] }
-/-- The job, as the hub holds it (spec §9). -/
+/-- The job, as the hub holds it. -/
 def work : HubLog.Work := { job, postedAt := 0 }
 
 -- An accept while the worker builds: before any turn rule.
@@ -687,14 +662,14 @@ def work : HubLog.Work := { job, postedAt := 0 }
   | .ok _ => true | _ => false
 
 -- 5. confine
-/-- Task `alpha`'s branch: the worker's crate, its pinned test (spec §8.3). -/
+/-- Task `alpha`'s branch: the worker's crate, its pinned test. -/
 def alphaBranch : Branch := .task
   { name := "alpha",
     pins := ⟨[(.tests "alpha", ⟨"b1"⟩)]⟩,
     scope := fun p => p matches .other ("crates" :: "alpha" :: _) || p == .tests "alpha",
     foremanBounds := fun p => p == .tests "alpha" || p matches .prompt _ }
 
-/-- An admitted transition by `role` that changes `changed` (spec §9). -/
+/-- An admitted transition by `role` that changes `changed`. -/
 def admitted (role : Role) (t : Transition) (changed : List Spec.Path) : Admitted :=
   ⟨⟨{ emptyCommit role "" with changed }, t⟩, .serving work⟩
 
@@ -705,7 +680,7 @@ def admitted (role : Role) (t : Transition) (changed : List Spec.Path) : Admitte
 -- `main`'s director paths (the player's `path_allowed`): the roadmap, the
 -- prompts, the architecture package, and `docs_paths` as an exact file or a
 -- directory prefix.
-/-- `main` with one docs directory (spec §5). -/
+/-- `main` with one docs directory. -/
 def mainAdr : Branch := .main { docsPaths := ["docs/adr"] }
 #guard writers mainAdr .roadmap == [.planner] && writers mainAdr .prompts == [.planner]
 #guard writers mainAdr (.tests "alpha") == [.architect]
@@ -716,8 +691,7 @@ def mainAdr : Branch := .main { docsPaths := ["docs/adr"] }
 
 -- The foreman's bounds read `Foreman.inBounds`: the task's checks file is
 -- the foreman's, its `Task.lean` the planner's alone.
-/-- Task `alpha`'s branch with the foreman's bounds from an empty manifest
-(spec §17). -/
+/-- Task `alpha`'s branch with the foreman's bounds from an empty manifest. -/
 def boundedAlpha : Branch := .task
   { name := "alpha", foremanBounds := foremanBounds default [] "alpha" [] [] fun _ => false }
 #guard writers boundedAlpha (.tests "alpha") == [.foreman, .planner]
@@ -741,7 +715,7 @@ def boundedAlpha : Branch := .task
   | .ok _ => true | _ => false
 
 -- 6. elaborate
-/-- Oracles that fail on every tree (spec §9, architect-v3). -/
+/-- Oracles that fail on every tree. -/
 def failingOracles : Spec.Oracles where
   arch _ := .error "bad"
   plan _ := .error "bad"
@@ -749,7 +723,7 @@ def failingOracles : Spec.Oracles where
   plan_local _ := rfl
   plan_needs_arch _ _ _ := ⟨"bad", rfl⟩
 
-/-- Oracles that pass on every tree (spec §9, architect-v3). -/
+/-- Oracles that pass on every tree. -/
 def passingOracles : Spec.Oracles where
   arch _ := .ok default
   plan _ := .ok {}
@@ -757,7 +731,7 @@ def passingOracles : Spec.Oracles where
   plan_local _ := rfl
   plan_needs_arch _ _ h := nomatch h
 
-/-- A planner's confined transition that changes nothing (spec §9). -/
+/-- A planner's confined transition that changes nothing. -/
 def confined (t : Transition) : Confined := ⟨admitted .planner t []⟩
 
 #guard match elaborate failingOracles [] (confined .trim) with
@@ -768,7 +742,7 @@ def confined (t : Transition) : Confined := ⟨admitted .planner t []⟩
   | .ok _ => true | _ => false
 
 -- 7. weigh
-/-- An elaborated transition with an empty manifest and plan (spec §9). -/
+/-- An elaborated transition with an empty manifest and plan. -/
 def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
 
 #guard match weigh {} (elaborated .post) with
@@ -785,15 +759,14 @@ def elaborated (t : Transition) : Elaborated := ⟨confined t, default, {}⟩
 #guard (Transition.claim (some (.spike ⟨"alpha", "", "", [], [], ""⟩)) .submit) == .claimsHold
 
 -- 8. land
-/-- A merger onto `main` `m1`, from `base`, whose merge fails `failing`
-(spec §11). -/
+/-- A merger onto `main` `m1`, from `base`, whose merge fails `failing`. -/
 def merger (base : Revision) (failing : List String) (conflicts : Bool := false) : Merger where
   main := "m1"
   base := base
   merge _ _ := if conflicts then .conflict ["a.rs"] else .onto "x"
   failing _ := failing
 
-/-- An accept, weighed (spec §11). -/
+/-- An accept, weighed. -/
 def acceptedAlpha : Weighed := ⟨elaborated .accept, []⟩
 
 #guard match land (merger "m1" []) acceptedAlpha with | .onMain "x" => true | _ => false
@@ -806,7 +779,7 @@ def acceptedAlpha : Weighed := ⟨elaborated .accept, []⟩
   | _ => false
 
 -- The whole path: a worker's passing submission is taken.
-/-- What the stages read for a worker's submission on `alpha` (spec §9). -/
+/-- What the stages read for a worker's submission on `alpha`. -/
 def submitFacts : Facts where
   git := { facts true false [] with changed := [.other ["crates", "alpha", "lib.rs"]] }
   standing := ⟨.serving work, []⟩

@@ -1,5 +1,5 @@
 /-
-The plan's data (spec §8.2, §10, §14): the types a project's tasks
+The plan's data: the types a project's tasks
 package writes, `tasks/Roadmap.lean` (phases, milestones, limits, the player's settings)
 and `tasks/<task>/Task.lean` (one task). It names the architecture's nodes,
 so it imports `Architect.Types`; it imports no syntax, so
@@ -13,11 +13,11 @@ import Architect.Types
 namespace Dashboard
 
 -- ---------------------------------------------------------------------------
--- The tasks package (spec §8.2, §10, §14): `tasks/Roadmap.lean` and
+-- The tasks package: `tasks/Roadmap.lean` and
 -- `tasks/<task>/Task.lean`
 -- ---------------------------------------------------------------------------
 
-/-- A task's name, fixed at branch creation and never reused (spec §8.1).
+/-- A task's name, fixed at branch creation and never reused.
 Its spelling is the decoder's concern; the model compares task names only. -/
 structure TaskName where
   text : String
@@ -40,7 +40,7 @@ structure Milestone where
   after : List TaskName
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[limits.strikes]` (spec §10): one counter per rejection reason. -/
+/-- `[limits.strikes]`: one counter per rejection reason. -/
 structure StrikeLimits where
   history : Nat := 2
   ownership : Nat := 2
@@ -57,7 +57,7 @@ structure StrikeLimits where
   tests_late : Nat := 2
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[limits]` (spec §10, §17, §18): send-backs, contests and relaunches
+/-- `[limits]`: send-backs, contests and relaunches
 beyond these escalate. -/
 structure Limits where
   max_review_rounds : Nat := 2
@@ -80,7 +80,7 @@ inductive Network
   | online
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[sandbox]` (spec §20): where every check runs. `jail` runs it in the
+/-- `[sandbox]`: where every check runs. `jail` runs it in the
 jail, with `writable` the paths it may write beyond its worktree; `off` runs
 it on the host. -/
 inductive Sandbox
@@ -88,7 +88,7 @@ inductive Sandbox
   | jail (network : Network := .offline) (writable : List String := [])
   deriving Repr, DecidableEq, Inhabited
 
-/-- `[player] runs` (spec §4). -/
+/-- `[player] runs`. -/
 inductive Runs
   | sequential
   | parallel
@@ -119,9 +119,9 @@ structure Roadmap where
   deriving Repr, DecidableEq, Inhabited
 
 /-- What every task declares, whatever its kind. `components` names the modules
-and roots the task changes: its worker's scope and its run set (spec §6.6).
+and roots the task changes: its worker's scope and its run set.
 `dependsOn` names tasks: a dependency's declaration lives on its own branch
-until it is accepted. `brief` is pasted into the foreman's prompt (§17). -/
+until it is accepted. `brief` is pasted into the foreman's prompt. -/
 structure Header where
   name : TaskName
   title : String
@@ -131,13 +131,13 @@ structure Header where
   brief : String := ""
   deriving Repr, DecidableEq, Inhabited
 
-/-- A task declaration, one constructor per kind (spec §8.2, §14).
+/-- A task declaration, one constructor per kind.
 A kind's own fields live only on its constructor. -/
 inductive Task
   /-- Ordinary code that merges into `main`; its task check is the checks its
   post adds to `architecture/Tests/<task>.lean`. -/
   | task (h : Header)
-  /-- An answer to a pinned question, backed by claims; never merges (§14). -/
+  /-- An answer to a pinned question, backed by claims; never merges. -/
   | spike (h : Header)
   deriving Repr, DecidableEq, Inhabited
 

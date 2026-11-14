@@ -1,5 +1,5 @@
 /-
-The suite's syntax (spec §6): `check` and `suite` … `where`, the commands
+The suite's syntax: `check` and `suite` … `where`, the commands
 of `Tests.lean` and `Tests/*.lean`, elaborating to `Architect.Tests.Types`.
 Its words are tokens only where `Architect.Tests` is imported, so
 `Architecture.lean`, the APIs and a task's `Task.lean` keep `check` and
