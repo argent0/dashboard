@@ -37,24 +37,12 @@ structure Job where
   notes : List Revision := []
   checks : List String := []
 
-/-- The request the player asks the test runner when minting a certification
-for this job on `rev`: the job's whole check list. -/
-def Job.run (j : Job) (rev : Revision) : TestRunner.Request := ⟨rev, j.checks⟩
-
 /-- Pass-by-construction: `checks` passed on `rev`. The player mints this
-into the hub oracle from a timely pass of `Job.run` on that tip. -/
+into the hub oracle from a timely pass of `{rev, checks}` on that tip. -/
 structure JobCertification where
   rev : Revision
   checks : List String
   deriving Repr, DecidableEq
-
-/-- Always `.timely .passed`. -/
-def JobCertification.result (_c : JobCertification) : Timely TestRunner.CheckResult :=
-  .timely .passed
-
-/-- The run a certification answers. -/
-def JobCertification.request (c : JobCertification) : TestRunner.Request :=
-  ⟨c.rev, c.checks⟩
 
 /-- Mint a certification from a timely pass of the job's checks on `rev`.
 Worker→player→hub admission only; the test runner never mints. -/

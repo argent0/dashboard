@@ -498,7 +498,7 @@ def land (g : Merger) (w : Weighed) : Landing :=
     else if g.base != g.main then .brokenByMain broken
     else .brokenByTask broken
 
-/-- The strike a landing costs, by .
+/-- The strike a landing costs as a `Spec.Reason`.
 
 Open: a broken landing strikes `suite` in `Hub.lean`, `accept`. -/
 def Landing.strike? : Landing → Option Spec.Reason
