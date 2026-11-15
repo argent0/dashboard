@@ -226,8 +226,9 @@ def Admitted.transition (a : Admitted) : Transition := a.recognized.transition
 `admit` handles first. As `HubLog.Allowed` lists
 them. -/
 def phaseTakes : HubLog.Phase → Transition → Bool
-  | .toPlan, .ask _ | .toPlan, .plan _ | .toPlan, .abandon _ => true
-  | .designing _, .propose | .designing _, .same => true
+  | .awaiting, .ask _ | .awaiting, .abandon _ => true
+  | .settled _, .ask _ | .settled _, .plan _ | .settled _, .abandon _ => true
+  | .designing .., .propose | .designing .., .same => true
   | .posting .., .unsure _ => true
   | .serving _, .submit | .serving _, .contest .. => true
   | .asking _ (.review ..), .sendBack | .asking _ (.review ..), .recommend _ => true
@@ -240,7 +241,7 @@ is one the phase takes, or a post or a planner's decision, which `admit`
 handles first. -/
 theorem phaseTakes_of_allowed {lim : HubLog.Limits} {o : HubLog.Oracles} {ph : HubLog.Phase}
     {s : HubLog.Spent} {m hd : Revision} {p : HubLog.Push}
-    (h : HubLog.Allowed lim o ph s m hd ans p) :
+    (h : HubLog.Allowed lim o ph s m hd p) :
     phaseTakes ph p.commit = true ∨
       p.commit matches .post | .accept | .trim | .resolve | .drop _ := by
   cases h <;> simp [phaseTakes]

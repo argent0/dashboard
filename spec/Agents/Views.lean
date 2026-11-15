@@ -26,7 +26,7 @@ def Phase.worker (s : Spent) : Phase → Option Worker.State
   | .stopping _ _ c true => some (.dropped c)
   | .landed _ => some .accepted
   | .dropped _ _ _ (some c) => some (.dropped c)
-  | .toPlan | .designing _ | .abandoned _ | .posting _ none | .doubting _ _ none
+  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting _ none | .doubting _ _ none
   | .stopping _ _ _ false | .dropped _ _ _ none => none
 
 def Phase.foreman (s : Spent) : Phase → Option Foreman.State
@@ -37,12 +37,13 @@ def Phase.foreman (s : Spent) : Phase → Option Foreman.State
   | .stopping a pr _ _ => some (.posted a pr)
   | .landed _ => some .accepted
   | .dropped _ c _ _ => some (.dropped c)
-  | .toPlan | .designing _ | .abandoned _ => none
+  | .awaiting | .settled _ | .designing .. | .abandoned _ => none
 
 def Status.planner (g : Planner.Goal) (st : Status) : Planner.State :=
   match st.phase with
-  | .toPlan => .toPlan g st.answers
-  | .designing what => .designing g what st.answers
+  | .awaiting => .awaiting g
+  | .settled r => .settled g r
+  | .designing what prior => .designing g what prior
   | .abandoned why => .abandoned g why
   | .posting p _ => .running g p
   | .serving w | .asking w _ => .running g w.job.plan
@@ -60,9 +61,9 @@ def _root_.Planner.Consult.final : Planner.Consult → Architect.State
   | .limited w r => .refused (.need w) r
 
 def Phase.asked (n : Nat) : Phase → Option Architect.State
-  | .designing what => some (.asked (.need what) n)
-  | .toPlan | .abandoned _ | .posting .. | .serving _ | .asking .. | .deciding .. | .doubting ..
-  | .stopping .. | .resolving .. | .landed _ | .dropped .. => none
+  | .designing what _ => some (.asked (.need what) n)
+  | .awaiting | .settled _ | .abandoned _ | .posting .. | .serving _ | .asking .. | .deciding ..
+  | .doubting .. | .stopping .. | .resolving .. | .landed _ | .dropped .. => none
 
 /-- The architect of question `k`, the `k`-th need of the goal: its end
 once the consult closed, its work while the hub designs it, absent before. -/
@@ -80,16 +81,16 @@ macro "branch " h:ident " : " e:term : tactic =>
 abbrev left (s : Spent) (r : Reason) : Nat := lim.strike r - (s.strikes.get r + 1)
 
 /-- The worker's part in each legal push. -/
-def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
+def workerPart (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     Worker.machine.Peer (ph.worker s)
       ((ph.next lim o s m p).worker (s.add o ph m p)) := by
   cases h with
-  | ask | plan | abandon | same => exact .inr ⟨rfl⟩
+  | ask | askAgain | plan | abandon | abandonSettled | same => exact .inr ⟨rfl⟩
   | propose rev =>
     exact .inr ⟨by
       simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal]
-      cases o.archOk rev <;> dsimp only <;> (try split) <;> rfl⟩
-  | @post p held s m hd ans rev =>
+      cases o.archOk rev <;> dsimp only <;> (try split) <;> (try split) <;> rfl⟩
+  | @post p held s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · rcases held with _ | ⟨w, mv⟩
@@ -101,8 +102,8 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       · rcases held with _ | ⟨w, mv⟩
         · exact .inr ⟨rfl⟩
         · exact .inl (Steps.one (.reply (.dropped (.strikes r))))
-  | @postUnsure p held s m hd ans rev why => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
-  | @submit w s m hd c ans rev hc _ hs =>
+  | @postUnsure p held s m hd rev why => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
+  | @submit w s m hd c rev hc _ hs =>
     simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
     · exact .inl (Steps.one .submit)
@@ -110,12 +111,12 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inl (Steps.two .submit (.submitAnswer (.refused r (left lim s r))))
       · exact .inl (Steps.two .submit (.submitAnswer (.dropped (.strikes r))))
-  | @contest w s m hd ans rev t why =>
+  | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inl (Steps.one (.contest t why))
     · exact .inl (Steps.two (.contest t why) (.contestAnswer (.dropped .contestRounds)))
-  | @sendBack w n sub s m hd ans note =>
+  | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [Work.stop]
@@ -127,8 +128,8 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.submitAnswer (.dropped (.strikes r))))
   | recommend | trim => exact .inr ⟨rfl⟩
-  | @askUnsure w k s m hd ans rev why => cases k <;> exact .inr ⟨rfl⟩
-  | @reply w n t why s m hd ans rev =>
+  | @askUnsure w k s m hd rev why => cases k <;> exact .inr ⟨rfl⟩
+  | @reply w n t why s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .reply with _ | r <;> dsimp only
     · exact .inl (Steps.one (.contestAnswer (.replied rev)))
@@ -136,8 +137,8 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.reply (.dropped (.strikes r))))
-  | @«continue» a why held s m hd ans rev p hs hl => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
-  | @accept w t tip sub s m hd ans _ =>
+  | @«continue» a why held s m hd rev p hs hl => rcases held with _ | ⟨w, mv⟩ <;> exact .inr ⟨rfl⟩
+  | @accept w t tip sub s m hd _ =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.landing,
       Phase.base]
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
@@ -153,7 +154,7 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.submitAnswer (.dropped .conflicts)))
-  | @resolve w paths sub tip onto s m hd ans rev =>
+  | @resolve w paths sub tip onto s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.landing,
       Phase.base]
     rcases hm : o.merge m rev with m' | paths' <;> dsimp only
@@ -169,7 +170,7 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.submitAnswer (.dropped .conflicts)))
-  | @drop ph s m hd ans rev why hdrop =>
+  | @drop ph s m hd rev why hdrop =>
     cases ph with
     | deciding | resolving => exact .inl (Steps.one (.submitAnswer (.dropped .retired)))
     | doubting a w held =>
@@ -180,17 +181,17 @@ def workerPart (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
     | _ => simp [Phase.awaitsPlanner] at hdrop
 
 /-- The foreman's part in each legal push. -/
-def foremanPart (h : Allowed lim o ph s m hd ans p) :
+def foremanPart (h : Allowed lim o ph s m hd p) :
     Foreman.machine.Peer (ph.foreman s)
       ((ph.next lim o s m p).foreman (s.add o ph m p)) := by
   cases h with
-  | ask | abandon | same => exact .inr ⟨rfl⟩
+  | ask | askAgain | abandon | abandonSettled | same => exact .inr ⟨rfl⟩
   | plan => exact .inl ⟨rfl⟩
   | propose rev =>
     exact .inr ⟨by
       simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal]
-      cases o.archOk rev <;> dsimp only <;> (try split) <;> rfl⟩
-  | @post p held s m hd ans rev =>
+      cases o.archOk rev <;> dsimp only <;> (try split) <;> (try split) <;> rfl⟩
+  | @post p held s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · exact .inl (Steps.one (.post rev))
@@ -199,18 +200,18 @@ def foremanPart (h : Allowed lim o ph s m hd ans p) :
       · exact .inl (Steps.two (.post rev) (.repost ⟨p, s.rounds⟩))
       · exact .inl (Steps.one (.post rev))
   | postUnsure rev why => exact .inl (Steps.one (.postUnsure why))
-  | @submit w s m hd c ans rev hc =>
+  | @submit w s m hd c rev hc =>
     simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
     · exact .inl (Steps.one (.asked (.review s.rounds c)))
     · simp only [strike, Work.stop]
       branch hl : s.strikes.get r + 1 < lim.strike r <;> exact .inr ⟨rfl⟩
-  | @contest w s m hd ans rev t why =>
+  | @contest w s m hd rev t why =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inl (Steps.one (.asked (.contest s.rounds t why)))
     · exact .inr ⟨rfl⟩
-  | @sendBack w n sub s m hd ans note =>
+  | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [Work.stop]
@@ -221,7 +222,7 @@ def foremanPart (h : Allowed lim o ph s m hd ans p) :
       · exact .inl (Steps.two (.respond (.sentBack note)) (.asked (.review n sub)))
       · exact .inl (Steps.one (.respond (.sentBack note)))
   | recommend rev t => exact .inl (Steps.one (.respond (.recommend t)))
-  | @reply w n t why s m hd ans rev =>
+  | @reply w n t why s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases hr : Commit.refusal o rev .reply with _ | r <;> dsimp only
     · exact .inl (Steps.one (.respond (.replied rev)))
@@ -229,10 +230,10 @@ def foremanPart (h : Allowed lim o ph s m hd ans p) :
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inl (Steps.two (.respond (.replied rev)) (.asked (.contest n t why)))
       · exact .inl (Steps.one (.respond (.replied rev)))
-  | @askUnsure w k s m hd ans rev why => cases k <;> exact .inl (Steps.one (.respond (.unsure why)))
+  | @askUnsure w k s m hd rev why => cases k <;> exact .inl (Steps.one (.respond (.unsure why)))
   | trim => exact .inr ⟨rfl⟩
-  | @«continue» a why held s m hd ans rev p hs hl => exact .inl (Steps.one (.revised ⟨p, s.rounds⟩))
-  | @accept w t tip sub s m hd ans _ =>
+  | @«continue» a why held s m hd rev p hs hl => exact .inl (Steps.one (.revised ⟨p, s.rounds⟩))
+  | @accept w t tip sub s m hd _ =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land,
       Phase.landing]
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
@@ -242,7 +243,7 @@ def foremanPart (h : Allowed lim o ph s m hd ans p) :
         (repeat' split) <;> exact .inr ⟨rfl⟩
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts <;> exact .inr ⟨rfl⟩
-  | @resolve w paths sub tip onto s m hd ans rev =>
+  | @resolve w paths sub tip onto s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land,
       Phase.landing]
     rcases hm : o.merge m rev with m' | paths' <;> dsimp only
@@ -252,29 +253,34 @@ def foremanPart (h : Allowed lim o ph s m hd ans p) :
         (repeat' split) <;> exact .inr ⟨rfl⟩
     · simp only [Work.stop]
       branch hl : s.conflicts + 1 ≤ lim.conflicts <;> exact .inr ⟨rfl⟩
-  | @drop ph s m hd ans rev why hdrop =>
+  | @drop ph s m hd rev why hdrop =>
     cases ph with
     | deciding | resolving | doubting => exact .inl (Steps.one (.drop .retired rfl))
     | stopping a pr c wk => exact .inl (Steps.one (.drop c rfl))
     | _ => simp [Phase.awaitsPlanner] at hdrop
 
-/-- The planner's part in each legal push. -/
-def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
-    Planner.machine.Present (Status.planner g ⟨ph, ans, m, hd, s⟩)
-      ((Status.next lim o ⟨ph, ans, m, hd, s⟩ p).planner g) := by
+/-- The planner's part in each legal push. The consult log is unused here:
+the planner view reads only the phase. -/
+def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd p) :
+    Planner.machine.Present (Status.planner g ⟨ph, [], m, hd, s⟩)
+      ((Status.next lim o ⟨ph, [], m, hd, s⟩ p).planner g) := by
   cases h with
   | ask rev what => exact .inl (Steps.one (.need what))
-  | plan rev p hsettle => exact .inl (Steps.one (.plan p hsettle))
+  | askAgain rev what => exact .inl (Steps.one (.needAgain what))
+  | plan rev p => exact .inl (Steps.one (.plan p))
   | abandon rev why => exact .inl (Steps.one (.abandon why))
-  | @propose what s m hd ans rev =>
+  | abandonSettled rev why => exact .inl (Steps.one (.abandonSettled why))
+  | @propose what prior s m hd rev =>
     simp only [Status.next, Phase.next, answer?]
     rcases ha : o.archOk rev with r | u <;> dsimp only
     · branch hl : s.refusals + 1 < lim.proposals
       · exact .inr ⟨rfl⟩
-      · exact .inl (Steps.one (.limited r))
+      · cases prior with
+        | none => exact .inl (Steps.one (.limited r))
+        | some resp => exact .inl (Steps.one (.limitedKeep r))
     · exact .inl (Steps.one (.changed rev))
   | same rev => exact .inl (Steps.one .same)
-  | @post p held s m hd ans rev =>
+  | @post p held s m hd rev =>
     simp only [Status.next, Phase.next]
     rcases hr : Commit.refusal o rev .post with _ | r <;> dsimp only
     · exact .inr ⟨rfl⟩
@@ -283,7 +289,7 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.report (.stopped (.strikes r)) rfl))
   | postUnsure rev why => exact .inl (Steps.one (.report (.doubt why) rfl))
-  | @submit w s m hd c ans rev hc =>
+  | @submit w s m hd c rev hc =>
     simp only [Status.next, Phase.next, hc]
     rcases hr : Commit.refusal o rev .submit with _ | r <;> dsimp only
     · exact .inr ⟨rfl⟩
@@ -291,12 +297,12 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.report (.stopped (.strikes r)) rfl))
-  | @contest w s m hd ans rev t why =>
+  | @contest w s m hd rev t why =>
     simp only [Status.next, Phase.next, Work.stop]
     branch hl : s.contests + 1 ≤ lim.contestRounds
     · exact .inr ⟨rfl⟩
     · exact .inl (Steps.one (.report (.stopped .contestRounds) rfl))
-  | @sendBack w n sub s m hd ans note =>
+  | @sendBack w n sub s m hd note =>
     simp only [Status.next, Phase.next]
     rcases hr : Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [Work.stop]
@@ -308,7 +314,7 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.report (.stopped (.strikes r)) rfl))
   | recommend rev t => exact .inl (Steps.one (.report (.recommend t) rfl))
-  | @reply w n t why s m hd ans rev =>
+  | @reply w n t why s m hd rev =>
     simp only [Status.next, Phase.next]
     rcases hr : Commit.refusal o rev .reply with _ | r <;> dsimp only
     · exact .inr ⟨rfl⟩
@@ -316,10 +322,10 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       branch hl : s.strikes.get r + 1 < lim.strike r
       · exact .inr ⟨rfl⟩
       · exact .inl (Steps.one (.report (.stopped (.strikes r)) rfl))
-  | @askUnsure w k s m hd ans rev why => cases k <;> exact .inl (Steps.one (.report (.doubt why) rfl))
+  | @askUnsure w k s m hd rev why => cases k <;> exact .inl (Steps.one (.report (.doubt why) rfl))
   | trim rev ht => exact .inl (Steps.one (.decide (.trim rev ht)))
   | «continue» rev p => exact .inl (Steps.one (.decide (.continue p)))
-  | @accept w t tip sub s m hd ans rev =>
+  | @accept w t tip sub s m hd rev =>
     simp only [Status.next, Phase.next, land]
     rcases hm : o.merge m tip with m' | paths <;> dsimp only
     · branch hf : o.failing m' = []
@@ -335,7 +341,7 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inl (Steps.two (.decide .accept) (.conflict paths))
       · exact .inl (.mk (.decide .accept) (.two .reopened (.report (.stopped .conflicts) rfl)))
-  | @resolve w paths sub tip onto s m hd ans rev =>
+  | @resolve w paths sub tip onto s m hd rev =>
     simp only [Status.next, Phase.next, land]
     rcases hm : o.merge m rev with m' | paths' <;> dsimp only
     · branch hf : o.failing m' = []
@@ -351,7 +357,7 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd ans p) :
       branch hl : s.conflicts + 1 ≤ lim.conflicts
       · exact .inl (Steps.two (.decide (.resolve rev)) (.conflict paths'))
       · exact .inl (.mk (.decide (.resolve rev)) (.two .reopened (.report (.stopped .conflicts) rfl)))
-  | @drop ph s m hd ans rev why hdrop =>
+  | @drop ph s m hd rev why hdrop =>
     cases ph with
     | deciding | resolving | doubting | stopping => exact .inl (Steps.one (.decide (.drop why)))
     | _ => simp [Phase.awaitsPlanner] at hdrop
@@ -392,17 +398,22 @@ theorem architect_append {s s' : Spent} {k : Nat} {ans : List Planner.Consult} {
     split <;> rfl
 
 /-- The architect of question `k`'s part in each legal push. -/
-def architectPart (k : Nat) (h : Allowed lim o ph s m hd ans p) :
+def architectPart (k : Nat) (ans : List Planner.Consult) (h : Allowed lim o ph s m hd p) :
     (Architect.machine lim.proposals).Peer
       (Status.architect k ⟨ph, ans, m, hd, s⟩)
       (Status.architect k (Status.next lim o ⟨ph, ans, m, hd, s⟩ p)) := by
   cases h with
-  | @ask s m hd ans rev what hl =>
+  | @ask s m hd rev what hl =>
     simp only [Status.next, answer?, Phase.next, Spent.add, Spent.spend, Commit.refusal]
     by_cases hk : k = ans.length
     · subst hk; rw [architect_at, architect_at]; exact .inl ⟨rfl⟩
     · exact .inr ⟨architect_same hk⟩
-  | @propose what s m hd ans rev =>
+  | @askAgain r s m hd rev what hl =>
+    simp only [Status.next, answer?, Phase.next, Spent.add, Spent.spend, Commit.refusal]
+    by_cases hk : k = ans.length
+    · subst hk; rw [architect_at, architect_at]; exact .inl ⟨rfl⟩
+    · exact .inr ⟨architect_same hk⟩
+  | @propose what prior s m hd rev =>
     simp only [Status.next, answer?, Phase.next, Spent.add, Spent.spend, Commit.refusal]
     rcases ha : o.archOk rev with r | u <;> dsimp only
     · branch hl : s.refusals + 1 < lim.proposals
@@ -413,17 +424,17 @@ def architectPart (k : Nat) (h : Allowed lim o ph s m hd ans p) :
       · by_cases hk : k = ans.length
         · subst hk; rw [architect_at, architect_answered]
           exact .inl (Steps.one (.refusedLast rev r (by omega)))
-        · exact .inr ⟨architect_append hk rfl⟩
+        · exact .inr ⟨architect_append hk (by cases prior <;> rfl)⟩
     · by_cases hk : k = ans.length
       · subst hk; rw [architect_at, architect_answered]
         exact .inl (Steps.one (.accept rev))
       · exact .inr ⟨architect_append hk rfl⟩
-  | @same what s m hd ans rev =>
+  | @same what prior s m hd rev =>
     simp only [Status.next, answer?, Phase.next, Spent.add, Spent.spend, Commit.refusal]
     by_cases hk : k = ans.length
     · subst hk; rw [architect_at, architect_answered]; exact .inl (Steps.one .same)
     · exact .inr ⟨architect_append hk rfl⟩
-  | @drop ph s m hd ans rev why hdrop =>
+  | @drop ph s m hd rev why hdrop =>
     cases ph <;> simp [Phase.awaitsPlanner] at hdrop <;> exact .inr ⟨rfl⟩
   | _ =>
     refine .inr ⟨architect_holds ?_ ?_⟩
@@ -502,13 +513,14 @@ def Goal.foreman {l : Log} (h : Goal lim o l) :
 
 /-- Every legal log is a run of the planner's machine, from its start. -/
 def Goal.planner (g : Planner.Goal) {l : Log} (h : Goal lim o l) :
-    Run (Planner.machine.Present) (Planner.State.toPlan g []) (plannerView lim o g l) :=
+    Run (Planner.machine.Present) (Planner.State.awaiting g) (plannerView lim o g l) :=
   Hub.project (plannerView lim o g) _ (fun _ lg => plannerPart lim o g lg) h
 
 /-- Every legal log is a run of each question's architect, from absent. -/
 def Goal.architect (k : Nat) {l : Log} (h : Goal lim o l) :
     Run ((Architect.machine lim.proposals).Peer)
       (architectView lim o k []) (architectView lim o k l) :=
-  Hub.project (architectView lim o k) _ (fun _ lg => architectPart lim o k lg) h
+  Hub.project (architectView lim o k) _
+    (fun {l} {_c} _h lg => architectPart lim o k (status lim o l).answers lg) h
 
 end HubLog

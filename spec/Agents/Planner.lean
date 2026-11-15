@@ -32,11 +32,6 @@ inductive Consult
   /-- Proposal limit hit; escalate or ask again. -/
   | limited (what : String) (r : Staged.Rejection)
 
-/-- A settle appears in the heard list. -/
-inductive HasSettle : List Consult → Type
-  | here {what r rest} : HasSettle (.done what r :: rest)
-  | there {c rest} : HasSettle rest → HasSettle (c :: rest)
-
 /-- How the architect answered a need. -/
 abbrev Answer := Consult
 
@@ -75,11 +70,13 @@ def Advice.isReport : Advice → Bool
 
 /-- The planner's live states. -/
 inductive Live
-  /-- Something to plan, with the architect consults so far. The start is
-  `heard = []`. -/
-  | toPlan (g : Goal) (heard : List Consult)
-  /-- Asked the architect for `what`. -/
-  | designing (g : Goal) (what : String) (heard : List Consult)
+  /-- Goal in hand; architect has yet to settle. The start, and after a
+  limit with no prior settle. -/
+  | awaiting (g : Goal)
+  /-- Architect settled `r`; may plan. -/
+  | settled (g : Goal) (r : ArchitectResponse)
+  /-- Asked the architect for `what`; `prior` is a settle already in hand. -/
+  | designing (g : Goal) (what : String) (prior : Option ArchitectResponse)
   /-- Plan `p` runs. -/
   | running (g : Goal) (p : Plan)
   /-- Advice `a` waits for a decision. -/
@@ -97,10 +94,12 @@ inductive End
   | abandoned (g : Goal) (why : String)
 
 abbrev State := At Live End
-@[match_pattern] abbrev State.toPlan (g : Goal) (heard : List Consult) : State :=
-  .live (.toPlan g heard)
-@[match_pattern] abbrev State.designing (g : Goal) (what : String) (heard : List Consult) : State :=
-  .live (.designing g what heard)
+@[match_pattern] abbrev State.awaiting (g : Goal) : State := .live (.awaiting g)
+@[match_pattern] abbrev State.settled (g : Goal) (r : ArchitectResponse) : State :=
+  .live (.settled g r)
+@[match_pattern] abbrev State.designing (g : Goal) (what : String)
+    (prior : Option ArchitectResponse) : State :=
+  .live (.designing g what prior)
 @[match_pattern] abbrev State.running (g : Goal) (p : Plan) : State := .live (.running g p)
 @[match_pattern] abbrev State.advised (g : Goal) (p : Plan) (a : Advice) : State :=
   .live (.advised g p a)
@@ -120,17 +119,22 @@ def after (g : Goal) (p : Plan) : (a : Advice) → Decision a → State
 
 /-- The planner's legal transitions. -/
 inductive Step : Live → State → Type
-  | need {g hs} (what : String) : Step (.toPlan g hs) (.designing g what hs)
+  | need {g} (what : String) : Step (.awaiting g) (.designing g what none)
+  | needAgain {g r} (what : String) : Step (.settled g r) (.designing g what (some r))
   /-- Architect settled: architecture changed. -/
-  | changed {g w hs} (rev : Revision) :
-      Step (.designing g w hs) (.toPlan g (hs ++ [.done w (.changed rev)]))
+  | changed {g w prior} (rev : Revision) :
+      Step (.designing g w prior) (.settled g (.changed rev))
   /-- Architect settled: architecture stays. -/
-  | same {g w hs} : Step (.designing g w hs) (.toPlan g (hs ++ [.done w .same]))
-  /-- Proposal limit hit; escalate or ask again. -/
-  | limited {g w hs} (r : Staged.Rejection) :
-      Step (.designing g w hs) (.toPlan g (hs ++ [.limited w r]))
-  | plan {g hs} (p : Plan) (h : HasSettle hs) : Step (.toPlan g hs) (.running g p)
-  | abandon {g hs} (why : String) : Step (.toPlan g hs) (.abandoned g why)
+  | same {g w prior} : Step (.designing g w prior) (.settled g .same)
+  /-- Proposal limit hit, no prior settle: back to awaiting. -/
+  | limited {g w} (r : Staged.Rejection) :
+      Step (.designing g w none) (.awaiting g)
+  /-- Proposal limit hit, prior settle kept. -/
+  | limitedKeep {g w resp} (r : Staged.Rejection) :
+      Step (.designing g w (some resp)) (.settled g resp)
+  | plan {g r} (p : Plan) : Step (.settled g r) (.running g p)
+  | abandon {g} (why : String) : Step (.awaiting g) (.abandoned g why)
+  | abandonSettled {g r} (why : String) : Step (.settled g r) (.abandoned g why)
   | report {g p} (a : Advice) (h : a.isReport = true) : Step (.running g p) (.advised g p a)
   | conflict {g p} (paths : List String) : Step (.landing g p) (.advised g p (.conflict paths))
   | decide {g p a} (d : Decision a) : Step (.advised g p a) (after g p a d)
@@ -140,12 +144,12 @@ inductive Step : Live → State → Type
 
 /-- The states where the planner acts. -/
 def Live.acts : Live → Bool
-  | .toPlan .. | .advised .. => true
+  | .awaiting _ | .settled .. | .advised .. => true
   | .designing .. | .running .. | .landing .. => false
 
 def Live.isStart : Live → Bool
-  | .toPlan _ [] => true
-  | .toPlan _ (_ :: _) | .designing .. | .running .. | .advised .. | .landing .. => false
+  | .awaiting _ => true
+  | .settled .. | .designing .. | .running .. | .advised .. | .landing .. => false
 
 /-- What a dropped end hands a new planner machine to start from. -/
 def State.replan : State → Option Goal
@@ -170,15 +174,18 @@ def map : Map where
   live := ``Live
   ends := ``End
   step := ``Step
-  starts := modes% Live [toPlan]
-  actors := modes% Live [toPlan, advised]
+  starts := modes% Live [awaiting]
+  actors := modes% Live [awaiting, settled, advised]
   edges := edges% Live End Step [
-    need : toPlan ⟶ designing,
-    changed : designing ⟶ toPlan,
-    same : designing ⟶ toPlan,
-    limited : designing ⟶ toPlan,
-    plan : toPlan ⟶ running,
-    abandon : toPlan ⟶ abandoned,
+    need : awaiting ⟶ designing,
+    needAgain : settled ⟶ designing,
+    changed : designing ⟶ settled,
+    same : designing ⟶ settled,
+    limited : designing ⟶ awaiting,
+    limitedKeep : designing ⟶ settled,
+    plan : settled ⟶ running,
+    abandon : awaiting ⟶ abandoned,
+    abandonSettled : settled ⟶ abandoned,
     report : running ⟶ advised,
     conflict : landing ⟶ advised,
     decide : advised ⟶ landing | advised | running | dropped,
@@ -203,7 +210,7 @@ abbrev machine : Machine where
     | _ => simp [map, At.mode, Live.ctorIdx, End.ctorIdx, Step.ctorIdx]
   startSound s h := by
     cases s with
-    | toPlan _ hs => cases hs <;> simp_all [Live.isStart, map, Live.ctorIdx]
+    | awaiting _ => simp_all [Live.isStart, map, Live.ctorIdx]
     | _ => simp_all [Live.isStart]
   actsSound s := by cases s <;> simp [Live.acts, map, Live.ctorIdx]
 

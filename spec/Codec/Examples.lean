@@ -98,7 +98,7 @@ def contestLog : Log :=
 def contest : Goal lim o' contestLog :=
   .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
     (.ask "ask" "fit" (by decide))) (.same "fit"))
-    (.plan "plan" p .here)) (.post "post")) (.contest "con" "t" "t asks for more than the brief"))
+    (.plan "plan" p)) (.post "post")) (.contest "con" "t" "t asks for more than the brief"))
     (.reply "rep")) (.submit "sub" rfl rfl rfl)) (.recommend "rec" ["t"]))
     (.trim "trim" (by decide) rfl rfl rfl)) (.accept "acc")
 
@@ -118,7 +118,7 @@ def retireLog : Log :=
 
 def retire : Goal lim o retireLog :=
   .commit (.commit (.commit (.commit (.commit .empty (.ask "ask" "fit" (by decide)))
-    (.same "fit")) (.plan "plan" p .here)) (.postUnsure "doubt" "too wide"))
+    (.same "fit")) (.plan "plan" p)) (.postUnsure "doubt" "too wide"))
     (.drop "ret" "out of scope" rfl)
 
 #guard roundTrips o retireLog && keysRoundTrip o retireLog

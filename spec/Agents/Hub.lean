@@ -208,10 +208,12 @@ def notesOf : Held → List Revision
 
 /-- Where the goal stands on the hub. -/
 inductive Phase
-  /-- Something to plan. The start. -/
-  | toPlan
-  /-- The architect designs `what`. -/
-  | designing (what : String)
+  /-- Goal in hand; architect has yet to settle. The start. -/
+  | awaiting
+  /-- Architect settled `r`; the planner may plan. -/
+  | settled (r : Planner.ArchitectResponse)
+  /-- The architect designs `what`; `prior` is a settle already in hand. -/
+  | designing (what : String) (prior : Option Planner.ArchitectResponse)
   /-- An end. -/
   | abandoned (why : String)
   /-- The foreman posts for `p`. -/
@@ -239,14 +241,14 @@ inductive Phase
 
 def Phase.awaitsPlanner : Phase → Bool
   | .deciding .. | .doubting .. | .stopping .. | .resolving .. => true
-  | .toPlan | .designing _ | .abandoned _ | .posting .. | .serving _ | .asking .. | .landed _
-  | .dropped .. => false
+  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
+  | .landed _ | .dropped .. => false
 
 /-- The ends: no commit is legal there. -/
 def Phase.final : Phase → Bool
   | .abandoned _ | .landed _ | .dropped .. => true
-  | .toPlan | .designing _ | .posting .. | .serving _ | .asking .. | .deciding .. | .doubting ..
-  | .stopping .. | .resolving .. => false
+  | .awaiting | .settled _ | .designing .. | .posting .. | .serving _ | .asking .. | .deciding ..
+  | .doubting .. | .stopping .. | .resolving .. => false
 
 /-- The stop of work `w` for `c`. -/
 def Work.stop (w : Work) (c : Cause) : Phase := .stopping w.assignment w.job.prompt c true
@@ -254,13 +256,14 @@ def Work.stop (w : Work) (c : Cause) : Phase := .stopping w.assignment w.job.pro
 /-- The `main` the work on the hub builds on; `m` where no work is out. -/
 def Phase.base (m : Revision) : Phase → Revision
   | .serving w | .asking w _ | .deciding w .. | .resolving w .. => w.job.base
-  | .toPlan | .designing _ | .abandoned _ | .posting .. | .doubting .. | .stopping .. | .landed _
-  | .dropped .. => m
+  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .doubting ..
+  | .stopping .. | .landed _ | .dropped .. => m
 
 /-- Whose turn it is: the one role that may push. The ends have none. -/
 def Phase.turn : Phase → Option Role
-  | .toPlan | .deciding .. | .doubting .. | .stopping .. | .resolving .. => some .planner
-  | .designing _ => some .architect
+  | .awaiting | .settled _ | .deciding .. | .doubting .. | .stopping .. | .resolving .. =>
+      some .planner
+  | .designing .. => some .architect
   | .posting .. | .asking .. => some .foreman
   | .serving _ => some .worker
   | .abandoned _ | .landed _ | .dropped .. => none
@@ -309,7 +312,7 @@ structure Spent where
 `head` is `main` until the plan, and the task's branch tip from the plan
 on: the commit the next push sits on. -/
 structure Status where
-  phase : Phase := .toPlan
+  phase : Phase := .awaiting
   answers : List Planner.Consult := []
   main : Revision
   head : Revision
@@ -373,8 +376,8 @@ def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
 accepts, or `rev`, the resolution. -/
 def Phase.landing (rev : Revision) : Phase → Revision
   | .deciding _ _ tip _ => tip
-  | .toPlan | .designing _ | .abandoned _ | .posting .. | .serving _ | .asking .. | .doubting ..
-  | .stopping .. | .resolving .. | .landed _ | .dropped .. => rev
+  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
+  | .doubting .. | .stopping .. | .resolving .. | .landed _ | .dropped .. => rev
 
 /-- What a push the hub takes at phase `ph` spends, at `main` `m`. -/
 def Spent.spend (s : Spent) (ph : Phase) (m : Revision) (p : Push) : Spent :=
@@ -423,15 +426,22 @@ def land (s : Spent) (m : Revision) (w : Work) (sub : Worker.JobCertification)
 commits it takes; any other leaves it as it is, and `Allowed` admits none. -/
 def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
   match ph, p.commit with
-  | .toPlan, .ask what => .designing what
-  | .toPlan, .plan pl => .posting pl none
-  | .toPlan, .abandon why => .abandoned why
-  | .toPlan, _ => .toPlan
-  | .designing what, .propose => match o.archOk p.rev with
-    | .ok _ => .toPlan
-    | .error _ => if s.refusals + 1 < lim.proposals then .designing what else .toPlan
-  | .designing _, .same => .toPlan
-  | .designing what, _ => .designing what
+  | .awaiting, .ask what => .designing what none
+  | .awaiting, .abandon why => .abandoned why
+  | .awaiting, _ => .awaiting
+  | .settled r, .ask what => .designing what (some r)
+  | .settled _, .plan pl => .posting pl none
+  | .settled _, .abandon why => .abandoned why
+  | .settled r, _ => .settled r
+  | .designing what prior, .propose => match o.archOk p.rev with
+    | .ok _ => .settled (.changed p.rev)
+    | .error _ =>
+      if s.refusals + 1 < lim.proposals then .designing what prior
+      else match prior with
+        | none => .awaiting
+        | some r => .settled r
+  | .designing _ _, .same => .settled .same
+  | .designing what prior, _ => .designing what prior
   | .abandoned why, _ => .abandoned why
   | .posting pl h, .post => match Commit.refusal o p.rev .post with
     | some r =>
@@ -477,12 +487,12 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
 /-- The architect consult a push closes, if any. -/
 def answer? (s : Spent) (ph : Phase) (p : Push) : Option Planner.Consult :=
   match ph, p.commit with
-  | .designing what, .propose => match o.archOk p.rev with
+  | .designing what _, .propose => match o.archOk p.rev with
     | .ok _ => some (.done what (.changed p.rev))
     | .error r => if s.refusals + 1 < lim.proposals then none else some (.limited what r)
-  | .designing what, .same => some (.done what .same)
-  | .designing _, _ => none
-  | .toPlan, _ | .abandoned _, _ | .posting .., _ | .serving _, _ | .asking .., _
+  | .designing what _, .same => some (.done what .same)
+  | .designing .., _ => none
+  | .awaiting, _ | .settled _, _ | .abandoned _, _ | .posting .., _ | .serving _, _ | .asking .., _
   | .deciding .., _ | .doubting .., _ | .stopping .., _ | .resolving .., _ | .landed _, _
   | .dropped .., _ => none
 
@@ -524,71 +534,75 @@ def status : Log → Status
   | p :: l => (status l).next lim o p
 
 /-- Who may push what, where the goal stands, at `main` `m` with the goal's
-branch at `hd`, with architect consults `ans`. Each push is the git commit
-`rev`. `plan` needs a settle in `ans` (architect always speaks). -/
-inductive Allowed : Phase → Spent → Revision → Revision → List Planner.Consult → Push → Type
-  | ask {s m hd ans} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
-      Allowed .toPlan s m hd ans ⟨.planner, rev, .ask what⟩
-  | plan {s m hd ans} (rev : Revision) (p : Plan) (h : Planner.HasSettle ans) :
-      Allowed .toPlan s m hd ans ⟨.planner, rev, .plan p⟩
-  | abandon {s m hd ans} (rev : Revision) (why : String) :
-      Allowed .toPlan s m hd ans ⟨.planner, rev, .abandon why⟩
+branch at `hd`. Each push is the git commit `rev`. `plan` needs a settle
+phase (architect always speaks). -/
+inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
+  | ask {s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
+      Allowed .awaiting s m hd ⟨.planner, rev, .ask what⟩
+  | askAgain {r s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
+      Allowed (.settled r) s m hd ⟨.planner, rev, .ask what⟩
+  | plan {r s m hd} (rev : Revision) (p : Plan) :
+      Allowed (.settled r) s m hd ⟨.planner, rev, .plan p⟩
+  | abandon {s m hd} (rev : Revision) (why : String) :
+      Allowed .awaiting s m hd ⟨.planner, rev, .abandon why⟩
+  | abandonSettled {r s m hd} (rev : Revision) (why : String) :
+      Allowed (.settled r) s m hd ⟨.planner, rev, .abandon why⟩
   /-- A design is a commit on `main`. -/
-  | propose {what s m hd ans} (rev : Revision) (h : o.parents rev = [m]) :
-      Allowed (.designing what) s m hd ans ⟨.architect, rev, .propose⟩
-  | same {what s m hd ans} (rev : Revision) :
-      Allowed (.designing what) s m hd ans ⟨.architect, rev, .same⟩
-  | post {p h s m hd ans} (rev : Revision) : Allowed (.posting p h) s m hd ans ⟨.foreman, rev, .post⟩
-  | postUnsure {p h s m hd ans} (rev : Revision) (why : String) :
-      Allowed (.posting p h) s m hd ans ⟨.foreman, rev, .unsure why⟩
+  | propose {what prior s m hd} (rev : Revision) (h : o.parents rev = [m]) :
+      Allowed (.designing what prior) s m hd ⟨.architect, rev, .propose⟩
+  | same {what prior s m hd} (rev : Revision) :
+      Allowed (.designing what prior) s m hd ⟨.architect, rev, .same⟩
+  | post {p h s m hd} (rev : Revision) : Allowed (.posting p h) s m hd ⟨.foreman, rev, .post⟩
+  | postUnsure {p h s m hd} (rev : Revision) (why : String) :
+      Allowed (.posting p h) s m hd ⟨.foreman, rev, .unsure why⟩
   /-- The tip is admitted when the player has minted a matching job
   certification into the oracle: on this revision, on the job's checks. -/
-  | submit {w s m hd c ans} (rev : Revision) (hc : o.certification rev = some c) (hr : c.rev = rev)
-      (hs : c.checks = w.job.checks) : Allowed (.serving w) s m hd ans ⟨.worker, rev, .submit⟩
-  | contest {w s m hd ans} (rev : Revision) (t why : String) :
-      Allowed (.serving w) s m hd ans ⟨.worker, rev, .contest t why⟩
-  | sendBack {w n sub s m hd ans} (rev : Revision) :
-      Allowed (.asking w (.review n sub)) s m hd ans ⟨.foreman, rev, .sendBack⟩
-  | recommend {w n sub s m hd ans} (rev : Revision) (t : List String) :
-      Allowed (.asking w (.review n sub)) s m hd ans ⟨.foreman, rev, .recommend t⟩
-  | reply {w n t why s m hd ans} (rev : Revision) :
-      Allowed (.asking w (.contest n t why)) s m hd ans ⟨.foreman, rev, .reply⟩
-  | askUnsure {w k s m hd ans} (rev : Revision) (why : String) :
-      Allowed (.asking w k) s m hd ans ⟨.foreman, rev, .unsure why⟩
+  | submit {w s m hd c} (rev : Revision) (hc : o.certification rev = some c) (hr : c.rev = rev)
+      (hs : c.checks = w.job.checks) : Allowed (.serving w) s m hd ⟨.worker, rev, .submit⟩
+  | contest {w s m hd} (rev : Revision) (t why : String) :
+      Allowed (.serving w) s m hd ⟨.worker, rev, .contest t why⟩
+  | sendBack {w n sub s m hd} (rev : Revision) :
+      Allowed (.asking w (.review n sub)) s m hd ⟨.foreman, rev, .sendBack⟩
+  | recommend {w n sub s m hd} (rev : Revision) (t : List String) :
+      Allowed (.asking w (.review n sub)) s m hd ⟨.foreman, rev, .recommend t⟩
+  | reply {w n t why s m hd} (rev : Revision) :
+      Allowed (.asking w (.contest n t why)) s m hd ⟨.foreman, rev, .reply⟩
+  | askUnsure {w k s m hd} (rev : Revision) (why : String) :
+      Allowed (.asking w k) s m hd ⟨.foreman, rev, .unsure why⟩
   /-- The planner's trim sits on the goal's branch, stays in its paths and
   passes the checks. -/
-  | trim {w t tip sub s m hd ans} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
+  | trim {w t tip sub s m hd} (rev : Revision) (ht : t ≠ []) (hp : o.failing rev = [])
       (hparent : o.parents rev = [hd]) (ho : o.owns .planner rev = none) :
-      Allowed (.deciding w t tip sub) s m hd ans ⟨.planner, rev, .trim⟩
+      Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .trim⟩
   /-- The planner lands the tip the hub holds. -/
-  | accept {w t tip sub s m hd ans} (rev : Revision) :
-      Allowed (.deciding w t tip sub) s m hd ans ⟨.planner, rev, .accept⟩
+  | accept {w t tip sub s m hd} (rev : Revision) :
+      Allowed (.deciding w t tip sub) s m hd ⟨.planner, rev, .accept⟩
   /-- The same task goes on, with a revised plan. -/
-  | continue {a why h s m hd ans} (rev : Revision) (p : Plan) (hs : p.name = a.plan.name)
+  | continue {a why h s m hd} (rev : Revision) (p : Plan) (hs : p.name = a.plan.name)
       (hl : s.continues + 1 ≤ lim.continues) :
-      Allowed (.doubting a why h) s m hd ans ⟨.planner, rev, .continue p⟩
+      Allowed (.doubting a why h) s m hd ⟨.planner, rev, .continue p⟩
   /-- The resolution merges exactly the recorded `main` into the goal's
   branch, and stays in its paths. -/
-  | resolve {w paths sub tip onto s m hd ans} (rev : Revision) (h : o.parents rev = [hd, onto])
+  | resolve {w paths sub tip onto s m hd} (rev : Revision) (h : o.parents rev = [hd, onto])
       (ho : o.owns .planner rev = none) :
-      Allowed (.resolving w paths sub tip onto) s m hd ans ⟨.planner, rev, .resolve⟩
-  | drop {ph s m hd ans} (rev : Revision) (why : String) (h : ph.awaitsPlanner = true) :
-      Allowed ph s m hd ans ⟨.planner, rev, .drop why⟩
+      Allowed (.resolving w paths sub tip onto) s m hd ⟨.planner, rev, .resolve⟩
+  | drop {ph s m hd} (rev : Revision) (why : String) (h : ph.awaitsPlanner = true) :
+      Allowed ph s m hd ⟨.planner, rev, .drop why⟩
 
 /-- A push is legal when its author may make it at the log before it. -/
 abbrev Legal (l : Log) (p : Push) : Type :=
   Allowed lim o (status lim o l).phase (status lim o l).spent (status lim o l).main
-    (status lim o l).head (status lim o l).answers p
+    (status lim o l).head p
 
 /-- The legal logs of one goal. -/
 abbrev Goal := Hub (Legal lim o)
 
 /-- Every legal push comes from its commit's author. -/
-theorem Allowed.author (h : Allowed lim o ph s m hd ans p) : p.role = p.commit.author := by
+theorem Allowed.author (h : Allowed lim o ph s m hd p) : p.role = p.commit.author := by
   cases h <;> rfl
 
 /-- Every legal push comes from the role whose turn it is. -/
-theorem Allowed.turn (h : Allowed lim o ph s m hd ans p) : ph.turn = some p.role := by
+theorem Allowed.turn (h : Allowed lim o ph s m hd p) : ph.turn = some p.role := by
   cases h with
   | drop rev why h => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.turn]
   | _ => rfl
@@ -596,10 +610,11 @@ theorem Allowed.turn (h : Allowed lim o ph s m hd ans p) : ph.turn = some p.role
 -- Progress -------------------------------------------------------------------
 
 /-- Every phase short of an end admits a push. -/
-def Phase.move {s m hd ans} : (ph : Phase) → ph.final = false →
-    (p : Push) × Allowed lim o ph s m hd ans p
-  | .toPlan, _ => ⟨_, .abandon "" ""⟩
-  | .designing _, _ => ⟨_, .same ""⟩
+def Phase.move {s m hd} : (ph : Phase) → ph.final = false →
+    (p : Push) × Allowed lim o ph s m hd p
+  | .awaiting, _ => ⟨_, .abandon "" ""⟩
+  | .settled _, _ => ⟨_, .abandonSettled "" ""⟩
+  | .designing .., _ => ⟨_, .same ""⟩
   | .posting .., _ => ⟨_, .postUnsure "" ""⟩
   | .serving _, _ => ⟨_, .contest "" "" ""⟩
   | .asking .., _ => ⟨_, .askUnsure "" ""⟩
@@ -614,14 +629,14 @@ every goal reaches an end. -/
 theorem Hub.ends {l : Log} (h : ∀ p, Legal lim o l p → False) :
     (status lim o l).phase.final = true := by
   cases hf : (status lim o l).phase.final
-  · exact (h _ (Phase.move lim o (ans := (status lim o l).answers) _ hf).2).elim
+  · exact (h _ (Phase.move lim o _ hf).2).elim
   · rfl
 
 -- What every legal log keeps -------------------------------------------------
 
 /-- The phases with no worker. -/
 def Phase.workerless : Phase → Bool
-  | .toPlan | .designing _ | .abandoned _ => true
+  | .awaiting | .settled _ | .designing .. | .abandoned _ => true
   | .posting _ h | .doubting _ _ h => h.isNone
   | .stopping _ _ _ wk => !wk
   | .dropped _ _ _ wc => wc.isNone
@@ -634,7 +649,7 @@ structure Ok (ph : Phase) (s : Spent) (m : Revision) : Prop where
   rounds : ph.workerless = true → s.rounds = 0
   base : ph.base m = m
 
-theorem allowed_rounds (h : Allowed lim o ph s m hd ans p)
+theorem allowed_rounds (h : Allowed lim o ph s m hd p)
     (ok : ph.workerless = true → s.rounds = 0) :
     (ph.next lim o s m p).workerless = true → (s.add o ph m p).rounds = 0 := by
   intro hw
@@ -653,7 +668,7 @@ theorem allowed_rounds (h : Allowed lim o ph s m hd ans p)
       at hw ⊢ <;>
       (repeat' split at hw) <;> (repeat' split) <;> simp_all [Phase.workerless]
 
-theorem allowed_base (h : Allowed lim o ph s m hd ans p) (ok : ph.base m = m) :
+theorem allowed_base (h : Allowed lim o ph s m hd p) (ok : ph.base m = m) :
     (ph.next lim o s m p).base ((p.main? o ph m).getD m) = (p.main? o ph m).getD m := by
   cases h with
   | drop rev why hd => cases ph <;> simp_all [Phase.awaitsPlanner, Phase.next, Phase.base]
@@ -662,7 +677,7 @@ theorem allowed_base (h : Allowed lim o ph s m hd ans p) (ok : ph.base m = m) :
       at ok ⊢ <;>
       (repeat' split) <;> simp_all [Phase.base, Work.sentBack, Work.replied]
 
-theorem allowed_ok (h : Allowed lim o ph s m hd ans p) (ok : Ok ph s m) :
+theorem allowed_ok (h : Allowed lim o ph s m hd p) (ok : Ok ph s m) :
     Ok (ph.next lim o s m p) (s.add o ph m p) ((p.main? o ph m).getD m) :=
   ⟨allowed_rounds lim o h ok.rounds, allowed_base lim o h ok.base⟩
 

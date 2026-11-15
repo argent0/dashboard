@@ -3,7 +3,7 @@ import Agents.Hub
 /-!
 Every goal's log ends. Every loop of a goal spends a counter, and every
 counter is a count of commits in the log that the limits cap; each legal
-push lowers `fuel`, so a legal log has at most `fuel .toPlan {}` pushes:
+push lowers `fuel`, so a legal log has at most `fuel .awaiting {}` pushes:
 every question, its proposals, and the task with all its rounds.
 -/
 namespace HubLog
@@ -34,8 +34,8 @@ def Spent.left (s : Spent) : Nat :=
 /-- A phase's place in one loop: each step forward lowers it, and each step
 back spends. A question in design counts the proposals it has left. -/
 def Phase.stage (s : Spent) : Phase → Nat
-  | .toPlan => 12
-  | .designing _ => 13 + (lim.proposals - s.refusals)
+  | .awaiting | .settled _ => 12
+  | .designing .. => 13 + (lim.proposals - s.refusals)
   | .posting .. => 9
   | .serving _ => 7
   | .asking _ (.contest ..) => 8
@@ -66,36 +66,41 @@ theorem fuel_strike {s : Spent} {r : Kernel.Reason} {stay stop ph : Phase}
 
 macro "stage" : tactic => `(tactic| (simp only [Phase.stage, Work.stop]; (try split) <;> omega))
 
-theorem allowed_fuel (h : Allowed lim o ph s m hd ans p) (hb : ph.base m = m) :
+theorem allowed_fuel (h : Allowed lim o ph s m hd p) (hb : ph.base m = m) :
     fuel lim (ph.next lim o s m p) (s.add o ph m p) < fuel lim ph s := by
   cases h with
-  | @ask s m hd ans rev what hl =>
+  | @ask s m hd rev what hl =>
     have e : lim.needs - s.needs = (lim.needs - (s.needs + 1)) + 1 := by omega
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage,
       Spent.left, e, Nat.add_mul, Nat.one_mul]
     omega
-  | @post p held s m hd ans rev =>
+  | @askAgain r s m hd rev what hl =>
+    have e : lim.needs - s.needs = (lim.needs - (s.needs + 1)) + 1 := by omega
+    simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage,
+      Spent.left, e, Nat.add_mul, Nat.one_mul]
+    omega
+  | @post p held s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o rev .post with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @submit w s m hd c ans rev hc =>
+  | @submit w s m hd c rev hc =>
     simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases Commit.refusal o rev .submit with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @sendBack w n sub s m hd ans note =>
+  | @sendBack w n sub s m hd note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [fuel, Spent.left, Work.stop]
       split <;> simp [Phase.stage] <;> omega
     · exact fuel_strike lim (by stage) (by stage)
-  | @reply w n t why s m hd ans rev =>
+  | @reply w n t why s m hd rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o rev .reply with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @accept w t tip sub s m hd ans rev =>
+  | @accept w t tip sub s m hd rev =>
     simp only [Phase.base] at hb
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.base,
       Phase.landing, hb, ↓reduceIte]
@@ -105,7 +110,7 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd ans p) (hb : ph.base m = m) :
       · exact fuel_strike lim (by stage) (by stage)
     · simp only [fuel, Spent.left, Work.stop]
       split <;> simp only [Phase.stage] <;> (repeat' split) <;> omega
-  | @resolve w paths sub tip onto s m hd ans rev =>
+  | @resolve w paths sub tip onto s m hd rev =>
     simp only [Phase.base] at hb
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.base,
       Phase.landing, hb, ↓reduceIte]
@@ -115,10 +120,10 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd ans p) (hb : ph.base m = m) :
       · exact fuel_strike lim (by stage) (by stage)
     · simp only [fuel, Spent.left, Work.stop]
       split <;> simp only [Phase.stage] <;> (repeat' split) <;> omega
-  | @drop ph s m hd ans rev why hdrop =>
+  | @drop ph s m hd rev why hdrop =>
     cases ph <;> simp_all [Phase.awaitsPlanner, fuel, Phase.next, Spent.add, Spent.spend,
       Commit.refusal, Phase.stage] <;> (try split) <;> omega
-  | @askUnsure w k s m hd ans rev why =>
+  | @askUnsure w k s m hd rev why =>
     cases k <;> simp [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage]
   | _ =>
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop] <;>
@@ -126,7 +131,7 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd ans p) (hb : ph.base m = m) :
 
 /-- A legal log's length and the fuel left never pass the start's fuel. -/
 theorem Hub.spends : {l : Log} → Goal lim o l →
-    l.length + fuel lim (status lim o l).phase (status lim o l).spent ≤ fuel lim .toPlan {}
+    l.length + fuel lim (status lim o l).phase (status lim o l).spent ≤ fuel lim .awaiting {}
   | _, .empty => Nat.le_of_eq (Nat.zero_add _)
   | _, .commit h lg => by
     have := Hub.spends h
@@ -135,12 +140,12 @@ theorem Hub.spends : {l : Log} → Goal lim o l →
     omega
 
 /-- Every legal log of a goal, every question and the task in it, is at
-most `fuel .toPlan {}` pushes long. -/
-theorem Hub.bounded {l : Log} (h : Goal lim o l) : l.length ≤ fuel lim .toPlan {} := by
+most `fuel .awaiting {}` pushes long. -/
+theorem Hub.bounded {l : Log} (h : Goal lim o l) : l.length ≤ fuel lim .awaiting {} := by
   have := Hub.spends lim o h; omega
 
 /-- The bound, spelled out. -/
-example : fuel lim .toPlan {} =
+example : fuel lim .awaiting {} =
     10 * (lim.reviewRounds + lim.contestRounds +
       (lim.strikes.ownership + lim.strikes.pins + lim.strikes.scope + lim.strikes.post +
         lim.strikes.review + lim.strikes.suite) +
