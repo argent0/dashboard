@@ -61,7 +61,7 @@ def _root_.HubLog.Phase.plan? : Phase → Option Plan
 
 /-- An empty commit: its tree is its parent's. -/
 def _root_.HubLog.Commit.marker : Commit → Bool
-  | .ask _ | .abandon _ | .accept | .drop _ | .decline _ | .unsure _ | .recommend _
+  | .ask _ | .abandon _ | .accept | .drop _ | .same | .unsure _ | .recommend _
   | .contest .. => true
   | .plan _ | .trim | .continue _ | .resolve | .propose | .post | .sendBack | .reply
   | .submit => false
@@ -92,7 +92,7 @@ def message : Commit → String
   | .resolve => "resolve"
   | .drop why => s!"retire: {why}"
   | .propose => "propose"
-  | .decline why => s!"decline: {why}"
+  | .same => "same"
   | .post => "post"
   | .unsure why => s!"unsure: {why}"
   | .sendBack => "send back"

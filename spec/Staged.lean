@@ -183,7 +183,7 @@ where
       | .planner, "abandon" => .ok (.abandon s)
       | .planner, "accept" => .ok .accept
       | .planner, "retire" => .ok (.drop s)
-      | .architect, "decline" => .ok (.decline s)
+      | .architect, "same" => .ok .same
       | _, _ => .error (.marker (subject w.tip))
     else
       match w.sender.role with
@@ -227,7 +227,7 @@ def Admitted.transition (a : Admitted) : Transition := a.recognized.transition
 them. -/
 def phaseTakes : HubLog.Phase → Transition → Bool
   | .toPlan, .ask _ | .toPlan, .plan _ | .toPlan, .abandon _ => true
-  | .designing _, .propose | .designing _, .decline _ => true
+  | .designing _, .propose | .designing _, .same => true
   | .posting .., .unsure _ => true
   | .serving _, .submit | .serving _, .contest .. => true
   | .asking _ (.review ..), .sendBack | .asking _ (.review ..), .recommend _ => true
@@ -240,7 +240,7 @@ is one the phase takes, or a post or a planner's decision, which `admit`
 handles first. -/
 theorem phaseTakes_of_allowed {lim : HubLog.Limits} {o : HubLog.Oracles} {ph : HubLog.Phase}
     {s : HubLog.Spent} {m hd : Revision} {p : HubLog.Push}
-    (h : HubLog.Allowed lim o ph s m hd p) :
+    (h : HubLog.Allowed lim o ph s m hd ans p) :
     phaseTakes ph p.commit = true ∨
       p.commit matches .post | .accept | .trim | .resolve | .drop _ := by
   cases h <;> simp [phaseTakes]
@@ -605,12 +605,12 @@ def emptyCommit (role : Role) (message : String) : NewWork :=
   | .ok ⟨_, .contest "alpha_parses" _⟩ => true | _ => false
 #guard match recognize (emptyCommit .worker "contest: alpha_parses\n\nthe spec says so") with
   | .ok ⟨_, .contest "alpha_parses" "the spec says so"⟩ => true | _ => false
--- The markers on `main` (the planner's question, the architect's decline)
+-- The markers on `main` (the planner's question, the architect's same)
 -- and the foreman's recommendation, whose body names the checks to drop.
 #guard match recognize (emptyCommit .planner "ask: an api") with
   | .ok ⟨_, .ask "an api"⟩ => true | _ => false
-#guard match recognize (emptyCommit .architect "decline: out of scope") with
-  | .ok ⟨_, .decline "out of scope"⟩ => true | _ => false
+#guard match recognize (emptyCommit .architect "same") with
+  | .ok ⟨_, .same⟩ => true | _ => false
 #guard match recognize (emptyCommit .foreman "recommend\n\nalpha_parses\nalpha_runs") with
   | .ok ⟨_, .recommend ["alpha_parses", "alpha_runs"]⟩ => true | _ => false
 -- A planner commit on the task's declaration: a plan, or with `continue`

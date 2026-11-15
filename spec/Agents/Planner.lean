@@ -3,10 +3,10 @@ import Staged.Rejection
 
 /-!
 The planner's work. It starts with something to plan: a goal, or a
-dropped task to replan. It may ask the architect for a design first, and
-keeps each answer (`Answer`): the revision a design landed as, the reason
-of a refusal, the why of a decline. Then it commits a plan and decides on
-what the hub reports back.
+dropped task to replan. Every plan waits on an architect settle
+(`ArchitectResponse`): architecture changed, or the same. A consult may
+hit the proposal limit (`Consult.limited`); the planner escalates or asks
+again. Then it commits a plan and decides on what the hub reports back.
 -/
 namespace Planner
 open Kernel
@@ -19,14 +19,26 @@ inductive Goal
   the operator may hand it one too. -/
   | replan (task : TaskName) (cause : Cause)
 
+/-- Settled architect say. Unlocks planning. -/
+inductive ArchitectResponse
+  /-- Modules and/or APIs changed; `rev` is the new architecture on `main`. -/
+  | changed (rev : Revision)
+  /-- Architecture stays. -/
+  | same
+
+/-- One closed consult with the architect. -/
+inductive Consult
+  | done (what : String) (r : ArchitectResponse)
+  /-- Proposal limit hit; escalate or ask again. -/
+  | limited (what : String) (r : Staged.Rejection)
+
+/-- A settle appears in the heard list. -/
+inductive HasSettle : List Consult → Type
+  | here {what r rest} : HasSettle (.done what r :: rest)
+  | there {c rest} : HasSettle rest → HasSettle (c :: rest)
+
 /-- How the architect answered a need. -/
-inductive Answer
-  /-- `rev` is on `main`. -/
-  | designed (what : String) (rev : Revision)
-  /-- The hub refused its last proposal with `r`: `confine` or `elaborate`
-  rejected it. -/
-  | refused (what : String) (r : Staged.Rejection)
-  | declined (what : String) (why : String)
+abbrev Answer := Consult
 
 /-- What the hub reports about a running plan. -/
 inductive Advice
@@ -63,11 +75,11 @@ def Advice.isReport : Advice → Bool
 
 /-- The planner's live states. -/
 inductive Live
-  /-- Something to plan, with the architect's answers so far. The start is
+  /-- Something to plan, with the architect consults so far. The start is
   `heard = []`. -/
-  | toPlan (g : Goal) (heard : List Answer)
+  | toPlan (g : Goal) (heard : List Consult)
   /-- Asked the architect for `what`. -/
-  | designing (g : Goal) (what : String) (heard : List Answer)
+  | designing (g : Goal) (what : String) (heard : List Consult)
   /-- Plan `p` runs. -/
   | running (g : Goal) (p : Plan)
   /-- Advice `a` waits for a decision. -/
@@ -85,9 +97,9 @@ inductive End
   | abandoned (g : Goal) (why : String)
 
 abbrev State := At Live End
-@[match_pattern] abbrev State.toPlan (g : Goal) (heard : List Answer) : State :=
+@[match_pattern] abbrev State.toPlan (g : Goal) (heard : List Consult) : State :=
   .live (.toPlan g heard)
-@[match_pattern] abbrev State.designing (g : Goal) (what : String) (heard : List Answer) : State :=
+@[match_pattern] abbrev State.designing (g : Goal) (what : String) (heard : List Consult) : State :=
   .live (.designing g what heard)
 @[match_pattern] abbrev State.running (g : Goal) (p : Plan) : State := .live (.running g p)
 @[match_pattern] abbrev State.advised (g : Goal) (p : Plan) (a : Advice) : State :=
@@ -109,14 +121,15 @@ def after (g : Goal) (p : Plan) : (a : Advice) → Decision a → State
 /-- The planner's legal transitions. -/
 inductive Step : Live → State → Type
   | need {g hs} (what : String) : Step (.toPlan g hs) (.designing g what hs)
-  /-- The architect answered: designed, refused, or declined. -/
-  | designed {g w hs} (rev : Revision) :
-      Step (.designing g w hs) (.toPlan g (hs ++ [.designed w rev]))
-  | refused {g w hs} (r : Staged.Rejection) :
-      Step (.designing g w hs) (.toPlan g (hs ++ [.refused w r]))
-  | declined {g w hs} (why : String) :
-      Step (.designing g w hs) (.toPlan g (hs ++ [.declined w why]))
-  | plan {g hs} (p : Plan) : Step (.toPlan g hs) (.running g p)
+  /-- Architect settled: architecture changed. -/
+  | changed {g w hs} (rev : Revision) :
+      Step (.designing g w hs) (.toPlan g (hs ++ [.done w (.changed rev)]))
+  /-- Architect settled: architecture stays. -/
+  | same {g w hs} : Step (.designing g w hs) (.toPlan g (hs ++ [.done w .same]))
+  /-- Proposal limit hit; escalate or ask again. -/
+  | limited {g w hs} (r : Staged.Rejection) :
+      Step (.designing g w hs) (.toPlan g (hs ++ [.limited w r]))
+  | plan {g hs} (p : Plan) (h : HasSettle hs) : Step (.toPlan g hs) (.running g p)
   | abandon {g hs} (why : String) : Step (.toPlan g hs) (.abandoned g why)
   | report {g p} (a : Advice) (h : a.isReport = true) : Step (.running g p) (.advised g p a)
   | conflict {g p} (paths : List String) : Step (.landing g p) (.advised g p (.conflict paths))
@@ -161,9 +174,9 @@ def map : Map where
   actors := modes% Live [toPlan, advised]
   edges := edges% Live End Step [
     need : toPlan ⟶ designing,
-    designed : designing ⟶ toPlan,
-    refused : designing ⟶ toPlan,
-    declined : designing ⟶ toPlan,
+    changed : designing ⟶ toPlan,
+    same : designing ⟶ toPlan,
+    limited : designing ⟶ toPlan,
     plan : toPlan ⟶ running,
     abandon : toPlan ⟶ abandoned,
     report : running ⟶ advised,

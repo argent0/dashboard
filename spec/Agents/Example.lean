@@ -48,13 +48,15 @@ theorem post_fails : failing "post" ≠ [] := by decide
 
 -- An accepted task, start to land ---------------------------------------------
 
-/-- Plan, post, submit, recommend, accept: it lands. -/
+/-- Ask, same (arch stays), plan, post, submit, recommend, accept: it lands. -/
 def loopLog : Log :=
   honest [("acc", .accept), ("rec", .recommend []), ("sub", .submit), ("post", .post),
-    ("plan", .plan p)]
+    ("plan", .plan p), ("fit", .same), ("ask", .ask "fit")]
 
 def loop : Goal lim o loopLog :=
-  .commit (.commit (.commit (.commit (.commit .empty (.plan "plan" p)) (.post "post"))
+  .commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
+    (.ask "ask" "fit" (by decide))) (.same "fit"))
+    (.plan "plan" p .here)) (.post "post"))
     (.submit "sub" rfl rfl rfl)) (.recommend "rec" [])) (.accept "acc")
 
 example : workerView lim o loopLog = some .accepted := rfl
@@ -72,18 +74,20 @@ example : (status lim o loopLog).head = "acc" := rfl
 check the merge broke; its next submission lands as `m2`. -/
 def brokenLog : Log :=
   honest [("acc2", .accept), ("rec2", .recommend []), ("sub", .submit), ("acc1", .accept),
-    ("rec1", .recommend []), ("sub1", .submit), ("post", .post), ("plan", .plan p)]
+    ("rec1", .recommend []), ("sub1", .submit), ("post", .post), ("plan", .plan p),
+    ("fit", .same), ("ask", .ask "fit")]
 
 def brokenLoop : Goal lim o brokenLog :=
-  .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
-    (.plan "plan" p)) (.post "post")) (.submit "sub1" rfl rfl rfl)) (.recommend "rec1" []))
+  .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
+    (.ask "ask" "fit" (by decide))) (.same "fit"))
+    (.plan "plan" p .here)) (.post "post")) (.submit "sub1" rfl rfl rfl)) (.recommend "rec1" []))
     (.accept "acc1")) (.submit "sub" rfl rfl rfl)) (.recommend "rec2" [])) (.accept "acc2")
 
 /-- After `m1`, the worker builds again, in the same round, against what
 broke, and `main` stays. -/
 example : workerView lim o (brokenLog.drop 3) =
-    some (.build ⟨p, "post", "main0", ["u"], [], []⟩ 0) := rfl
-example : (status lim o (brokenLog.drop 3)).main = "main0" := rfl
+    some (.build ⟨p, "post", "fit", ["u"], [], []⟩ 0) := rfl
+example : (status lim o (brokenLog.drop 3)).main = "fit" := rfl
 example : (status lim o brokenLog).spent.strikes.suite = 1 := rfl
 example : workerView lim o brokenLog = some .accepted := rfl
 example : plannerView lim o g brokenLog = .landed p := rfl
@@ -92,12 +96,14 @@ example : plannerView lim o g brokenLog = .landed p := rfl
 
 /-- The worker's `out` leaves its scope: a scope strike, and it builds
 again. -/
-def scopeLog : Log := honest [("out", .submit), ("post", .post), ("plan", .plan p)]
+def scopeLog : Log :=
+  honest [("out", .submit), ("post", .post), ("plan", .plan p), ("fit", .same), ("ask", .ask "fit")]
 
 def scope : Goal lim o scopeLog :=
-  .commit (.commit (.commit .empty (.plan "plan" p)) (.post "post")) (.submit "out" rfl rfl rfl)
+  .commit (.commit (.commit (.commit (.commit .empty (.ask "ask" "fit" (by decide)))
+    (.same "fit")) (.plan "plan" p .here)) (.post "post")) (.submit "out" rfl rfl rfl)
 
-example : workerView lim o scopeLog = some (.build ⟨p, "post", "main0", ["t"], [], []⟩ 0) := rfl
+example : workerView lim o scopeLog = some (.build ⟨p, "post", "fit", ["t"], [], []⟩ 0) := rfl
 example : (status lim o scopeLog).spent.strikes.scope = 1 := rfl
 
 /-- After the break, the worker is the one role that acts. -/
@@ -122,9 +128,9 @@ example : (status lim o (designLog.drop 1)).head = "ask" := rfl
 /-- After the refusal, the architect designs again. -/
 example : architectView lim o 0 (designLog.drop 1) = some (.asked (.need "api") 1) := rfl
 /-- The architect's revision is on `main`, and the planner holds it. -/
-example : architectView lim o 0 designLog = some (.designed (.need "api") "d2") := rfl
+example : architectView lim o 0 designLog = some (.changed (.need "api") "d2") := rfl
 example : (status lim o designLog).main = "d2" := rfl
-example : plannerView lim o g designLog = .toPlan g [.designed "api" "d2"] := rfl
+example : plannerView lim o g designLog = .toPlan g [.done "api" (.changed "d2")] := rfl
 
 /-- Every role's run along the design, from the log alone. -/
 def designRuns :=

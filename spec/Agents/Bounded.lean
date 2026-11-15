@@ -66,36 +66,36 @@ theorem fuel_strike {s : Spent} {r : Kernel.Reason} {stay stop ph : Phase}
 
 macro "stage" : tactic => `(tactic| (simp only [Phase.stage, Work.stop]; (try split) <;> omega))
 
-theorem allowed_fuel (h : Allowed lim o ph s m hd p) (hb : ph.base m = m) :
+theorem allowed_fuel (h : Allowed lim o ph s m hd ans p) (hb : ph.base m = m) :
     fuel lim (ph.next lim o s m p) (s.add o ph m p) < fuel lim ph s := by
   cases h with
-  | @ask s m hd rev what hl =>
+  | @ask s m hd ans rev what hl =>
     have e : lim.needs - s.needs = (lim.needs - (s.needs + 1)) + 1 := by omega
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage,
       Spent.left, e, Nat.add_mul, Nat.one_mul]
     omega
-  | @post p held s m hd rev =>
+  | @post p held s m hd ans rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o rev .post with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @submit w s m hd c rev hc =>
+  | @submit w s m hd c ans rev hc =>
     simp only [Phase.next, Spent.add, Spent.spend, hc]
     rcases Commit.refusal o rev .submit with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @sendBack w n sub s m hd note =>
+  | @sendBack w n sub s m hd ans note =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o note .sendBack with _ | r <;> dsimp only
     · simp only [fuel, Spent.left, Work.stop]
       split <;> simp [Phase.stage] <;> omega
     · exact fuel_strike lim (by stage) (by stage)
-  | @reply w n t why s m hd rev =>
+  | @reply w n t why s m hd ans rev =>
     simp only [Phase.next, Spent.add, Spent.spend]
     rcases Commit.refusal o rev .reply with _ | r <;> dsimp only
     · simp [fuel, Phase.stage]
     · exact fuel_strike lim (by stage) (by stage)
-  | @accept w t tip sub s m hd _ | @resolve w _ sub _ _ s m hd tip _ _ =>
+  | @accept w t tip sub s m hd ans rev =>
     simp only [Phase.base] at hb
     simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.base,
       Phase.landing, hb, ↓reduceIte]
@@ -105,10 +105,20 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd p) (hb : ph.base m = m) :
       · exact fuel_strike lim (by stage) (by stage)
     · simp only [fuel, Spent.left, Work.stop]
       split <;> simp only [Phase.stage] <;> (repeat' split) <;> omega
-  | @drop ph s m hd rev why hdrop =>
+  | @resolve w paths sub tip onto s m hd ans rev =>
+    simp only [Phase.base] at hb
+    simp only [Phase.next, Spent.add, Spent.spend, Commit.refusal, land, Spent.land, Phase.base,
+      Phase.landing, hb, ↓reduceIte]
+    rcases o.merge m rev with m' | paths <;> dsimp only
+    · split
+      · simp only [fuel, Phase.stage]; (try split) <;> omega
+      · exact fuel_strike lim (by stage) (by stage)
+    · simp only [fuel, Spent.left, Work.stop]
+      split <;> simp only [Phase.stage] <;> (repeat' split) <;> omega
+  | @drop ph s m hd ans rev why hdrop =>
     cases ph <;> simp_all [Phase.awaitsPlanner, fuel, Phase.next, Spent.add, Spent.spend,
       Commit.refusal, Phase.stage] <;> (try split) <;> omega
-  | @askUnsure w k s m hd rev why =>
+  | @askUnsure w k s m hd ans rev why =>
     cases k <;> simp [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage]
   | _ =>
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Work.stop] <;>

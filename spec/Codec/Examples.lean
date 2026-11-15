@@ -62,17 +62,20 @@ def refs (o : Oracles) (l : Log) : List (String × String) :=
 -- An accepted task: `main` at the player's merge, the task's branch at the
 -- accept marker.
 #guard refs o loopLog ==
-  [("refs/heads/main", "m2"), ("refs/incoming/planner/a", "acc"), ("refs/heads/task/a", "acc"),
-   ("refs/incoming/foreman/a", "rec"), ("refs/incoming/worker/a", "sub")]
+  [("refs/heads/main", "m2"), ("refs/incoming/planner/_main", "ask"),
+   ("refs/incoming/architect/_main", "fit"), ("refs/incoming/planner/a", "acc"),
+   ("refs/heads/task/a", "acc"), ("refs/incoming/foreman/a", "rec"),
+   ("refs/incoming/worker/a", "sub")]
 
 -- The landing merges the accepted tip onto the `main` the goal started
 -- at.
-#guard ((encode lim o files loopLog).commit? "m2").map (·.parents) == some ["main0", "sub"]
+#guard ((encode lim o files loopLog).commit? "m2").map (·.parents) == some ["fit", "sub"]
 
 -- A submission outside the scope sits on the post in the ledger, and the
 -- task's branch stays at the post.
 #guard refs o scopeLog ==
-  [("refs/heads/main", "main0"), ("refs/incoming/planner/a", "plan"),
+  [("refs/heads/main", "fit"), ("refs/incoming/planner/_main", "ask"),
+   ("refs/incoming/architect/_main", "fit"), ("refs/incoming/planner/a", "plan"),
    ("refs/heads/task/a", "post"), ("refs/incoming/foreman/a", "post"),
    ("refs/incoming/worker/a", "out"), ("refs/rejected/a/0", "out")]
 #guard ((encode lim o files scopeLog).commit? "out").map (·.parents) == some ["post"]
@@ -90,43 +93,48 @@ foreman recommends dropping `t`, the planner trims it and accepts. -/
 def contestLog : Log :=
   honest [("acc", .accept), ("trim", .trim), ("rec", .recommend ["t"]), ("sub", .submit),
     ("rep", .reply), ("con", .contest "t" "t asks for more than the brief"), ("post", .post),
-    ("plan", .plan p)]
+    ("plan", .plan p), ("fit", .same), ("ask", .ask "fit")]
 
 def contest : Goal lim o' contestLog :=
-  .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
-    (.plan "plan" p)) (.post "post")) (.contest "con" "t" "t asks for more than the brief"))
+  .commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit (.commit .empty
+    (.ask "ask" "fit" (by decide))) (.same "fit"))
+    (.plan "plan" p .here)) (.post "post")) (.contest "con" "t" "t asks for more than the brief"))
     (.reply "rep")) (.submit "sub" rfl rfl rfl)) (.recommend "rec" ["t"]))
     (.trim "trim" (by decide) rfl rfl rfl)) (.accept "acc")
 
 /-- The landing merges the trim. -/
 example : (status lim o' contestLog).main = "m2" := rfl
 #guard roundTrips o' contestLog && keysRoundTrip o' contestLog
-#guard ((encode lim o' files contestLog).commit? "m2").map (·.parents) == some ["main0", "trim"]
+#guard ((encode lim o' files contestLog).commit? "m2").map (·.parents) == some ["fit", "trim"]
 #guard ((encode lim o' files contestLog).commit? "con").map (·.message) ==
   some "contest: t\n\nt asks for more than the brief"
 
 -- A retire ------------------------------------------------------------------------
 
 /-- The foreman doubts the plan, and the planner retires the task. -/
-def retireLog : Log := honest [("ret", .drop "out of scope"), ("doubt", .unsure "too wide"),
-  ("plan", .plan p)]
+def retireLog : Log :=
+  honest [("ret", .drop "out of scope"), ("doubt", .unsure "too wide"),
+    ("plan", .plan p), ("fit", .same), ("ask", .ask "fit")]
 
 def retire : Goal lim o retireLog :=
-  .commit (.commit (.commit .empty (.plan "plan" p)) (.postUnsure "doubt" "too wide"))
+  .commit (.commit (.commit (.commit (.commit .empty (.ask "ask" "fit" (by decide)))
+    (.same "fit")) (.plan "plan" p .here)) (.postUnsure "doubt" "too wide"))
     (.drop "ret" "out of scope" rfl)
 
 #guard roundTrips o retireLog && keysRoundTrip o retireLog
 -- The task's branch is now its retired ref.
 #guard refs o retireLog ==
-  [("refs/heads/main", "main0"), ("refs/incoming/planner/a", "ret"),
+  [("refs/heads/main", "fit"), ("refs/incoming/planner/_main", "ask"),
+   ("refs/incoming/architect/_main", "fit"), ("refs/incoming/planner/a", "ret"),
    ("refs/incoming/foreman/a", "doubt"), ("refs/retired/a", "ret")]
 
 -- A refused send-back -----------------------------------------------------------
 
 /-- The foreman's note `note` passes the checks: refused, a review strike,
 in the task's ledger after the submission. -/
-def sendBackLog : Log := honest [("note", .sendBack), ("sub", .submit), ("post", .post),
-  ("plan", .plan p)]
+def sendBackLog : Log :=
+  honest [("note", .sendBack), ("sub", .submit), ("post", .post),
+    ("plan", .plan p), ("fit", .same), ("ask", .ask "fit")]
 
 #guard roundTrips o sendBackLog && keysRoundTrip o sendBackLog
 #guard (encode lim o files sendBackLog).ref? (.ledger .rejected (.task "a") 0) == some "note"
