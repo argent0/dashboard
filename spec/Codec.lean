@@ -54,7 +54,7 @@ abbrev Files := Revision → Spec.Tree
 
 /-- The plan in play at phase `ph`, once the planner made one. -/
 def _root_.HubLog.Phase.plan? : Phase → Option Plan
-  | .awaiting | .settled _ | .designing .. | .abandoned _ => none
+  | .awaiting | .settled .. | .designing .. | .abandoned _ => none
   | .posting p _ | .landed p | .dropped p .. => some p
   | .serving w | .asking w _ | .deciding w .. | .resolving w .. => some w.job.plan
   | .doubting a .. | .stopping a .. => some a.plan

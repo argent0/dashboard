@@ -26,7 +26,7 @@ def Phase.worker (s : Spent) : Phase → Option Worker.State
   | .stopping _ _ c true => some (.dropped c)
   | .landed _ => some .accepted
   | .dropped _ _ _ (some c) => some (.dropped c)
-  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting _ none | .doubting _ _ none
+  | .awaiting | .settled .. | .designing .. | .abandoned _ | .posting _ none | .doubting _ _ none
   | .stopping _ _ _ false | .dropped _ _ _ none => none
 
 def Phase.foreman (s : Spent) : Phase → Option Foreman.State
@@ -37,12 +37,12 @@ def Phase.foreman (s : Spent) : Phase → Option Foreman.State
   | .stopping a pr _ _ => some (.posted a pr)
   | .landed _ => some .accepted
   | .dropped _ c _ _ => some (.dropped c)
-  | .awaiting | .settled _ | .designing .. | .abandoned _ => none
+  | .awaiting | .settled .. | .designing .. | .abandoned _ => none
 
 def Status.planner (g : Planner.Goal) (st : Status) : Planner.State :=
   match st.phase with
   | .awaiting => .awaiting g
-  | .settled r => .settled g r
+  | .settled s ok => .settled g s ok
   | .designing what prior => .designing g what prior
   | .abandoned why => .abandoned g why
   | .posting p _ => .running g p
@@ -55,14 +55,15 @@ def Status.planner (g : Planner.Goal) (st : Status) : Planner.State :=
   | .dropped p c why _ => .dropped g p c why
 
 /-- The architect's end a closed consult records. -/
-def _root_.Planner.Consult.final : Planner.Consult → Architect.State
-  | .done w (.changed rev) => .changed (.need w) rev
-  | .done w .same => .same (.need w)
-  | .limited w r => .refused (.need w) r
+def _root_.Planner.Consult.final (c : Planner.Consult) : Architect.State :=
+  match c.settle with
+  | .changed rev => .changed (.need c.what) rev
+  | .same => .same (.need c.what)
+  | .refused r => .refused (.need c.what) r
 
 def Phase.asked (n : Nat) : Phase → Option Architect.State
   | .designing what _ => some (.asked (.need what) n)
-  | .awaiting | .settled _ | .abandoned _ | .posting .. | .serving _ | .asking .. | .deciding ..
+  | .awaiting | .settled .. | .abandoned _ | .posting .. | .serving _ | .asking .. | .deciding ..
   | .doubting .. | .stopping .. | .resolving .. | .landed _ | .dropped .. => none
 
 /-- The architect of question `k`, the `k`-th need of the goal: its end
@@ -277,7 +278,7 @@ def plannerPart (g : Planner.Goal) (h : Allowed lim o ph s m hd p) :
       · exact .inr ⟨rfl⟩
       · cases prior with
         | none => exact .inl (Steps.one (.limited r))
-        | some resp => exact .inl (Steps.one (.limitedKeep r))
+        | some u => exact .inl (Steps.one (.limitedKeep r))
     · exact .inl (Steps.one (.changed rev))
   | same rev => exact .inl (Steps.one .same)
   | @post p held s m hd rev =>
@@ -408,7 +409,7 @@ def architectPart (k : Nat) (ans : List Planner.Consult) (h : Allowed lim o ph s
     by_cases hk : k = ans.length
     · subst hk; rw [architect_at, architect_at]; exact .inl ⟨rfl⟩
     · exact .inr ⟨architect_same hk⟩
-  | @askAgain r s m hd rev what hl =>
+  | @askAgain settle ok spent m hd rev what hl =>
     simp only [Status.next, answer?, Phase.next, Spent.add, Spent.spend, Commit.refusal]
     by_cases hk : k = ans.length
     · subst hk; rw [architect_at, architect_at]; exact .inl ⟨rfl⟩
@@ -472,8 +473,7 @@ theorem Status.acts_turn {g : Planner.Goal} {st : Status} {r : Role} (h : st.act
     split at hk
     · cases hk; rename_i x _
       cases x with
-      | done _ r => cases r <;> simp [Planner.Consult.final, At.acting] at ha
-      | limited _ _ => simp [Planner.Consult.final, At.acting] at ha
+      | mk _ settle => cases settle <;> simp [Planner.Consult.final, At.acting] at ha
     · split at hk
       · cases ph <;> simp_all [Phase.asked, Phase.turn]
       · simp at hk

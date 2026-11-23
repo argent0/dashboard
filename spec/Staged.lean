@@ -227,7 +227,7 @@ def Admitted.transition (a : Admitted) : Transition := a.recognized.transition
 them. -/
 def phaseTakes : HubLog.Phase → Transition → Bool
   | .awaiting, .ask _ | .awaiting, .abandon _ => true
-  | .settled _, .ask _ | .settled _, .plan _ | .settled _, .abandon _ => true
+  | .settled .., .ask _ | .settled .., .plan _ | .settled .., .abandon _ => true
   | .designing .., .propose | .designing .., .same => true
   | .posting .., .unsure _ => true
   | .serving _, .submit | .serving _, .contest .. => true

@@ -15,13 +15,37 @@ open Kernel
 inductive Question
   | need (what : String)
 
+/-- One settle vocabulary: what the architect emits and the planner hears. -/
+inductive Settle
+  /-- `rev` is the new architecture on `main`. -/
+  | changed (rev : Revision)
+  /-- Architecture stays; no new revision. -/
+  | same
+  /-- The hub refused the last proposal it judges with `r` (limit hit). -/
+  | refused (r : Staged.Rejection)
+
+/-- Witness that `s` unlocks planning: only `changed` and `same`. -/
+inductive Settle.Ok : Settle → Type
+  | changed {rev : Revision} : Ok (.changed rev)
+  | same : Ok .same
+
+/-- An unlocking settle: full `Settle` with `Ok` by construction. -/
+structure Settle.Unlocked where
+  settle : Settle
+  ok : Settle.Ok settle
+
+def Settle.Unlocked.changed (rev : Revision) : Settle.Unlocked :=
+  ⟨.changed rev, .changed⟩
+
+def Settle.Unlocked.same : Settle.Unlocked := ⟨.same, .same⟩
+
 /-- The architect's live states. -/
 inductive Live
   /-- Something to design, with `n` proposals refused so far. The start is
   `n = 0`. -/
   | asked (q : Question) (n : Nat)
 
-/-- The architect's ends. -/
+/-- The architect's ends: a need closed with a `Settle`. -/
 inductive End
   /-- `rev` is the new architecture on `main`. -/
   | changed (q : Question) (rev : Revision)
@@ -29,6 +53,12 @@ inductive End
   | same (q : Question)
   /-- The hub refused the last proposal it judges with `r` (limit hit). -/
   | refused (q : Question) (r : Staged.Rejection)
+
+/-- The settle this end records. -/
+def End.settle : End → Settle
+  | .changed _ rev => .changed rev
+  | .same _ => .same
+  | .refused _ r => .refused r
 
 abbrev State := At Live End
 @[match_pattern] abbrev State.asked (q : Question) (n : Nat) : State := .live (.asked q n)

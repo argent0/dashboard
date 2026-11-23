@@ -210,10 +210,11 @@ def notesOf : Held → List Revision
 inductive Phase
   /-- Goal in hand; architect has yet to settle. The start. -/
   | awaiting
-  /-- Architect settled `r`; the planner may plan. -/
-  | settled (r : Planner.ArchitectResponse)
-  /-- The architect designs `what`; `prior` is a settle already in hand. -/
-  | designing (what : String) (prior : Option Planner.ArchitectResponse)
+  /-- Architect settled `s` with `ok`; the planner may plan. -/
+  | settled (s : Architect.Settle) (ok : Architect.Settle.Ok s)
+  /-- The architect designs `what`; `prior` is an unlocking settle already
+  in hand. -/
+  | designing (what : String) (prior : Option Architect.Settle.Unlocked)
   /-- An end. -/
   | abandoned (why : String)
   /-- The foreman posts for `p`. -/
@@ -241,13 +242,13 @@ inductive Phase
 
 def Phase.awaitsPlanner : Phase → Bool
   | .deciding .. | .doubting .. | .stopping .. | .resolving .. => true
-  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
+  | .awaiting | .settled .. | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
   | .landed _ | .dropped .. => false
 
 /-- The ends: no commit is legal there. -/
 def Phase.final : Phase → Bool
   | .abandoned _ | .landed _ | .dropped .. => true
-  | .awaiting | .settled _ | .designing .. | .posting .. | .serving _ | .asking .. | .deciding ..
+  | .awaiting | .settled .. | .designing .. | .posting .. | .serving _ | .asking .. | .deciding ..
   | .doubting .. | .stopping .. | .resolving .. => false
 
 /-- The stop of work `w` for `c`. -/
@@ -256,12 +257,12 @@ def Work.stop (w : Work) (c : Cause) : Phase := .stopping w.assignment w.job.pro
 /-- The `main` the work on the hub builds on; `m` where no work is out. -/
 def Phase.base (m : Revision) : Phase → Revision
   | .serving w | .asking w _ | .deciding w .. | .resolving w .. => w.job.base
-  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .doubting ..
+  | .awaiting | .settled .. | .designing .. | .abandoned _ | .posting .. | .doubting ..
   | .stopping .. | .landed _ | .dropped .. => m
 
 /-- Whose turn it is: the one role that may push. The ends have none. -/
 def Phase.turn : Phase → Option Role
-  | .awaiting | .settled _ | .deciding .. | .doubting .. | .stopping .. | .resolving .. =>
+  | .awaiting | .settled .. | .deciding .. | .doubting .. | .stopping .. | .resolving .. =>
       some .planner
   | .designing .. => some .architect
   | .posting .. | .asking .. => some .foreman
@@ -376,7 +377,7 @@ def Spent.land (s : Spent) (base m rev : Revision) : Spent :=
 accepts, or `rev`, the resolution. -/
 def Phase.landing (rev : Revision) : Phase → Revision
   | .deciding _ _ tip _ => tip
-  | .awaiting | .settled _ | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
+  | .awaiting | .settled .. | .designing .. | .abandoned _ | .posting .. | .serving _ | .asking ..
   | .doubting .. | .stopping .. | .resolving .. | .landed _ | .dropped .. => rev
 
 /-- What a push the hub takes at phase `ph` spends, at `main` `m`. -/
@@ -429,18 +430,18 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
   | .awaiting, .ask what => .designing what none
   | .awaiting, .abandon why => .abandoned why
   | .awaiting, _ => .awaiting
-  | .settled r, .ask what => .designing what (some r)
-  | .settled _, .plan pl => .posting pl none
-  | .settled _, .abandon why => .abandoned why
-  | .settled r, _ => .settled r
+  | .settled s ok, .ask what => .designing what (some ⟨s, ok⟩)
+  | .settled .., .plan pl => .posting pl none
+  | .settled .., .abandon why => .abandoned why
+  | .settled s ok, _ => .settled s ok
   | .designing what prior, .propose => match o.archOk p.rev with
-    | .ok _ => .settled (.changed p.rev)
+    | .ok _ => .settled (.changed p.rev) .changed
     | .error _ =>
       if s.refusals + 1 < lim.proposals then .designing what prior
       else match prior with
         | none => .awaiting
-        | some r => .settled r
-  | .designing _ _, .same => .settled .same
+        | some u => .settled u.settle u.ok
+  | .designing _ _, .same => .settled .same .same
   | .designing what prior, _ => .designing what prior
   | .abandoned why, _ => .abandoned why
   | .posting pl h, .post => match Commit.refusal o p.rev .post with
@@ -488,11 +489,11 @@ def Phase.next (s : Spent) (m : Revision) (ph : Phase) (p : Push) : Phase :=
 def answer? (s : Spent) (ph : Phase) (p : Push) : Option Planner.Consult :=
   match ph, p.commit with
   | .designing what _, .propose => match o.archOk p.rev with
-    | .ok _ => some (.done what (.changed p.rev))
-    | .error r => if s.refusals + 1 < lim.proposals then none else some (.limited what r)
-  | .designing what _, .same => some (.done what .same)
+    | .ok _ => some ⟨what, .changed p.rev⟩
+    | .error r => if s.refusals + 1 < lim.proposals then none else some ⟨what, .refused r⟩
+  | .designing what _, .same => some ⟨what, .same⟩
   | .designing .., _ => none
-  | .awaiting, _ | .settled _, _ | .abandoned _, _ | .posting .., _ | .serving _, _ | .asking .., _
+  | .awaiting, _ | .settled .., _ | .abandoned _, _ | .posting .., _ | .serving _, _ | .asking .., _
   | .deciding .., _ | .doubting .., _ | .stopping .., _ | .resolving .., _ | .landed _, _
   | .dropped .., _ => none
 
@@ -539,14 +540,14 @@ phase (architect always speaks). -/
 inductive Allowed : Phase → Spent → Revision → Revision → Push → Type
   | ask {s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
       Allowed .awaiting s m hd ⟨.planner, rev, .ask what⟩
-  | askAgain {r s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
-      Allowed (.settled r) s m hd ⟨.planner, rev, .ask what⟩
-  | plan {r s m hd} (rev : Revision) (p : Plan) :
-      Allowed (.settled r) s m hd ⟨.planner, rev, .plan p⟩
+  | askAgain {settle ok s m hd} (rev : Revision) (what : String) (h : s.needs + 1 ≤ lim.needs) :
+      Allowed (.settled settle ok) s m hd ⟨.planner, rev, .ask what⟩
+  | plan {settle ok s m hd} (rev : Revision) (p : Plan) :
+      Allowed (.settled settle ok) s m hd ⟨.planner, rev, .plan p⟩
   | abandon {s m hd} (rev : Revision) (why : String) :
       Allowed .awaiting s m hd ⟨.planner, rev, .abandon why⟩
-  | abandonSettled {r s m hd} (rev : Revision) (why : String) :
-      Allowed (.settled r) s m hd ⟨.planner, rev, .abandon why⟩
+  | abandonSettled {settle ok s m hd} (rev : Revision) (why : String) :
+      Allowed (.settled settle ok) s m hd ⟨.planner, rev, .abandon why⟩
   /-- A design is a commit on `main`. -/
   | propose {what prior s m hd} (rev : Revision) (h : o.parents rev = [m]) :
       Allowed (.designing what prior) s m hd ⟨.architect, rev, .propose⟩
@@ -613,7 +614,7 @@ theorem Allowed.turn (h : Allowed lim o ph s m hd p) : ph.turn = some p.role := 
 def Phase.move {s m hd} : (ph : Phase) → ph.final = false →
     (p : Push) × Allowed lim o ph s m hd p
   | .awaiting, _ => ⟨_, .abandon "" ""⟩
-  | .settled _, _ => ⟨_, .abandonSettled "" ""⟩
+  | .settled .., _ => ⟨_, .abandonSettled "" ""⟩
   | .designing .., _ => ⟨_, .same ""⟩
   | .posting .., _ => ⟨_, .postUnsure "" ""⟩
   | .serving _, _ => ⟨_, .contest "" "" ""⟩
@@ -636,7 +637,7 @@ theorem Hub.ends {l : Log} (h : ∀ p, Legal lim o l p → False) :
 
 /-- The phases with no worker. -/
 def Phase.workerless : Phase → Bool
-  | .awaiting | .settled _ | .designing .. | .abandoned _ => true
+  | .awaiting | .settled .. | .designing .. | .abandoned _ => true
   | .posting _ h | .doubting _ _ h => h.isNone
   | .stopping _ _ _ wk => !wk
   | .dropped _ _ _ wc => wc.isNone

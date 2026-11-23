@@ -34,7 +34,7 @@ def Spent.left (s : Spent) : Nat :=
 /-- A phase's place in one loop: each step forward lowers it, and each step
 back spends. A question in design counts the proposals it has left. -/
 def Phase.stage (s : Spent) : Phase → Nat
-  | .awaiting | .settled _ => 12
+  | .awaiting | .settled .. => 12
   | .designing .. => 13 + (lim.proposals - s.refusals)
   | .posting .. => 9
   | .serving _ => 7
@@ -74,7 +74,7 @@ theorem allowed_fuel (h : Allowed lim o ph s m hd p) (hb : ph.base m = m) :
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage,
       Spent.left, e, Nat.add_mul, Nat.one_mul]
     omega
-  | @askAgain r s m hd rev what hl =>
+  | @askAgain settle ok s m hd rev what hl =>
     have e : lim.needs - s.needs = (lim.needs - (s.needs + 1)) + 1 := by omega
     simp only [fuel, Phase.next, Spent.add, Spent.spend, Commit.refusal, Phase.stage,
       Spent.left, e, Nat.add_mul, Nat.one_mul]

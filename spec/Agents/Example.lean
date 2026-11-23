@@ -130,7 +130,7 @@ example : architectView lim o 0 (designLog.drop 1) = some (.asked (.need "api") 
 /-- The architect's revision is on `main`, and the planner holds it. -/
 example : architectView lim o 0 designLog = some (.changed (.need "api") "d2") := rfl
 example : (status lim o designLog).main = "d2" := rfl
-example : plannerView lim o g designLog = .settled g (.changed "d2") := rfl
+example : plannerView lim o g designLog = .settled g (.changed "d2") .changed := rfl
 
 /-- Every role's run along the design, from the log alone. -/
 def designRuns :=
@@ -145,7 +145,7 @@ Each of these fails to build; the error follows each.
 the log, and `d1` is refused, so the planner still designs.
 
     example : plannerView lim o g (honest [("d1", .propose), ("ask", .ask "api")]) =
-        .settled g (.changed "d1") := rfl
+        .settled g (.changed "d1") .changed := rfl
 
     error: Type mismatch
       rfl
@@ -153,7 +153,7 @@ the log, and `d1` is refused, so the planner still designs.
       ?m.14 = ?m.14
     but is expected to have type
       plannerView lim o g (honest [("d1", Commit.propose), ("ask", Commit.ask "api")]) =
-        Planner.State.settled g (Planner.ArchitectResponse.changed "d1")
+        Planner.State.settled g (Architect.Settle.changed "d1") Settle.Ok.changed
 
 (i') The planner plans before the hub has judged a design.
 

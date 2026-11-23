@@ -1,15 +1,17 @@
 import Agents.Machine
+import Agents.Architect
 import Staged.Rejection
 
 /-!
 The planner's work. It starts with something to plan: a goal, or a
-dropped task to replan. Every plan waits on an architect settle
-(`ArchitectResponse`): architecture changed, or the same. A consult may
-hit the proposal limit (`Consult.limited`); the planner escalates or asks
-again. Then it commits a plan and decides on what the hub reports back.
+dropped task to replan. Every plan waits on an architect `Settle` that
+unlocks (`Settle.Ok`: `changed` or `same`). A closed consult stores the
+full `Settle` (including `refused`); the planner escalates or asks again.
+Then it commits a plan and decides on what the hub reports back.
 -/
 namespace Planner
 open Kernel
+open Architect (Settle)
 
 /-- Something to plan. -/
 inductive Goal
@@ -19,18 +21,10 @@ inductive Goal
   the operator may hand it one too. -/
   | replan (task : TaskName) (cause : Cause)
 
-/-- Settled architect say. Unlocks planning. -/
-inductive ArchitectResponse
-  /-- Modules and/or APIs changed; `rev` is the new architecture on `main`. -/
-  | changed (rev : Revision)
-  /-- Architecture stays. -/
-  | same
-
-/-- One closed consult with the architect. -/
-inductive Consult
-  | done (what : String) (r : ArchitectResponse)
-  /-- Proposal limit hit; escalate or ask again. -/
-  | limited (what : String) (r : Staged.Rejection)
+/-- One closed consult: the need and the architect's full `Settle`. -/
+structure Consult where
+  what : String
+  settle : Settle
 
 /-- How the architect answered a need. -/
 abbrev Answer := Consult
@@ -73,10 +67,12 @@ inductive Live
   /-- Goal in hand; architect has yet to settle. The start, and after a
   limit with no prior settle. -/
   | awaiting (g : Goal)
-  /-- Architect settled `r`; may plan. -/
-  | settled (g : Goal) (r : ArchitectResponse)
-  /-- Asked the architect for `what`; `prior` is a settle already in hand. -/
-  | designing (g : Goal) (what : String) (prior : Option ArchitectResponse)
+  /-- Architect settled `s` with `ok`; may plan. `Ok` makes `refused`
+  impossible here. -/
+  | settled (g : Goal) (s : Settle) (ok : Settle.Ok s)
+  /-- Asked the architect for `what`; `prior` is an unlocking settle already
+  in hand. -/
+  | designing (g : Goal) (what : String) (prior : Option Settle.Unlocked)
   /-- Plan `p` runs. -/
   | running (g : Goal) (p : Plan)
   /-- Advice `a` waits for a decision. -/
@@ -95,10 +91,10 @@ inductive End
 
 abbrev State := At Live End
 @[match_pattern] abbrev State.awaiting (g : Goal) : State := .live (.awaiting g)
-@[match_pattern] abbrev State.settled (g : Goal) (r : ArchitectResponse) : State :=
-  .live (.settled g r)
+@[match_pattern] abbrev State.settled (g : Goal) (s : Settle) (ok : Settle.Ok s) : State :=
+  .live (.settled g s ok)
 @[match_pattern] abbrev State.designing (g : Goal) (what : String)
-    (prior : Option ArchitectResponse) : State :=
+    (prior : Option Settle.Unlocked) : State :=
   .live (.designing g what prior)
 @[match_pattern] abbrev State.running (g : Goal) (p : Plan) : State := .live (.running g p)
 @[match_pattern] abbrev State.advised (g : Goal) (p : Plan) (a : Advice) : State :=
@@ -120,21 +116,22 @@ def after (g : Goal) (p : Plan) : (a : Advice) → Decision a → State
 /-- The planner's legal transitions. -/
 inductive Step : Live → State → Type
   | need {g} (what : String) : Step (.awaiting g) (.designing g what none)
-  | needAgain {g r} (what : String) : Step (.settled g r) (.designing g what (some r))
+  | needAgain {g s ok} (what : String) :
+      Step (.settled g s ok) (.designing g what (some ⟨s, ok⟩))
   /-- Architect settled: architecture changed. -/
   | changed {g w prior} (rev : Revision) :
-      Step (.designing g w prior) (.settled g (.changed rev))
+      Step (.designing g w prior) (.settled g (.changed rev) .changed)
   /-- Architect settled: architecture stays. -/
-  | same {g w prior} : Step (.designing g w prior) (.settled g .same)
+  | same {g w prior} : Step (.designing g w prior) (.settled g .same .same)
   /-- Proposal limit hit, no prior settle: back to awaiting. -/
   | limited {g w} (r : Staged.Rejection) :
       Step (.designing g w none) (.awaiting g)
-  /-- Proposal limit hit, prior settle kept. -/
-  | limitedKeep {g w resp} (r : Staged.Rejection) :
-      Step (.designing g w (some resp)) (.settled g resp)
-  | plan {g r} (p : Plan) : Step (.settled g r) (.running g p)
+  /-- Proposal limit hit, prior unlocking settle kept. -/
+  | limitedKeep {g w u} (r : Staged.Rejection) :
+      Step (.designing g w (some u)) (.settled g u.settle u.ok)
+  | plan {g s ok} (p : Plan) : Step (.settled g s ok) (.running g p)
   | abandon {g} (why : String) : Step (.awaiting g) (.abandoned g why)
-  | abandonSettled {g r} (why : String) : Step (.settled g r) (.abandoned g why)
+  | abandonSettled {g s ok} (why : String) : Step (.settled g s ok) (.abandoned g why)
   | report {g p} (a : Advice) (h : a.isReport = true) : Step (.running g p) (.advised g p a)
   | conflict {g p} (paths : List String) : Step (.landing g p) (.advised g p (.conflict paths))
   | decide {g p a} (d : Decision a) : Step (.advised g p a) (after g p a d)
